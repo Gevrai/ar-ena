@@ -12,9 +12,9 @@ libraries, what had to be written in another language and why.
 ## Totals
 | Measure | Value |
 |---|---|
-| Lines of Blood in the project (code / tests) | 316 / 232 |
-| Lines of other code (shell, HTML, JavaScript) | 735, of which 339 smoke test |
-| Compiler or library bugs met | 0 (3 gaps, below) |
+| Lines of Blood in the project (code / tests) | 2,225 / 1,074 (tests include a 404-line picture renderer) |
+| Lines of other code (shell, HTML, JavaScript) | about 3,400, of which about 1,400 tests and measuring |
+| Compiler or library bugs met | 0 (6 gaps, below) |
 
 ## 2026-12-28: setup and feasibility test (Opus 5.6)
 Throwaway test: a 40-line ball collision step with one test, compiled to WebAssembly and called from Node.
@@ -62,3 +62,31 @@ HTTPS server with static files, metrics, live stream and recordings, all in Bloo
 - Good (worker's opinion): `http` brings TLS, safe static files, live streams that drop slow readers, and tests without
   sockets. Painful: finding the right functions and test layers meant reading the package's source.
 - Not proven: real phones against Blood's TLS. Only headless Chromium and curl so far.
+
+## 2026-12-28: tracker detection, pose and sensor fusion (Opus 5.6)
+The whole computer vision part, in Blood, as WebAssembly for the phone's browser.
+
+| Measure | Value |
+|---|---|
+| Blood code / tests / picture renderer for tests | 1,909 / 438 / 404 lines |
+| Worker's time and tokens, start to finish | 23 min, 249,000 tokens |
+| Failed runs before green | 7 |
+| WebAssembly build: empty cache / one constant changed / unchanged | 14.5 s / 1.2 s / 0.2 s (machine busy) |
+| All 20 tests | about 8 s |
+| WebAssembly size, as built / gzip | 113,088 / 44,136 bytes |
+| One 640x480 picture in Node: tracked / searching / cluttered scene | 0.4 / 3 to 5 / 8 ms (95%: 12) |
+| Memory allocated per picture once warm | none (tested) |
+
+- Causes of failed runs: missing lock file, a package without sources, guessed names, a closure writing to the caller's
+  variables, a missing entry in `ffi.symbols`, small type errors.
+- Gap: `let row = mut v[a..b]` isn't allowed, so loops over picture rows became small functions.
+- Gap: `std.hot.try_with_box_mut` refuses a closure that writes to the caller's buffer; `try_box_take` and
+  `try_box_put` work.
+- Gap: `BLOOD_CPU=-mno-simd128` also reaches the native `blood test`, which then fails. Set it only for the
+  WebAssembly build.
+- Good (worker's opinion): error messages that name the fix, fast checks, the `math` package, a test limit on memory
+  allocations. Painful: no tool to look inside a WebAssembly file, so the check for SIMD had to be written.
+
+## 2026-12-28: what is not Blood, and why
+The pages (camera, sensors, WebXR, drawing, touch) are JavaScript: the browser offers these only there. The part that
+calls the Blood module is 69 lines. Shell scripts start things; Node runs the checks in a browser.

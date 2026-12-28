@@ -42,3 +42,9 @@ decided. Never delete an entry; write a new one that replaces it.
 - **No WebAssembly SIMD** in what phones load: an iPhone 6s stops at iOS 15, which lacks it.
 - **A web page cannot start a hotspot** or read its password: the host turns it on by hand and types the name and
   password once to get the wifi QR.
+
+## 2026-12-28 — Tracking details (orchestrator)
+- **Printed tracker is 41 mm** on the 85x55 mm card, not 45: the white edge must be one module wide.
+- **Contract readings confirmed**: raw `view` uses gravity when sensors exist; `out[9]` is the error over all measured
+  edges; a lost or hand-placed pose never expires (state 2).
+- **Camera pictures at 1280x720** where the phone is fast enough: far or tilted trackers are found much more often.
