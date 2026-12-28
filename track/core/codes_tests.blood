@@ -1,0 +1,20 @@
+namespace track
+
+test "every id and turn differs from every other in at least 8 bits" {
+    let words: Vec<u32> = []
+    for id in 0u32..4 {
+        let word = tag_bits(id)
+        for _ in 0u32..4 {
+            words.push(word)
+            word = turn_bits(word)
+        }
+        assert word == tag_bits(id)
+    }
+    for i in 0..words.len() {
+        assert words[i].popcount() == 8
+        for j in 0..i {
+            assert (words[i] ^ words[j]).popcount() >= 8
+        }
+    }
+    assert tag_bits(4) == 0 && tag_bits(0xffffffff) == 0
+}

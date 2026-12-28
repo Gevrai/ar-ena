@@ -1,0 +1,270 @@
+namespace track
+
+const FX: f64 = 525.0
+const TAG: f64 = 0.05
+
+priv fn test_lens() -> Lens { Lens { fx: FX, fy: FX, cx: 320.0, cy: 240.0, module: TAG / 6.0 } }
+
+/// 0 day, 1 dim and uneven light on paper, 2 glowing screen in a dark room, 3 the same and moving.
+priv fn scene(light: u64, id: u32, seed: u64) -> sim.Scene {
+    let s = sim.Scene { fx: FX, fy: FX, tag_m: TAG, bits: tag_bits(id), seed }
+    match light {
+        0 => s
+        1 => sim.Scene { white: 90.0, black: 25.0, frame_level: 45.0, table: 45.0, blur: 1.0, noise: 6.0, uneven: 0.4, ..s }
+        2 => sim.Scene { white: 330.0, black: 12.0, frame_level: 3.0, table: 6.0, blur: 1.1, noise: 5.0, glow: 0.12, glow_radius: 8.0, ..s }
+        _ => sim.Scene { white: 300.0, black: 12.0, frame_level: 3.0, table: 6.0, noise: 5.0, glow: 0.1, move_x: 3.0, move_y: 2.0, ..s }
+    }
+}
+
+priv fn as_pose(v: sim.View) -> Pose { Pose { q: v.q, t: v.t } }
+
+priv fn degrees_off(a: Pose, b: Pose) -> f64 { vector_of(a.q.mul(b.q.conjugate())).length() * 180.0 / std.f64.PI }
+
+struct Camera {
+    tracker: Tracker
+    canvas: sim.Canvas
+    gray: Vec<u8>
+    out: Vec<f32>
+}
+
+priv fn camera_new() -> Camera {
+    Camera {
+        tracker: Tracker.new(),
+        canvas: sim.Canvas.new(),
+        gray: Vec.filled<u8>(640 * 480, 0),
+        out: Vec.filled<f32>(32, 0.0),
+    }
+}
+
+priv fn take(mut c: Camera, s: sim.Scene, v: sim.View, t: f64) -> bool {
+    s.render(v, mut c.canvas, mut c.gray)
+    c.tracker.frame(c.gray, 640, 480, test_lens(), t, mut c.out)
+}
+
+priv fn raw(c: Camera) -> Pose {
+    Pose.read(c.out.view_of()[16..32]) ?? Pose { q: math.DQuat.IDENTITY, t: math.DVec3.ZERO }
+}
+
+priv fn shown(c: Camera, t: f64) -> Pose {
+    let m: [f32; 16] = [0.0; 16]
+    let _ = c.tracker.pose(t, mut m)
+    Pose.read(m) ?? Pose { q: math.DQuat.IDENTITY, t: math.DVec3.ZERO }
+}
+
+const ORIGIN: math.DVec3 = math.DVec3 { x: 0.0, y: 0.0, z: 0.0 }
+
+/// Every id from every side: the pose, the id and the corners' order must all be right.
+priv fn check_light(light: u64, far: f64) {
+    let c = camera_new()
+    for id in 0u32..4 {
+        for k in 0u64..6 {
+            let distance = 0.3 + (far - 0.3) * k.to_f64() / 5.0
+            let tilt = 20.0 + ((k * 23 + id.to_u64() * 11) % 40).to_f64()
+            let v = sim.look(distance, tilt, k.to_f64() * 61.0 + id.to_f64() * 90.0, k.to_f64() * 8.0 - 20.0, ORIGIN)
+            c.tracker = Tracker.new()
+            let s = scene(light, id, k + 1)
+            // Two pictures: the tracker may look in two different ways in turn.
+            let found = take(mut c, s, v, 0.0) || take(mut c, s, v, 33.0)
+            assert found
+            assert c.out[0] == id.to_f32()
+            assert degrees_off(raw(c), as_pose(v)) < 6.0
+            assert raw(c).t.distance(v.t) < 0.05 * distance
+            for i in 0u64..4 {
+                let r = TAG * 0.5
+                let x = if i == 1 || i == 2 { r } else { 0.0 - r }
+                let z = if i >= 2 { r } else { 0.0 - r }
+                let p = v.project(s, math.DVec3 { x, y: 0.0, z })
+                assert (c.out[1 + i * 2].to_f64() - p.x).abs() < 2.0 && (c.out[2 + i * 2].to_f64() - p.y).abs() < 2.0
+            }
+        }
+    }
+}
+
+test "found by day" { check_light(0, 0.8) }
+
+test "found in dim uneven light" { check_light(1, 0.6) }
+
+test "found on a glowing screen in the dark" { check_light(2, 0.7) }
+
+test "found on a glowing screen while moving" { check_light(3, 0.6) }
+
+test "nothing found in noise and clutter" (seed: u64) {
+    let c = camera_new()
+    let v = sim.look(0.6, 40.0, 0.0, 0.0, ORIGIN)
+    for k in 0u64..8 {
+        let s = sim.Scene { bits: 0, clutter: k * 8, seed: seed * 100 + k + 1, noise: 2.0 + k.to_f64() * 4.0, ..scene(k % 3, 0, 1) }
+        assert !take(mut c, s, v, k.to_f64() * 33.0)
+        assert c.tracker.pose(k.to_f64() * 33.0, mut c.out) == 0
+    }
+}
+
+/// What the sensors say between two views `dt` ms apart, at time `t`.
+priv fn feel(mut c: Camera, from: sim.View, to: sim.View, t: f64, dt: f64) {
+    let rate = vector_of(from.q.mul(to.q.conjugate())).scale(1000.0 / dt)
+    c.tracker.motions.add(t, rate, to.q.mul_vec3(math.DVec3.Y).scale(9.81))
+}
+
+/// A camera at one place, turning to the side and back within four seconds.
+priv fn turning(t: f64) -> sim.View {
+    let aim = 0.35 * std.f64.sin(t / 4000.0 * std.f64.TAU)
+    let v = sim.look(0.6, 45.0, 0.0, 0.0, ORIGIN)
+    let q = quat_of(math.DVec3 { x: aim * 0.3, y: aim, z: 0.0 }).mul(v.q).normalize_or_identity()
+    let eye = v.q.conjugate().mul_vec3(v.t).neg()
+    sim.View { q, t: q.mul_vec3(eye).neg() }
+}
+
+/// Runs `turning`; the tracker is hidden from 600 to 3400 ms. Checks that what is shown never jumps.
+priv fn check_loss(sensors: bool) -> Camera {
+    let c = camera_new()
+    let last = turning(0.0)
+    let before = as_pose(last)
+    for i in 0u64..260 {
+        let t = i.to_f64() * 50.0 / 3.0
+        let v = turning(t)
+        if sensors { feel(mut c, last, v, t, 50.0 / 3.0) }
+        let hidden = t > 600.0 && t < 3400.0
+        if i % 2 == 0 {
+            let s = scene(2, if hidden { 9 } else { 2 }, i + 1)
+            let found = take(mut c, s, v, t)
+            assert found != hidden || t > 3400.0
+        }
+        let state = c.tracker.pose(t, mut c.out)
+        assert state == if t > 800.0 && t < 3400.0 { 2 } else if t < 600.0 || t > 3500.0 { 1 } else { state }
+        let now = shown(c, t)
+        if i > 0 {
+            let turned = degrees_off(now, before)
+            assert turned < if sensors { 1.5 } else { 4.0 }
+            assert now.eye().distance(before.eye()) < 0.03
+        }
+        if sensors {
+            assert degrees_off(now, as_pose(v)) < 2.5
+            assert now.eye().distance(as_pose(v).eye()) < 0.04
+        }
+        before = now
+        last = v
+    }
+    c
+}
+
+test "while the tracker is hidden the sensors turn the camera and nothing jumps" { let _ = check_loss(true) }
+
+test "without sensors the last pose stays and blends back" {
+    let c = check_loss(false)
+    assert degrees_off(shown(c, 4320.0), as_pose(turning(4320.0))) < 3.0
+}
+
+test "of the two poses that look alike, up decides" {
+    let c = camera_new()
+    for k in 0u64..12 {
+        c.tracker = Tracker.new()
+        let v = sim.look(1.0, 25.0, k.to_f64() * 30.0, 10.0, ORIGIN)
+        for i in 0u64..5 {
+            feel(mut c, v, v, i.to_f64() * 16.0, 16.0)
+        }
+        let s = scene(0, 1, k + 1)
+        assert take(mut c, s, v, 70.0) || take(mut c, s, v, 90.0)
+        assert degrees_off(raw(c), as_pose(v)) < 3.0
+    }
+}
+
+test "late readings of the sensors change nothing" {
+    let a = Motions.new()
+    let b = Motions.new()
+    let rate: [math.DVec3; 40] = [math.DVec3.ZERO; 40]
+    let rng = std.rand.seeded(5)
+    for i in 0u64..40 {
+        rate[i] = math.DVec3 { x: rng.range_f64(-2.0, 2.0), y: rng.range_f64(-2.0, 2.0), z: rng.range_f64(-2.0, 2.0) }
+    }
+    for i in 0u64..40 {
+        a.add(i.to_f64() * 10.0, rate[i], math.DVec3.ZERO)
+        // The same in pairs the wrong way round, and one of them twice.
+        let j = if i == 0 || i == 39 { i } else if i % 2 == 1 { i + 1 } else { i - 1 }
+        b.add(j.to_f64() * 10.0, rate[j], math.DVec3.ZERO)
+        b.add(j.to_f64() * 10.0, rate[j], math.DVec3.ZERO)
+    }
+    for k in 0u64..38 {
+        let d = a.between(0.0, k.to_f64() * 10.0 + 3.0).conjugate().mul(b.between(0.0, k.to_f64() * 10.0 + 3.0))
+        assert vector_of(d).length() < 1e-6
+    }
+}
+
+test "a full history keeps the turn" {
+    let m = Motions.new()
+    let t = 0.0f64
+    for _ in 0u64..5000 {
+        m.add(t, math.DVec3 { x: 0.0, y: 0.5, z: 0.0 }, math.DVec3.ZERO)
+        t += 10.0
+    }
+    let turn = vector_of(m.between(t - 1010.0, t - 10.0))
+    assert (turn.y - 0.5).abs() < 1e-6 && turn.x.abs() < 1e-9
+}
+
+test "the player can place the arena, and the tracker takes over smoothly" {
+    let c = camera_new()
+    let v = turning(0.0)
+    let placed = sim.look(0.7, 50.0, 8.0, 0.0, math.DVec3 { x: 0.03, y: 0.0, z: 0.0 })
+    let m = placed.matrix()
+    c.tracker.place(m, 0.0)
+    assert c.tracker.pose(5000.0, mut c.out) == 2
+    assert degrees_off(shown(c, 5000.0), as_pose(placed)) < 0.1
+    let before = shown(c, 5000.0)
+    for i in 0u64..30 {
+        let t = 5000.0 + i.to_f64() * 16.0
+        if i % 2 == 0 { assert take(mut c, scene(0, 2, i + 1), v, t) }
+        let now = shown(c, t)
+        assert now.eye().distance(before.eye()) < 0.03
+        before = now
+    }
+    assert before.eye().distance(as_pose(v).eye()) < 0.02
+    // Not a rotation: ignored.
+    let bad: [f32; 16] = [0.5; 16]
+    c.tracker.place(bad, 6000.0)
+    assert c.tracker.pose(5480.0, mut c.out) == 1
+}
+
+test "one wrong picture does not move the arena" {
+    let c = camera_new()
+    let v = turning(0.0)
+    for i in 0u64..10 {
+        assert take(mut c, scene(0, 2, i + 1), v, i.to_f64() * 33.0)
+    }
+    let before = shown(c, 300.0)
+    let other = sim.look(0.6, 45.0, 120.0, 0.0, math.DVec3 { x: 0.1, y: 0.0, z: 0.05 })
+    let _ = take(mut c, scene(0, 2, 20), other, 330.0)
+    assert shown(c, 340.0).eye().distance(before.eye()) < 0.02
+}
+
+test "the lens is estimated from many slanted pictures" {
+    let c = camera_new()
+    // The page guesses the lens 15% too long.
+    let guess = Lens { fx: FX * 1.15, fy: FX * 1.15, ..test_lens() }
+    for i in 0u64..80 {
+        let v = sim.look(0.3, 50.0, i.to_f64() * 17.0, i.to_f64() * 5.0, ORIGIN)
+        scene(0, 1, i + 1).render(v, mut c.canvas, mut c.gray)
+        let _ = c.tracker.frame(c.gray, 640, 480, guess, i.to_f64() * 33.0, mut c.out)
+    }
+    assert (c.out[14].to_f64() / FX - 1.0).abs() < 0.04
+}
+
+@budget(max_heap_allocs: 0)
+priv fn frame_without_allocating(mut k: Tracker, gray: [u8], t: f64, mut out: [f32]) -> bool {
+    k.frame(gray, 640, 480, test_lens(), t, mut out)
+}
+
+test "no allocation once warm" {
+    let c = camera_new()
+    let v = turning(0.0)
+    let empty: Vec<u8> = Vec.filled<u8>(640 * 480, 0)
+    scene(0, 9, 3).render(v, mut c.canvas, mut empty)
+    assert take(mut c, scene(0, 2, 1), v, 0.0)
+    for i in 1u64..12 {
+        let t = i.to_f64() * 100.0
+        // Found, lost and searched for in every way.
+        let found = if i % 4 == 1 {
+            frame_without_allocating(mut c.tracker, c.gray, t, mut c.out)
+        } else {
+            frame_without_allocating(mut c.tracker, empty, t, mut c.out)
+        }
+        assert found == (i % 4 == 1)
+    }
+}

@@ -1,0 +1,56 @@
+namespace track
+
+priv fn traced(w: u64, h: u64, dark: (u64, u64) -> bool) -> Outline {
+    let bin: Vec<u8> = Vec.filled<u8>(w * h, 0)
+    for y in 1..h - 1 {
+        for x in 1..w - 1 {
+            if dark(x, y) { bin[y * w + x] = 1 }
+        }
+    }
+    let o = Outline.new()
+    for y in 1..h - 1 {
+        for x in 1..w - 1 {
+            if bin[y * w + x] == 1 && bin[y * w + x - 1] == 0 {
+                walk(mut bin, w, x, y, mut o)
+                return o
+            }
+        }
+    }
+    o
+}
+
+test "the outline of a box is its four corners" {
+    let o = traced(30, 20, { x, y => x >= 5 && x < 17 && y >= 4 && y < 13 })
+    assert o.length == 42
+    assert o.area == 108
+    assert o.turns.len() == 4
+    let .Some(q) = o.fit() else {
+        assert false
+        return
+    }
+    assert q.area() == 108.0
+    assert q.is_convex()
+}
+
+test "a slanted square is found, a disc and a cross are not" {
+    let slanted = traced(80, 80, { x, y =>
+        let dx = x.to_f64() - 40.0
+        let dy = y.to_f64() - 38.0
+        let u = dx * 0.94 + dy * 0.342
+        let v = dy * 0.94 - dx * 0.342
+        u.abs() < 20.0 && v.abs() < 14.0
+    })
+    let .Some(q) = slanted.fit() else {
+        assert false
+        return
+    }
+    assert (q.area() - 1120.0).abs() < 80.0
+    let disc = traced(80, 80, { x, y =>
+        let dx = x.to_f64() - 40.0
+        let dy = y.to_f64() - 40.0
+        dx * dx + dy * dy < 900.0
+    })
+    assert disc.fit().is_none()
+    let plus = traced(80, 80, { x, y => (x > 30 && x < 50 && y > 10 && y < 70) || (y > 30 && y < 50 && x > 10 && x < 70) })
+    assert plus.fit().is_none()
+}

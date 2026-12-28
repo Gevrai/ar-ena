@@ -1,0 +1,297 @@
+namespace track
+
+/// Turns table coordinates into camera coordinates (OpenGL axes): `q` first, then `t`, in metres.
+@derive(Copy)
+pub struct Pose {
+    q: math.DQuat
+    t: math.DVec3
+}
+
+pub fn Pose.eye(p: Pose) -> math.DVec3 { p.q.conjugate().mul_vec3(p.t).neg() }
+
+pub fn Pose.from_eye(q: math.DQuat, eye: math.DVec3) -> Pose { Pose { q, t: q.mul_vec3(eye).neg() } }
+
+pub fn Pose.is_finite(p: Pose) -> bool { p.q.is_finite() && p.t.is_finite() }
+
+/// Writes the 4x4 matrix, column by column.
+pub fn Pose.write(p: Pose, mut out: [f32]) {
+    let m = math.DMat3.from_quat(p.q)
+    let cols: [math.DVec3; 4] = [m.x_axis, m.y_axis, m.z_axis, p.t]
+    for i in 0u64..4 {
+        out[i * 4] = cols[i].x.to_f32()
+        out[i * 4 + 1] = cols[i].y.to_f32()
+        out[i * 4 + 2] = cols[i].z.to_f32()
+        out[i * 4 + 3] = if i == 3 { 1.0 } else { 0.0 }
+    }
+}
+
+/// Reads a 4x4 matrix; nothing when it isn't a rotation with a shift.
+pub fn Pose.read(m: [f32]) -> Option<Pose> {
+    if m.len() < 16 { return .None }
+    let v: [math.DVec3; 4] = [math.DVec3.ZERO; 4]
+    for i in 0u64..4 {
+        v[i] = math.DVec3 { x: m[i * 4].to_f64(), y: m[i * 4 + 1].to_f64(), z: m[i * 4 + 2].to_f64() }
+        if !v[i].is_finite() { return .None }
+    }
+    for i in 0u64..3 {
+        if (v[i].length() - 1.0).abs() > 0.05 || v[i].dot(v[(i + 1) % 3]).abs() > 0.05 { return .None }
+    }
+    if v[0].cross(v[1]).dot(v[2]) < 0.0 || v[3].length() > 100.0 { return .None }
+    let q = math.DQuat.from_mat3(math.DMat3.from_cols(v[0], v[1], v[2])).normalize_or_identity()
+    .Some(Pose { q, t: v[3] })
+}
+
+/// The camera's lens, and the size of one module in metres.
+@derive(Copy)
+pub struct Lens {
+    fx: f64
+    fy: f64
+    cx: f64
+    cy: f64
+    module: f64
+}
+
+pub fn Lens.project(l: Lens, p: math.DVec3) -> math.DVec2 {
+    math.DVec2 { x: l.cx - l.fx * p.x / p.z, y: l.cy + l.fy * p.y / p.z }
+}
+
+/// The corners of the tracker's border seen from `pose`, or nothing when one is behind the camera.
+pub fn Lens.corners(l: Lens, pose: Pose) -> Option<Quad> {
+    let r = l.module * 3.0
+    let p: [math.DVec2; 4] = [math.DVec2.ZERO; 4]
+    for i in 0u64..4 {
+        let x = if i == 1 || i == 2 { r } else { 0.0 - r }
+        let z = if i >= 2 { r } else { 0.0 - r }
+        let c = pose.q.mul_vec3(math.DVec3 { x, y: 0.0, z }).add(pose.t)
+        if !(c.z < 0.0 - 0.01) { return .None }
+        p[i] = l.project(c)
+    }
+    .Some(Quad { a: p[0], b: p[1], c: p[2], d: p[3] })
+}
+
+fn pose_of_axes(x: math.DVec3, z: math.DVec3, t: math.DVec3) -> Pose {
+    let sum = x.add(z).normalize_or_zero()
+    let diff = x.sub(z).normalize_or_zero()
+    let ax = sum.add(diff).normalize_or_zero()
+    let az = sum.sub(diff).normalize_or_zero()
+    let q = math.DQuat.from_mat3(math.DMat3.from_cols(ax, az.cross(ax), az))
+    Pose { q: q.normalize_or_identity(), t }
+}
+
+pub fn Lens.pose_of(l: Lens, m: Homography) -> Pose {
+    let h1 = math.DVec3 { x: (m.a - l.cx * m.g) / l.fx, y: (l.cy * m.g - m.d) / l.fy, z: 0.0 - m.g }
+    let h2 = math.DVec3 { x: (m.b - l.cx * m.h) / l.fx, y: (l.cy * m.h - m.e) / l.fy, z: 0.0 - m.h }
+    let h3 = math.DVec3 { x: (m.c - l.cx * m.i) / l.fx, y: (l.cy * m.i - m.f) / l.fy, z: 0.0 - m.i }
+    let scale = 1.0 / (h1.length() * h2.length()).sqrt()
+    pose_of_axes(h1.scale(scale), h2.scale(scale), h3.scale(scale * l.module))
+}
+
+/// A small flat square looks nearly the same in two positions, mirrored about the line of sight. This is the other one.
+pub fn Pose.mirrored(p: Pose) -> Pose {
+    let sight = p.t.normalize_or_zero()
+    let x = p.q.mul_vec3(math.DVec3.X)
+    let z = p.q.mul_vec3(math.DVec3.Z)
+    pose_of_axes(x.sub(sight.scale(2.0 * sight.dot(x))), z.sub(sight.scale(2.0 * sight.dot(z))), p.t)
+}
+
+/// Turns by the vector `r`: its direction is the axis, its length the angle.
+pub fn quat_of(r: math.DVec3) -> math.DQuat {
+    let half = r.scale(0.5)
+    let sq = half.length_sq()
+    if sq < 1e-8 {
+        return math.DQuat { x: half.x, y: half.y, z: half.z, w: 1.0 - sq * 0.5 }.normalize_or_identity()
+    }
+    let len = sq.sqrt()
+    let (s, c) = len.sin_cos()
+    let k = s / len
+    math.DQuat { x: half.x * k, y: half.y * k, z: half.z * k, w: c }
+}
+
+/// The opposite of `quat_of`, the short way round.
+pub fn vector_of(q: math.DQuat) -> math.DVec3 {
+    let v = math.DVec3 { x: q.x, y: q.y, z: q.z }
+    let len = v.length()
+    if len < 1e-9 { return v.scale(2.0) }
+    let angle = 2.0 * std.f64.atan2(len, q.w.abs())
+    v.scale(if q.w < 0.0 { 0.0 - angle / len } else { angle / len })
+}
+
+/// Which way is up, in camera axes; `weight` 0 when unknown.
+@derive(Copy)
+pub struct Up {
+    dir: math.DVec3
+    weight: f64
+}
+
+@derive(Copy)
+pub struct Fit {
+    pose: Pose
+    /// Sum of squared distances, large ones cut off; for comparing two poses on the same marks.
+    cost: f64
+    /// Typical distance in pixels.
+    error: f64
+    ok: bool
+}
+
+/// Solves `a * x = b` for a symmetric positive 7x7 matrix; `b` becomes `x`.
+fn solve7(mut a: [f64; 49], mut b: [f64; 7]) -> bool {
+    for j in 0u64..7 {
+        let d = a[j * 7 + j]
+        for k in 0..j {
+            d -= a[j * 7 + k] * a[j * 7 + k]
+        }
+        if !(d > 1e-14) { return false }
+        let root = d.sqrt()
+        a[j * 7 + j] = root
+        for i in j + 1..7 {
+            let s = a[i * 7 + j]
+            for k in 0..j {
+                s -= a[i * 7 + k] * a[j * 7 + k]
+            }
+            a[i * 7 + j] = s / root
+        }
+    }
+    for i in 0u64..7 {
+        let s = b[i]
+        for k in 0..i {
+            s -= a[i * 7 + k] * b[k]
+        }
+        b[i] = s / a[i * 7 + i]
+    }
+    for n in 0u64..7 {
+        let i = 6 - n
+        let s = b[i]
+        for k in i + 1..7 {
+            s -= a[k * 7 + i] * b[k]
+        }
+        b[i] = s / a[i * 7 + i]
+    }
+    true
+}
+
+fn add_row7(mut a: [f64; 49], mut b: [f64; 7], j: [f64; 7], r: f64, weight: f64) {
+    for i in 0u64..7 {
+        let v = j[i] * weight
+        for k in 0..i + 1 {
+            a[i * 7 + k] += v * j[k]
+        }
+        b[i] -= v * r
+    }
+}
+
+/// How sure we are, before measuring, that light doesn't bleed: standard deviation in pixels.
+const SPREAD_SIGMA: f64 = 0.5
+const MARK_SIGMA: f64 = 0.2
+
+/// Moves `start` until the tracker's edges lie on the marks. Also finds by how much the bright parts have grown.
+pub fn fit_pose(lens: Lens, marks: [Mark], start: Pose, up: Up, steps: u32) -> Fit {
+    let pose = start
+    let spread = 0.0f64
+    let failed = Fit { pose, cost: std.f64.MAX, error: std.f64.MAX, ok: false }
+    if marks.len() < 12 { return failed }
+    let limit = 3.0f64
+    let cost = 0.0f64
+    let sum = 0.0f64
+    let total = 0.0f64
+    for step in 0..steps + 1 {
+        let a: [f64; 49] = [0.0; 49]
+        let b: [f64; 7] = [0.0; 7]
+        cost = 0.0
+        sum = 0.0
+        total = 0.0
+        for m in marks {
+            let p = pose.q.mul_vec3(math.DVec3 { x: m.u * lens.module, y: 0.0, z: m.v * lens.module })
+            let c = p.add(pose.t)
+            if !(c.z < 0.0 - 0.01) { return failed }
+            let zi = 1.0 / c.z
+            let sx = 0.0 - lens.fx * zi
+            let sy = lens.fy * zi
+            let r = m.nx * (lens.cx + sx * c.x - m.x) + m.ny * (lens.cy + sy * c.y - m.y) - spread * m.spread
+            let g = math.DVec3 { x: m.nx * sx, y: m.ny * sy, z: 0.0 - (m.nx * sx * c.x + m.ny * sy * c.y) * zi }
+            let turn = p.cross(g)
+            let k = r / limit
+            let w = m.weight / ((1.0 + k * k) * (1.0 + k * k))
+            add_row7(mut a, mut b, [turn.x, turn.y, turn.z, g.x, g.y, g.z, 0.0 - m.spread], r, w)
+            cost += m.weight * (r * r).min(4.0)
+            sum += w * r * r
+            total += w
+        }
+        if step == steps { break }
+        let prior = MARK_SIGMA / SPREAD_SIGMA
+        add_row7(mut a, mut b, [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0], spread, prior * prior)
+        if up.weight > 0.0 {
+            let n = pose.q.mul_vec3(math.DVec3.Y)
+            let e = n.sub(up.dir)
+            add_row7(mut a, mut b, [0.0, n.z, 0.0 - n.y, 0.0, 0.0, 0.0, 0.0], e.x, up.weight)
+            add_row7(mut a, mut b, [0.0 - n.z, 0.0, n.x, 0.0, 0.0, 0.0, 0.0], e.y, up.weight)
+            add_row7(mut a, mut b, [n.y, 0.0 - n.x, 0.0, 0.0, 0.0, 0.0, 0.0], e.z, up.weight)
+        }
+        // A little damping, relative to each unknown.
+        for i in 0u64..7 {
+            a[i * 7 + i] = a[i * 7 + i] * 1.0001 + 1e-12
+        }
+        if !solve7(mut a, mut b) { return failed }
+        let turn = math.DVec3 { x: b[0], y: b[1], z: b[2] }
+        let angle = turn.length()
+        // Never more than about 20 degrees in one step.
+        let cut = if angle > 0.35 { 0.35 / angle } else { 1.0 }
+        let q = quat_of(turn.scale(cut)).mul(pose.q).normalize_or_identity()
+        let t = pose.t.add(math.DVec3 { x: b[3], y: b[4], z: b[5] }.scale(cut))
+        pose = Pose { q, t }
+        spread += b[6] * cut
+        if !pose.is_finite() || !(pose.t.z < 0.0) { return failed }
+        limit = (limit * 0.6).max(0.8)
+    }
+    Fit { pose, cost, error: (sum / total.max(1e-9)).sqrt(), ok: true }
+}
+
+/// What is known about the camera before looking at the picture.
+@derive(Copy)
+pub struct Guess {
+    pose: Pose
+    /// How far off it may be, radians; 0 when there is no guess.
+    sigma: f64
+}
+
+fn angle_between(a: math.DVec3, b: math.DVec3) -> f64 { std.f64.atan2(a.cross(b).length(), a.dot(b)) }
+
+fn square(x: f64) -> f64 { x * x }
+
+/// How badly a pose fits everything but the picture.
+fn doubt(p: Pose, up: Up, guess: Guess) -> f64 {
+    let sum = 0.0f64
+    if up.weight > 0.0 {
+        sum += square(angle_between(p.q.mul_vec3(math.DVec3.Y), up.dir) / 0.10).min(60.0)
+    }
+    if guess.sigma > 0.0 {
+        sum += square(vector_of(p.q.mul(guess.pose.q.conjugate())).length() / guess.sigma).min(30.0)
+    }
+    // The camera is above the table, seldom nearly beside it.
+    sum
+}
+
+/// The pose that explains the marks, choosing between the two that look alike.
+pub fn best_pose(lens: Lens, marks: [Mark], m: Homography, up: Up, guess: Guess) -> Fit {
+    let free = Up { dir: up.dir, weight: 0.0 }
+    let first = fit_pose(lens, marks, lens.pose_of(m), free, 6)
+    if !first.ok { return first }
+    let second = fit_pose(lens, marks, first.pose.mirrored(), free, 6)
+    let best = first
+    if second.ok {
+        // Distances are worth as much as they are typical for the better pose.
+        let least = first.cost.min(second.cost)
+        let unit = square(MARK_SIGMA).max(least / marks.len().to_f64())
+        let a = first.cost / unit + doubt(first.pose, up, guess)
+        let b = second.cost / unit + doubt(second.pose, up, guess)
+        if b < a { best = second }
+    }
+    if up.weight > 0.0 {
+        let off = angle_between(best.pose.q.mul_vec3(math.DVec3.Y), up.dir)
+        // When the picture clearly contradicts a level table, the picture counts.
+        if off < 0.21 {
+            let level = fit_pose(lens, marks, best.pose, up, 4)
+            if level.ok { return level }
+        }
+    }
+    best
+}

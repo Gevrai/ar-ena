@@ -1,0 +1,165 @@
+namespace track
+
+@derive(Copy, Eq)
+pub enum Source {
+    Nothing
+    Placed
+    Seen
+}
+
+/// The smooth pose. The camera's position lives in the table's frame: while the tracker isn't seen, the sensors turn the
+/// camera and the position stays.
+pub struct Smooth {
+    source: Source
+    /// State at time `t`: how the camera is turned, where it is, how fast it moves (metres per ms).
+    t: f64
+    q: math.DQuat
+    eye: math.DVec3
+    speed: math.DVec3
+    seen: f64
+    /// What was shown when the pose had to jump, relative to the new pose; fades out from `jump_t` on.
+    jump_q: math.DQuat
+    jump_eye: math.DVec3
+    jump_t: f64
+    /// Frames in a row that contradict the state.
+    strange: u32
+}
+
+const LONG_AGO: f64 = 0.0 - 1.0e15
+
+pub fn Smooth.new() -> Smooth {
+    Smooth {
+        source: .Nothing,
+        t: 0.0,
+        q: math.DQuat.IDENTITY,
+        eye: math.DVec3.ZERO,
+        speed: math.DVec3.ZERO,
+        seen: LONG_AGO,
+        jump_q: math.DQuat.IDENTITY,
+        jump_eye: math.DVec3.ZERO,
+        jump_t: LONG_AGO,
+        strange: 0,
+    }
+}
+
+/// A movement goes on for about this long (ms) after the last sight of the tracker.
+const COAST: f64 = 80.0
+/// Seconds of blending after a jump, ms.
+const FADE: f64 = 250.0
+/// The tracker counts as seen for this long, ms.
+const FRESH: f64 = 150.0
+
+/// The state carried on to time `t` by the sensors, without blending.
+pub fn Smooth.predict(s: Smooth, m: Motions, t: f64) -> Pose {
+    let turn = m.between(s.t, t)
+    let q = turn.conjugate().mul(s.q).normalize_or_identity()
+    let dt = (t - s.t).max(0.0 - 50.0)
+    let way = if dt <= 0.0 { dt } else { COAST * (1.0 - std.f64.exp(0.0 - dt / COAST)) }
+    Pose.from_eye(q, s.eye.add(s.speed.scale(way)))
+}
+
+/// The pose to draw at time `t`.
+pub fn Smooth.show(s: Smooth, m: Motions, t: f64) -> Pose {
+    let p = s.predict(m, t)
+    let u = (t - s.jump_t) / FADE
+    if u >= 1.0 { return p }
+    let x = u.max(0.0)
+    let left = 1.0 - x * x * (3.0 - 2.0 * x)
+    let q = p.q.mul(math.DQuat.IDENTITY.slerp(s.jump_q, left)).normalize_or_identity()
+    Pose.from_eye(q, p.eye().add(s.jump_eye.scale(left)))
+}
+
+/// Takes a new pose; what was shown before fades into it.
+fn Smooth.jump(mut s: Smooth, m: Motions, t: f64, p: Pose, source: Source) {
+    if s.source is .Nothing {
+        s.jump_t = LONG_AGO
+    } else {
+        let old = s.show(m, t)
+        s.jump_q = p.q.conjugate().mul(old.q).normalize_or_identity()
+        s.jump_eye = old.eye().sub(p.eye())
+        s.jump_t = t
+    }
+    s.source = source
+    s.t = t
+    s.q = p.q
+    s.eye = p.eye()
+    s.speed = math.DVec3.ZERO
+    s.strange = 0
+}
+
+pub fn Smooth.place(mut s: Smooth, m: Motions, t: f64, p: Pose) {
+    s.jump(m, t, p, .Placed)
+    s.jump_t = LONG_AGO
+    s.seen = LONG_AGO
+}
+
+/// How much of a difference to follow: little when it is within the usual noise, nearly all when it is far larger.
+fn gain(diff: f64, noise: f64, least: f64) -> f64 {
+    let r = diff / (3.0 * noise)
+    let sq = r * r
+    (least + (1.0 - least) * sq / (1.0 + sq)).min(0.95)
+}
+
+/// Brings in a pose measured at time `t`. `size` is the tracker's size in pixels, `focal` the lens in pixels.
+pub fn Smooth.measure(mut s: Smooth, m: Motions, t: f64, p: Pose, size: f64, focal: f64) {
+    if !(s.source is .Seen) || t - s.seen > 1000.0 || s.t - t > 2000.0 {
+        s.jump(m, t, p, .Seen)
+        s.seen = t
+        return
+    }
+    // A picture that arrives late says nothing new.
+    if t <= s.t { return }
+    let old = s.predict(m, t)
+    let dist = p.t.length()
+    let sight = p.t.scale(1.0 / dist)
+    let dt = p.t.sub(old.t)
+    let turn = vector_of(p.q.mul(old.q.conjugate()))
+    let gap = t - s.seen
+    let far = turn.length() > 0.35 || dt.length() > 0.2 * dist
+    if far && gap < 400.0 {
+        // Most likely the mirrored pose or a wrong reading: believe it only when it stays.
+        s.strange += 1
+        if s.strange < 4 { return }
+    }
+    if far || gap > FRESH {
+        s.jump(m, t, p, .Seen)
+        s.seen = t
+        return
+    }
+    s.strange = 0
+    let pixel = 0.25f64
+    let depth = dt.dot(sight)
+    let side = dt.sub(sight.scale(depth))
+    let roll = turn.dot(sight)
+    let lean = turn.sub(sight.scale(roll))
+    let sensed = m.is_alive(t)
+    let least = if sensed { 0.12f64 } else { 0.3 }
+    let g_side = gain(side.length(), pixel * dist / focal, 0.5)
+    let g_depth = gain(depth.abs(), pixel * 1.5 * dist / size, 0.2)
+    let g_roll = gain(roll.abs(), pixel * 3.0 / size, least * 2.0)
+    let g_lean = gain(lean.length(), pixel * 4.0 / size, least)
+    let fix = sight.scale(roll * g_roll).add(lean.scale(g_lean))
+    let q = quat_of(fix).mul(old.q).normalize_or_identity()
+    let at = old.t.add(side.scale(g_side)).add(sight.scale(depth * g_depth))
+    let new = Pose { q, t: at }
+    let step = (t - s.t).max(8.0)
+    let speed = s.speed.scale(std.f64.exp(0.0 - step / (COAST * 4.0)))
+    speed = speed.add(new.eye().sub(old.eye()).scale(0.2 / step))
+    let most = 0.0015f64
+    let size_now = speed.length()
+    if size_now > most { speed = speed.scale(most / size_now) }
+    s.q = q
+    s.eye = new.eye()
+    s.speed = speed
+    s.t = t
+    s.seen = t
+}
+
+/// 0 no pose, 1 the tracker was seen just now, 2 carried on by the sensors.
+pub fn Smooth.state(s: Smooth, t: f64) -> u32 {
+    match s.source {
+        .Nothing => 0
+        .Placed => 2
+        .Seen => if t - s.seen <= FRESH { 1 } else { 2 }
+    }
+}

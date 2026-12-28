@@ -1,0 +1,51 @@
+namespace track
+
+// What JavaScript calls; docs/plan.md describes it. A trap would kill the page, so everything is checked first.
+
+@export("trk_open")
+pub fn trk_open() -> u64 { std.hot.try_box_new(Tracker.new()).ok() ?? 0 }
+
+@export("trk_close")
+pub fn trk_close(h: u64) {
+    let _ = std.hot.try_box_drop<Tracker>(h)
+}
+
+@export("trk_tag_bits")
+pub fn trk_tag_bits(id: u32) -> u32 { tag_bits(id) }
+
+@export("trk_imu")
+pub fn trk_imu(h: u64, t_ms: f64, gx: f32, gy: f32, gz: f32, ax: f32, ay: f32, az: f32) {
+    let rate = math.DVec3 { x: gx.to_f64(), y: gy.to_f64(), z: gz.to_f64() }
+    let acc = math.DVec3 { x: ax.to_f64(), y: ay.to_f64(), z: az.to_f64() }
+    let _ = std.hot.try_with_box_mut<Tracker, ()>(h) { k => k.motions.add(t_ms, rate, acc) }
+}
+
+@export("trk_frame")
+pub fn trk_frame(
+    h: u64, gray: [u8], w: u32, height: u32, fx: f32, fy: f32, cx: f32, cy: f32, tag_m: f32, t_ms: f64, mut out: [f32],
+) -> u32 {
+    let lens = Lens {
+        fx: fx.to_f64(),
+        fy: fy.to_f64(),
+        cx: cx.to_f64(),
+        cy: cy.to_f64(),
+        module: tag_m.to_f64() / 6.0,
+    }
+    let .Some(k) = std.hot.try_box_take<Tracker>(h) else { return 0 }
+    let found = k.frame(gray, w.to_u64(), height.to_u64(), lens, t_ms, mut out)
+    let _ = std.hot.try_box_put(h, move k)
+    if found { 1 } else { 0 }
+}
+
+@export("trk_pose")
+pub fn trk_pose(h: u64, t_ms: f64, mut out: [f32]) -> u32 {
+    let .Some(k) = std.hot.try_box_take<Tracker>(h) else { return 0 }
+    let state = k.pose(t_ms, mut out)
+    let _ = std.hot.try_box_put(h, move k)
+    state
+}
+
+@export("trk_place")
+pub fn trk_place(h: u64, view: [f32], t_ms: f64) {
+    let _ = std.hot.try_with_box_mut<Tracker, ()>(h) { k => k.place(view, t_ms) }
+}

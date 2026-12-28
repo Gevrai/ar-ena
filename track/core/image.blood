@@ -1,0 +1,232 @@
+namespace track
+
+/// Reads the picture between pixels. Pixel centres are at half coordinates; outside, the nearest pixel counts.
+@inline
+pub fn sample(gray: [u8], w: u64, h: u64, x: f64, y: f64) -> f64 {
+    let sx = (x - 0.5).max(0.0).min(w.to_f64() - 1.001)
+    let sy = (y - 0.5).max(0.0).min(h.to_f64() - 1.001)
+    let ix = sx.to_u32().to_u64()
+    let iy = sy.to_u32().to_u64()
+    let fx = sx - ix.to_f64()
+    let fy = sy - iy.to_f64()
+    let i = iy * w + ix
+    let a = gray[i].to_f64()
+    let b = gray[i + 1].to_f64()
+    let c = gray[i + w].to_f64()
+    let d = gray[i + w + 1].to_f64()
+    let top = a + (b - a) * fx
+    let low = c + (d - c) * fx
+    top + (low - top) * fy
+}
+
+@derive(Copy)
+pub struct Rect {
+    x0: u64
+    y0: u64
+    x1: u64
+    y1: u64
+}
+
+@overflow(wrap)
+priv fn halve_row(a: [u8], b: [u8], mut out: [u8]) {
+    let n = out.len()
+    if a.len() < n * 2 || b.len() < n * 2 { return }
+    for i in 0..n {
+        let j = i * 2
+        let s = a[j].to_u32() + a[j + 1].to_u32() + b[j].to_u32() + b[j + 1].to_u32()
+        out[i] = ((s + 2) >> 2).to_u8()
+    }
+}
+
+/// Halves a part of a picture; `r` is in pixels of the result.
+@overflow(wrap)
+pub fn halve(src: [u8], sw: u64, mut dst: [u8], dw: u64, r: Rect) {
+    let n = r.x1 - r.x0
+    for y in r.y0..r.y1 {
+        let from = y * 2 * sw + r.x0 * 2
+        halve_row(src[from..from + n * 2], src[from + sw..from + sw + n * 2], mut dst[y * dw + r.x0..y * dw + r.x1])
+    }
+}
+
+@overflow(wrap)
+priv fn add_row(row: [u8], mut sums: [u32]) {
+    let n = sums.len()
+    if row.len() < n { return }
+    for i in 0..n {
+        sums[i] += row[i].to_u32()
+    }
+}
+
+/// Moves the window one row down.
+@overflow(wrap)
+priv fn slide_row(enter: [u8], leave: [u8], mut sums: [u32]) {
+    let n = sums.len()
+    if enter.len() < n || leave.len() < n { return }
+    for i in 0..n {
+        sums[i] = sums[i] + enter[i].to_u32() - leave[i].to_u32()
+    }
+}
+
+/// One row: `out[i]` is 1 when `row[i]` times the window's area plus `shift` is less than the window's sum.
+/// `ahead` and `behind` hold the column sums entering and leaving the window.
+@overflow(wrap)
+priv fn mark_row(row: [u8], ahead: [u32], behind: [u32], first: u32, area: u32, shift: u32, mut out: [u8]) {
+    let n = out.len()
+    if row.len() < n || ahead.len() < n || behind.len() < n { return }
+    let acc = first
+    for i in 0..n {
+        acc += ahead[i]
+        out[i] = if row[i].to_u32() * area + shift < acc { 1 } else { 0 }
+        acc -= behind[i]
+    }
+}
+
+priv fn clear_row(mut row: [u8]) {
+    for v in mut row {
+        v = 0
+    }
+}
+
+pub fn clear_rect(mut bin: [u8], w: u64, r: Rect) {
+    for y in r.y0..r.y1 {
+        clear_row(mut bin[y * w + r.x0..y * w + r.x1])
+    }
+}
+
+/// Marks the pixels darker than the mean of the square around them by more than `margin`: 1 dark, 0 not. Comparing
+/// with a mean, not with the middle between darkest and brightest, keeps a thin black line dark when light bleeds over
+/// it. A frame of `radius` pixels inside `r` stays 0, so tracing never leaves `r`.
+@overflow(wrap)
+pub fn mark_dark(gray: [u8], w: u64, r: Rect, radius: u64, margin: u32, mut col: [u32], mut bin: [u8]) {
+    clear_rect(mut bin, w, r)
+    let n = r.x1 - r.x0
+    let side = radius * 2 + 1
+    if n <= side || r.y1 - r.y0 <= side { return }
+    for i in 0..n {
+        col[i] = 0
+    }
+    for y in r.y0..r.y0 + side {
+        add_row(gray[y * w + r.x0..y * w + r.x1], mut col[0..n])
+    }
+    let area = (side * side).to_u32()
+    for y in r.y0 + radius..r.y1 - radius {
+        if y > r.y0 + radius {
+            let enter = (y + radius) * w + r.x0
+            let leave = (y - radius - 1) * w + r.x0
+            slide_row(gray[enter..enter + n], gray[leave..leave + n], mut col[0..n])
+        }
+        let first: u32 = 0
+        for i in 0..side - 1 {
+            first += col[i]
+        }
+        let at = y * w + r.x0
+        let m = n - side + 1
+        mark_row(
+            gray[at + radius..at + radius + m],
+            col[side - 1..side - 1 + m],
+            col[0..m],
+            first,
+            area,
+            margin * area,
+            mut bin[at + radius..at + radius + m],
+        )
+    }
+}
+
+priv fn lift_row(row: [u8], floor: u8, mut out: [u8]) {
+    let n = out.len()
+    if row.len() < n { return }
+    for i in 0..n {
+        out[i] = if row[i] < floor { floor } else { row[i] }
+    }
+}
+
+/// Copies a part of a picture, with everything darker than `floor` raised to it. Next to a glowing screen in a dark
+/// room, the black border is far brighter than the surroundings; without this it wouldn't count as dark.
+pub fn lift(src: [u8], w: u64, r: Rect, floor: u8, mut dst: [u8]) {
+    for y in r.y0..r.y1 {
+        lift_row(src[y * w + r.x0..y * w + r.x1], floor, mut dst[y * w + r.x0..y * w + r.x1])
+    }
+}
+
+priv fn lift_row_in_place(mut row: [u8], floor: u8) {
+    for v in mut row {
+        if v < floor { v = floor }
+    }
+}
+
+pub fn lift_in_place(mut gray: [u8], w: u64, r: Rect, floor: u8) {
+    for y in r.y0..r.y1 {
+        lift_row_in_place(mut gray[y * w + r.x0..y * w + r.x1], floor)
+    }
+}
+
+/// The brightness of a whole picture, from every 16th pixel.
+@derive(Copy)
+pub struct Light {
+    mean: f64 = 0.0
+    /// Share of pixels at 250 or more.
+    full: f64 = 0.0
+    /// Only 0.2% of the pixels are brighter.
+    high: u32 = 0
+    /// Typical difference of neighbouring pixels; about the noise's standard deviation.
+    grain: u32 = 0
+    /// Holds all pixels of at least 60% of `high`.
+    bright: Rect = Rect { x0: 0, y0: 0, x1: 0, y1: 0 }
+}
+
+pub fn Light.of(gray: [u8], w: u64, h: u64) -> Light {
+    let count: [u32; 256] = [0; 256]
+    let steps: [u32; 256] = [0; 256]
+    let y: u64 = 1
+    while y < h {
+        let row = gray[y * w..y * w + w]
+        let x: u64 = 1
+        while x < w {
+            let v = row[x]
+            count[v.to_u64()] += 1
+            let next = row[x - 1]
+            steps[(if v > next { v - next } else { next - v }).to_u64()] += 1
+            x += 4
+        }
+        y += 4
+    }
+    let n: u32 = 0
+    let sum: u64 = 0
+    let full: u32 = 0
+    for v in 0u64..256 {
+        n += count[v]
+        sum += count[v].to_u64() * v
+        if v >= 250 { full += count[v] }
+    }
+    let high: u32 = 255
+    let above = count[255]
+    while high > 1 && above * 500 < n {
+        high -= 1
+        above += count[high.to_u64()]
+    }
+    let grain: u32 = 0
+    let below = steps[0]
+    while grain < 255 && below * 2 < n {
+        grain += 1
+        below += steps[grain.to_u64()]
+    }
+    let least = (high * 6 / 10).to_u8()
+    let r = Rect { x0: w, y0: h, x1: 0, y1: 0 }
+    y = 1
+    while y < h {
+        let row = gray[y * w..y * w + w]
+        let x: u64 = 1
+        while x < w {
+            if row[x] >= least {
+                r.x0 = std.num.min(r.x0, x)
+                r.x1 = std.num.max(r.x1, x)
+                r.y0 = std.num.min(r.y0, y)
+                r.y1 = y
+            }
+            x += 4
+        }
+        y += 4
+    }
+    Light { mean: sum.to_f64() / n.to_f64(), full: full.to_f64() / n.to_f64(), high, grain, bright: r }
+}

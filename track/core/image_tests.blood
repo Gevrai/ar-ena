@@ -1,0 +1,32 @@
+namespace track
+
+test "dark pixels are those below the mean of their square" {
+    let rng = std.rand.seeded(3)
+    let w: u64 = 40
+    let h: u64 = 30
+    let gray: Vec<u8> = []
+    for _ in 0..w * h {
+        gray.push(rng.below(256).to_u8())
+    }
+    let sums: Vec<u32> = Vec.filled<u32>(w, 0)
+    let bin: Vec<u8> = Vec.filled<u8>(w * h, 9)
+    let r = Rect { x0: 3, y0: 2, x1: 38, y1: 29 }
+    mark_dark(gray, w, r, 4, 5, mut sums, mut bin)
+    for y in 0..h {
+        for x in 0..w {
+            let want: u8 = 0
+            if x < 3 || x >= 38 || y < 2 || y >= 29 {
+                want = 9
+            } else if x >= 7 && x < 34 && y >= 6 && y < 25 {
+                let sum: u32 = 0
+                for v in y - 4..y + 5 {
+                    for u in x - 4..x + 5 {
+                        sum += gray[v * w + u].to_u32()
+                    }
+                }
+                if gray[y * w + x].to_u32() * 81 + 5 * 81 < sum { want = 1 }
+            }
+            assert bin[y * w + x] == want
+        }
+    }
+}
