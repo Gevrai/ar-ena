@@ -1,0 +1,419 @@
+namespace track
+
+/// Maps the tracker's plane to the picture. Tracker coordinates here are modules from the centre: x to its right, y to
+/// its bottom, black border from -3 to 3.
+@derive(Copy)
+pub struct Homography {
+    a: f64
+    b: f64
+    c: f64
+    d: f64
+    e: f64
+    f: f64
+    g: f64
+    h: f64
+    i: f64
+}
+
+pub fn Homography.map(m: Homography, x: f64, y: f64) -> math.DVec2 {
+    let w = m.g * x + m.h * y + m.i
+    math.DVec2 { x: (m.a * x + m.b * y + m.c) / w, y: (m.d * x + m.e * y + m.f) / w }
+}
+
+/// The map that takes the border's corners (top left, top right, bottom right, bottom left) to `q`.
+pub fn Homography.from_quad(q: Quad) -> Option<Homography> {
+    let d1 = q.b.sub(q.c)
+    let d2 = q.d.sub(q.c)
+    let s = q.a.sub(q.b).add(q.c).sub(q.d)
+    let den = cross2(d1, d2)
+    if !(den.abs() > 1e-9) { return .None }
+    let g = cross2(s, d2) / den
+    let h = cross2(d1, s) / den
+    let a = q.b.x - q.a.x + g * q.b.x
+    let b = q.d.x - q.a.x + h * q.d.x
+    let d = q.b.y - q.a.y + g * q.b.y
+    let e = q.d.y - q.a.y + h * q.d.y
+    // From the unit square to modules: u = (x + 3) / 6.
+    let k = 1.0 / 6.0
+    .Some(Homography {
+        a: a * k,
+        b: b * k,
+        c: q.a.x + (a + b) * 0.5,
+        d: d * k,
+        e: e * k,
+        f: q.a.y + (d + e) * 0.5,
+        g: g * k,
+        h: h * k,
+        i: 1.0 + (g + h) * 0.5,
+    })
+}
+
+@derive(Copy)
+pub struct EdgeHit {
+    at: f64
+    strength: f64
+}
+
+const HALF_STEP: f64 = 0.5
+
+/// Finds the strongest change from dark to bright along (`nx`, `ny`), at most `range` pixels from (`x`, `y`).
+/// `strength` is 0 when there is none.
+@inline(never)
+pub fn find_edge(gray: [u8], w: u64, h: u64, x: f64, y: f64, nx: f64, ny: f64, range: f64) -> EdgeHit {
+    // Change over two steps (one pixel), smoothed over three.
+    let count = std.num.min((range / HALF_STEP).to_u32(), 60)
+    let first = 0.0 - count.to_f64() * HALF_STEP
+    let v0 = 0.0f64
+    let v1 = 0.0f64
+    let v2 = 0.0f64
+    let g0 = 0.0f64
+    let g1 = 0.0f64
+    let best = 0.0f64
+    let best_at = 0.0f64
+    // `i` runs over samples; the change at step i - 1 is known after sample i.
+    for i in 0u32..count * 2 + 5 {
+        let t = first + (i.to_f64() - 2.0) * HALF_STEP
+        v0 = v1
+        v1 = v2
+        v2 = sample(gray, w, h, x + nx * t, y + ny * t)
+        if i < 2 { continue }
+        let g = v2 - v0
+        if i >= 4 {
+            // g0, g1, g are the changes at t - 3, t - 2 and t - 1 steps.
+            let mid = g1
+            if mid > best && mid >= g0 && mid >= g {
+                let bend = g0 + g - 2.0 * mid
+                let shift = if bend < 0.0 { 0.5 * (g0 - g) / bend } else { 0.0 }
+                best = mid
+                best_at = t - 2.0 * HALF_STEP + shift.max(0.0 - 1.0).min(1.0) * HALF_STEP
+            }
+        }
+        g0 = g1
+        g1 = g
+    }
+    EdgeHit { at: best_at, strength: best }
+}
+
+/// A straight line through points, weighted: normal and distance from the origin.
+@derive(Copy)
+struct Line {
+    nx: f64
+    ny: f64
+    d: f64
+    ok: bool
+}
+
+const SIDE_POINTS: u64 = 16
+
+struct SidePoints {
+    x: [f64; 16]
+    y: [f64; 16]
+    w: [f64; 16]
+}
+
+fn SidePoints.line(s: SidePoints) -> Line {
+    let sw = 0.0f64
+    let sx = 0.0f64
+    let sy = 0.0f64
+    for i in 0..SIDE_POINTS {
+        sw += s.w[i]
+        sx += s.w[i] * s.x[i]
+        sy += s.w[i] * s.y[i]
+    }
+    if !(sw > 0.0) { return Line { nx: 0.0, ny: 0.0, d: 0.0, ok: false } }
+    let mx = sx / sw
+    let my = sy / sw
+    let xx = 0.0f64
+    let xy = 0.0f64
+    let yy = 0.0f64
+    for i in 0..SIDE_POINTS {
+        let dx = s.x[i] - mx
+        let dy = s.y[i] - my
+        xx += s.w[i] * dx * dx
+        xy += s.w[i] * dx * dy
+        yy += s.w[i] * dy * dy
+    }
+    let angle = 0.5 * std.f64.atan2(2.0 * xy, xx - yy)
+    let (sin, cos) = angle.sin_cos()
+    Line { nx: 0.0 - sin, ny: cos, d: cos * my - sin * mx, ok: xx + yy > 0.0 }
+}
+
+fn meet(p: Line, q: Line) -> Option<math.DVec2> {
+    let den = p.nx * q.ny - p.ny * q.nx
+    if !p.ok || !q.ok || !(den.abs() > 0.05) { return .None }
+    .Some(math.DVec2 { x: (p.d * q.ny - p.ny * q.d) / den, y: (p.nx * q.d - p.d * q.nx) / den })
+}
+
+/// Fits a line to one side of the square; the inside is dark, the outside bright.
+fn fit_side(gray: [u8], w: u64, h: u64, from: math.DVec2, to: math.DVec2, range: f64) -> Line {
+    let none = Line { nx: 0.0, ny: 0.0, d: 0.0, ok: false }
+    let along = to.sub(from)
+    let length = along.length()
+    if !(length > 2.0) { return none }
+    // Corners run clockwise on the screen, so the outside is on the left of the walk.
+    let nx = along.y / length
+    let ny = 0.0 - along.x / length
+    let s = SidePoints { x: [0.0; 16], y: [0.0; 16], w: [0.0; 16] }
+    let found: u32 = 0
+    for i in 0..SIDE_POINTS {
+        let u = 0.1 + 0.8 * i.to_f64() / 15.0
+        let x = from.x + along.x * u
+        let y = from.y + along.y * u
+        let hit = find_edge(gray, w, h, x, y, nx, ny, range)
+        if hit.strength > 3.0 {
+            s.x[i] = x + nx * hit.at
+            s.y[i] = y + ny * hit.at
+            s.w[i] = hit.strength.min(60.0)
+            found += 1
+        }
+    }
+    if found < 8 { return none }
+    let line = s.line()
+    // Twice: points away from the line count less.
+    for _ in 0u32..3 {
+        if !line.ok { return none }
+        let sum = 0.0f64
+        let n = 0.0f64
+        for i in 0..SIDE_POINTS {
+            if s.w[i] > 0.0 {
+                sum += (line.nx * s.x[i] + line.ny * s.y[i] - line.d).abs()
+                n += 1.0
+            }
+        }
+        let scale = (sum / n).max(0.1) * 1.5
+        let t = s
+        for i in 0..SIDE_POINTS {
+            let r = (line.nx * t.x[i] + line.ny * t.y[i] - line.d) / scale
+            t.w[i] = t.w[i] / (1.0 + r * r * r * r)
+        }
+        line = t.line()
+    }
+    line
+}
+
+/// Moves the corners of a rough square onto the edges in the picture.
+pub fn refine(gray: [u8], w: u64, h: u64, rough: Quad, range: f64) -> Option<Quad> {
+    let q = rough
+    let reach = range
+    for _ in 0u32..2 {
+        let l0 = fit_side(gray, w, h, q.a, q.b, reach)
+        let l1 = fit_side(gray, w, h, q.b, q.c, reach)
+        let l2 = fit_side(gray, w, h, q.c, q.d, reach)
+        let l3 = fit_side(gray, w, h, q.d, q.a, reach)
+        let next = Quad { a: meet(l3, l0)?, b: meet(l0, l1)?, c: meet(l1, l2)?, d: meet(l2, l3)? }
+        if !next.is_convex() || !next.is_inside(w.to_f64(), h.to_f64()) { return .None }
+        q = next
+        reach = (reach * 0.5).max(1.5)
+    }
+    if q.shortest_side() < 5.0 { return .None }
+    .Some(q)
+}
+
+@derive(Copy)
+pub struct Reading {
+    id: u32
+    /// The corner of the quad that is the tracker's top left.
+    turn: u64
+    /// How well the brightness of the 16 data modules follows the code: 1 perfect, 0 not at all.
+    match_: f64
+    contrast: f64
+}
+
+/// Mean brightness inside one module.
+fn module_mean(gray: [u8], w: u64, h: u64, m: Homography, x: f64, y: f64) -> f64 {
+    let sum = 0.0f64
+    for k in 0u32..5 {
+        let dx = if k == 1 { 0.0 - 0.2 } else if k == 2 { 0.2 } else { 0.0 }
+        let dy = if k == 3 { 0.0 - 0.2 } else if k == 4 { 0.2 } else { 0.0 }
+        let p = m.map(x + dx, y + dy)
+        sum += sample(gray, w, h, p.x, p.y)
+    }
+    sum * 0.2
+}
+
+/// A brightness that changes evenly over the tracker: `c + x * dx + y * dy`.
+@derive(Copy)
+struct Slope {
+    c: f64
+    dx: f64
+    dy: f64
+}
+
+/// Reads the modules in the square ring `r` modules from the centre and fits a slope to them.
+fn ring_slope(gray: [u8], w: u64, h: u64, m: Homography, r: f64, mut out: [f64; 24]) -> Slope {
+    let c = 0.0f64
+    let sx = 0.0f64
+    let sy = 0.0f64
+    let norm = 0.0f64
+    for side in 0u64..4 {
+        for i in 0u64..6 {
+            let t = (i.to_f64() - 2.5) * r / 3.0
+            let x = if side == 0 { t } else if side == 1 { r } else if side == 2 { 0.0 - t } else { 0.0 - r }
+            let y = if side == 0 { 0.0 - r } else if side == 1 { t } else if side == 2 { r } else { 0.0 - t }
+            let v = module_mean(gray, w, h, m, x, y)
+            out[side * 6 + i] = v
+            c += v
+            sx += v * x
+            sy += v * y
+            norm += x * x
+        }
+    }
+    Slope { c: c / 24.0, dx: sx / norm, dy: sy / norm }
+}
+
+const MIN_CONTRAST: f64 = 10.0
+/// `match_` needed for a tracker out of nowhere (at most one module wrong), and for one where it was a moment ago.
+pub const MATCH_NEW: f64 = 0.85
+pub const MATCH_KNOWN: f64 = 0.65
+
+/// A quick look at a rough square: is it darker just inside than outside, along most of its sides?
+pub fn may_be_tracker(gray: [u8], w: u64, h: u64, m: Homography) -> bool {
+    let good: u32 = 0
+    for i in 0u64..6 {
+        let t = i.to_f64() - 2.5
+        for side in 0u64..4 {
+            let x = if side == 0 { t } else if side == 1 { 1.0 } else if side == 2 { t } else { 0.0 - 1.0 }
+            let y = if side == 0 { 0.0 - 1.0 } else if side == 1 { t } else if side == 2 { 1.0 } else { t }
+            let across = side & 1 == 1
+            let inner = if across { m.map(x * 2.5, y) } else { m.map(x, y * 2.5) }
+            let outer = if across { m.map(x * 3.5, y) } else { m.map(x, y * 3.5) }
+            if sample(gray, w, h, outer.x, outer.y) > sample(gray, w, h, inner.x, inner.y) + MIN_CONTRAST * 0.5 { good += 1 }
+        }
+    }
+    good >= 17
+}
+
+/// Reads the code inside a square, or nothing when it isn't a tracker.
+pub fn read_code(gray: [u8], w: u64, h: u64, m: Homography, least: f64) -> Option<Reading> {
+    let ring: [f64; 24] = [0.0; 24]
+    let margin: [f64; 24] = [0.0; 24]
+    let black = ring_slope(gray, w, h, m, 2.5, mut ring)
+    let white = ring_slope(gray, w, h, m, 3.5, mut margin)
+    let contrast = white.c - black.c
+    if !(contrast >= MIN_CONTRAST) { return .None }
+    // The white margin must be brighter than the black border next to it nearly everywhere.
+    let wrong: u32 = 0
+    for i in 0u64..24 {
+        if margin[i] - ring[i] < contrast * 0.3 { wrong += 1 }
+    }
+    if wrong > 3 { return .None }
+    let v: [f64; 16] = [0.0; 16]
+    let sum = 0.0f64
+    for i in 0u64..16 {
+        let x = (i & 3).to_f64() - 1.5
+        let y = (i >> 2).to_f64() - 1.5
+        let lo = black.c + black.dx * x + black.dy * y
+        let hi = white.c + white.dx * x + white.dy * y
+        if !(hi - lo > contrast * 0.3) { return .None }
+        v[i] = (module_mean(gray, w, h, m, x, y) - lo) / (hi - lo)
+        sum += v[i]
+    }
+    let mean = sum / 16.0
+    let power = 0.0f64
+    for i in 0u64..16 {
+        v[i] -= mean
+        power += v[i] * v[i]
+    }
+    // The data must have a contrast of its own, compared with border and margin.
+    if !(power > 16.0 * 0.02) { return .None }
+    let best = Reading { id: 0, turn: 0, match_: 0.0, contrast }
+    for id in 0u32..4 {
+        let word = tag_bits(id)
+        for k in 0u64..4 {
+            let score = 0.0f64
+            for i in 0u64..16 {
+                score = if (word >> (15 - i.to_u32())) & 1 == 1 { score + v[i] } else { score - v[i] }
+            }
+            score = score / (power * 16.0).sqrt()
+            if score > best.match_ {
+                best.match_ = score
+                best.id = id
+                best.turn = k
+            }
+            word = turn_bits(word)
+        }
+    }
+    if best.match_ < least { return .None }
+    .Some(best)
+}
+
+/// One measured point on an edge of the tracker. `u`, `v` are modules from the centre, `x`, `y` pixels, `nx`, `ny` the
+/// direction from dark to bright. `spread` is 1 for edges that light bleeding over black would move against it.
+@derive(Copy)
+pub struct Mark {
+    u: f64
+    v: f64
+    x: f64
+    y: f64
+    nx: f64
+    ny: f64
+    weight: f64
+    spread: f64
+}
+
+fn add_mark(gray: [u8], w: u64, h: u64, m: Homography, u: f64, v: f64, du: f64, dv: f64, mut marks: Vec<Mark>) {
+    let p = m.map(u, v)
+    // Along the edge, then across it, on the side of the bright module.
+    let q = m.map(u + dv * 0.5, v + du * 0.5)
+    let bright = m.map(u + du * 0.5, v + dv * 0.5)
+    let along = q.sub(p).normalize_or_zero()
+    let n = math.DVec2 { x: 0.0 - along.y, y: along.x }
+    let across = bright.sub(p).dot(n)
+    if across < 0.0 {
+        n = n.neg()
+        across = 0.0 - across
+    }
+    // `across` is half a module in pixels.
+    let hit = find_edge(gray, w, h, p.x, p.y, n.x, n.y, across.max(1.0).min(4.0))
+    if hit.strength > 4.0 {
+        marks.push(Mark {
+            u,
+            v,
+            x: p.x + n.x * hit.at,
+            y: p.y + n.y * hit.at,
+            nx: n.x,
+            ny: n.y,
+            weight: 1.0,
+            spread: 1.0,
+        })
+    }
+}
+
+fn is_white(bits: u32, col: i32, row: i32) -> bool {
+    if col < 0 || row < 0 || col > 3 || row > 3 { return false }
+    (bits >> (15 - (row * 4 + col)).to_u32()) & 1 == 1
+}
+
+/// Measures points on all edges of the tracker: the border, and the data when its modules are large enough.
+pub fn collect_marks(gray: [u8], w: u64, h: u64, m: Homography, bits: u32, module: f64, mut marks: Vec<Mark>) {
+    marks.clear()
+    for i in 0u32..12 {
+        let t = (i.to_f64() - 5.5) * 0.47
+        add_mark(gray, w, h, m, t, 0.0 - 3.0, 0.0, 0.0 - 1.0, mut marks)
+        add_mark(gray, w, h, m, 3.0, t, 1.0, 0.0, mut marks)
+        add_mark(gray, w, h, m, t, 3.0, 0.0, 1.0, mut marks)
+        add_mark(gray, w, h, m, 0.0 - 3.0, t, 0.0 - 1.0, 0.0, mut marks)
+    }
+    if module < 3.0 { return }
+    for row in 0i32..4 {
+        for line in 0i32..5 {
+            // The edge between modules `line - 1` and `line`, across a row and then down a column.
+            let at = line.to_f64() - 2.0
+            let mid = row.to_f64() - 1.5
+            let before = is_white(bits, line - 1, row)
+            let after = is_white(bits, line, row)
+            if before != after {
+                let s = if after { 1.0f64 } else { 0.0 - 1.0 }
+                add_mark(gray, w, h, m, at, mid - 0.2, s, 0.0, mut marks)
+                add_mark(gray, w, h, m, at, mid + 0.2, s, 0.0, mut marks)
+            }
+            let above = is_white(bits, row, line - 1)
+            let below = is_white(bits, row, line)
+            if above != below {
+                let s = if below { 1.0f64 } else { 0.0 - 1.0 }
+                add_mark(gray, w, h, m, mid - 0.2, at, 0.0, s, mut marks)
+                add_mark(gray, w, h, m, mid + 0.2, at, 0.0, s, mut marks)
+            }
+        }
+    }
+}

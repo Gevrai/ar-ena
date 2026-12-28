@@ -1,0 +1,6 @@
+Package {
+    name: "track"
+    deps: [Dep { name: "math", source: .Blood }]
+    test_deps: [Dep { name: "sim" }]
+    ffi: Ffi { symbols: ["trk_*"] }
+}

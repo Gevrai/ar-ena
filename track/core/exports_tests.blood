@@ -1,0 +1,60 @@
+namespace track
+
+const NAN: f32 = std.f32.NAN
+
+test "bad input gives 0 and never stops the program" {
+    let h = trk_open()
+    assert h != 0
+    let out: [f32; 32] = [0.0; 32]
+    let gray: Vec<u8> = Vec.filled<u8>(640 * 480, 100)
+    let none: Vec<u8> = []
+    for bad in [0u64, 1, 12345, std.u64.MAX, h + 1, h ^ 0x100000000] {
+        assert trk_frame(bad, gray, 640, 480, 500.0, 500.0, 320.0, 240.0, 0.05, 0.0, mut out) == 0
+        assert trk_pose(bad, 0.0, mut out) == 0
+        trk_imu(bad, 0.0, 0.0, 0.0, 0.0, 0.0, 9.8, 0.0)
+        trk_place(bad, out, 0.0)
+        trk_close(bad)
+    }
+    // Sizes that don't fit the buffer, are nothing, or are huge.
+    for (w, height) in [(0u32, 0u32), (0, 480), (640, 0), (641, 480), (1, 1), (65, 63), (4294967295, 4294967295), (5000, 61)] {
+        assert trk_frame(h, gray, w, height, 500.0, 500.0, 320.0, 240.0, 0.05, 0.0, mut out) == 0
+    }
+    assert trk_frame(h, none, 640, 480, 500.0, 500.0, 320.0, 240.0, 0.05, 0.0, mut out) == 0
+    let inf = std.f32.INFINITY
+    for x in [NAN, inf, 0.0 - inf, 0.0, -5.0, 1e30] {
+        assert trk_frame(h, gray, 640, 480, x, 500.0, 320.0, 240.0, 0.05, 1.0, mut out) == 0
+        assert trk_frame(h, gray, 640, 480, 500.0, x, 320.0, 240.0, 0.05, 2.0, mut out) == 0
+        assert trk_frame(h, gray, 640, 480, 500.0, 500.0, x, x, 0.05, 3.0, mut out) == 0
+        assert trk_frame(h, gray, 640, 480, 500.0, 500.0, 320.0, 240.0, x, 4.0, mut out) == 0
+        assert trk_frame(h, gray, 640, 480, 500.0, 500.0, 320.0, 240.0, 0.05, x.to_f64(), mut out) == 0
+        trk_imu(h, 5.0, x, x, x, x, x, x)
+        trk_imu(h, x.to_f64(), 0.0, 0.0, 0.0, 0.0, 9.8, 0.0)
+        trk_place(h, [x; 16], 5.0)
+        trk_place(h, out, x.to_f64())
+        assert trk_pose(h, x.to_f64(), mut out) == 0
+    }
+    let short: [f32; 8] = [0.0; 8]
+    assert trk_frame(h, gray, 640, 480, 500.0, 500.0, 320.0, 240.0, 0.05, 6.0, mut short) == 0
+    assert trk_pose(h, 6.0, mut short) == 0
+    trk_place(h, short, 6.0)
+    trk_close(h)
+    trk_close(h)
+    assert trk_pose(h, 0.0, mut out) == 0
+}
+
+test "sizes change from picture to picture, also to the smallest" {
+    let h = trk_open()
+    let out: [f32; 32] = [0.0; 32]
+    let rng = std.rand.seeded(4)
+    let gray: Vec<u8> = []
+    for _ in 0u64..700 * 500 {
+        gray.push(rng.below(256).to_u8())
+    }
+    for (w, height) in [(640u32, 480u32), (64, 64), (65, 67), (700, 500), (64, 500), (333, 211)] {
+        for i in 0u32..4 {
+            assert trk_frame(h, gray, w, height, 500.0, 500.0, 320.0, 240.0, 0.05, i.to_f64(), mut out) == 0
+            assert out[10] > 100.0
+        }
+    }
+    trk_close(h)
+}

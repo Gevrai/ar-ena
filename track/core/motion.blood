@@ -1,0 +1,124 @@
+namespace track
+
+/// One reading of the motion sensors, and how the camera was turned at that moment.
+@derive(Copy)
+struct Motion {
+    t: f64
+    rate: math.DVec3
+    acc: math.DVec3
+    /// Turns camera axes into axes that stand still, with +Y up once the acceleration is known.
+    q: math.DQuat
+}
+
+const MOTIONS: u64 = 512
+const GRAVITY: f64 = 9.81
+/// Longer pauses than this (ms) say nothing about the turning in between.
+const MAX_GAP: f64 = 250.0
+
+/// The last seconds of the motion sensors, oldest first.
+pub struct Motions {
+    list: Vec<Motion>
+    /// Time since the first acceleration, ms; the first ones count more.
+    settled: f64
+}
+
+pub fn Motions.new() -> Motions { Motions { list: Vec.with_capacity<Motion>(MOTIONS), settled: 0.0 } }
+
+/// The turn from reading `a` to `b`, then a small correction that brings the measured up closer to +Y.
+fn follow(a: Motion, b: Motion, settled: f64) -> math.DQuat {
+    let dt = b.t - a.t
+    let q = a.q
+    if dt <= MAX_GAP {
+        q = q.mul(quat_of(a.rate.add(b.rate).scale(0.0005 * dt)))
+    }
+    let size = b.acc.length()
+    let trust = 1.0 - (size - GRAVITY).abs() / 2.0
+    if size > 1.0 && trust > 0.0 {
+        let up = q.mul_vec3(b.acc.scale(1.0 / size))
+        let speed = if settled < 400.0 { 8.0 } else { 0.6 }
+        let share = (speed * trust * dt.min(MAX_GAP) * 0.001).min(0.5)
+        q = quat_of(up.cross(math.DVec3.Y).scale(share)).mul(q)
+    }
+    q.normalize_or_identity()
+}
+
+pub fn Motions.add(mut m: Motions, t: f64, rate: math.DVec3, acc: math.DVec3) {
+    if !std.f64.is_finite(t) { return }
+    let r = if rate.is_finite() && rate.length() < 100.0 { rate } else { math.DVec3.ZERO }
+    let a = if acc.is_finite() && acc.length() < 1000.0 { acc } else { math.DVec3.ZERO }
+    let n = m.list.len()
+    let new = Motion { t, rate: r, acc: a, q: math.DQuat.IDENTITY }
+    // A clock that jumped by more than two seconds: start again, keeping the direction.
+    if n > 0 && (t - m.list[n - 1].t).abs() > 2000.0 {
+        new.q = m.list[n - 1].q
+        m.list.clear()
+        m.list.push(new)
+        return
+    }
+    if n == 0 {
+        if a.length() > 1.0 { new.q = math.DQuat.from_rotation_arc(a.normalize_or_zero(), math.DVec3.Y) }
+        m.list.push(new)
+        return
+    }
+    // Late readings go to their place.
+    let at = n
+    while at > 0 && m.list[at - 1].t > t {
+        at -= 1
+    }
+    if at == 0 || m.list[at - 1].t == t { return }
+    if n >= MOTIONS {
+        // Drop the older half in one go.
+        let half = MOTIONS / 2
+        if at <= half { return }
+        for i in half..n {
+            m.list[i - half] = m.list[i]
+        }
+        m.list.truncate(n - half)
+        at -= half
+        n -= half
+    }
+    if at == n && a.length() > 1.0 { m.settled += t - m.list[n - 1].t }
+    m.list.push(new)
+    let i = n
+    while i > at {
+        m.list[i] = m.list[i - 1]
+        i -= 1
+    }
+    m.list[at] = new
+    for k in at..m.list.len() {
+        m.list[k].q = follow(m.list[k - 1], m.list[k], m.settled)
+    }
+}
+
+/// How the camera was turned at time `t`; a little beyond the last reading it keeps turning.
+fn Motions.turned(m: Motions, t: f64) -> math.DQuat {
+    let n = m.list.len()
+    if n == 0 { return math.DQuat.IDENTITY }
+    let i = n - 1
+    while i > 0 && m.list[i].t > t {
+        i -= 1
+    }
+    let a = m.list[i]
+    if t <= a.t { return a.q }
+    if i + 1 < n {
+        let b = m.list[i + 1]
+        return a.q.slerp(b.q, (t - a.t) / (b.t - a.t))
+    }
+    a.q.mul(quat_of(a.rate.scale((t - a.t).min(60.0) * 0.001))).normalize_or_identity()
+}
+
+/// The camera's turn between two times: turns camera axes at `to` into camera axes at `from`.
+pub fn Motions.between(m: Motions, from: f64, to: f64) -> math.DQuat {
+    m.turned(from).conjugate().mul(m.turned(to)).normalize_or_identity()
+}
+
+/// True when readings arrive around time `t`.
+pub fn Motions.is_alive(m: Motions, t: f64) -> bool {
+    let n = m.list.len()
+    n > 1 && t - m.list[n - 1].t < 300.0 && m.list[0].t < t + 300.0
+}
+
+pub fn Motions.up(m: Motions, t: f64) -> Option<math.DVec3> {
+    if !m.is_alive(t) || m.list[m.list.len() - 1].acc.length() <= 1.0 { return .None }
+    .Some(m.turned(t).conjugate().mul_vec3(math.DVec3.Y))
+}

@@ -1,0 +1,222 @@
+namespace track
+
+/// Corners in pixels, clockwise on the screen.
+@derive(Copy)
+pub struct Quad {
+    a: math.DVec2
+    b: math.DVec2
+    c: math.DVec2
+    d: math.DVec2
+}
+
+pub fn Quad.corner(q: Quad, i: u64) -> math.DVec2 {
+    match i & 3 {
+        0 => q.a
+        1 => q.b
+        2 => q.c
+        _ => q.d
+    }
+}
+
+/// The same square, named from corner `k` on.
+pub fn Quad.turn(q: Quad, k: u64) -> Quad {
+    Quad { a: q.corner(k), b: q.corner(k + 1), c: q.corner(k + 2), d: q.corner(k + 3) }
+}
+
+pub fn cross2(a: math.DVec2, b: math.DVec2) -> f64 { a.x * b.y - a.y * b.x }
+
+pub fn Quad.area(q: Quad) -> f64 { cross2(q.c.sub(q.a), q.d.sub(q.b)) * 0.5 }
+
+pub fn Quad.centre(q: Quad) -> math.DVec2 { q.a.add(q.b).add(q.c).add(q.d).scale(0.25) }
+
+pub fn Quad.shortest_side(q: Quad) -> f64 {
+    q.a.distance(q.b).min(q.b.distance(q.c)).min(q.c.distance(q.d)).min(q.d.distance(q.a))
+}
+
+pub fn Quad.longest_side(q: Quad) -> f64 {
+    q.a.distance(q.b).max(q.b.distance(q.c)).max(q.c.distance(q.d)).max(q.d.distance(q.a))
+}
+
+pub fn Quad.is_convex(q: Quad) -> bool {
+    for i in 0u64..4 {
+        let p = q.corner(i + 1)
+        let turn = cross2(p.sub(q.corner(i)), q.corner(i + 2).sub(p))
+        // Also false for NaN.
+        if !(turn > 0.0) { return false }
+    }
+    true
+}
+
+pub fn Quad.is_inside(q: Quad, w: f64, h: f64) -> bool {
+    for i in 0u64..4 {
+        let p = q.corner(i)
+        if !(p.x >= 1.0 && p.y >= 1.0 && p.x <= w - 1.0 && p.y <= h - 1.0) { return false }
+    }
+    true
+}
+
+/// Where the outline of a dark patch changes direction, in pixel corners.
+@derive(Copy)
+pub struct Turn {
+    x: i32
+    y: i32
+}
+
+pub struct Outline {
+    turns: Vec<Turn>
+    length: u64
+    x0: i32
+    y0: i32
+    x1: i32
+    y1: i32
+    area: i64
+}
+
+pub fn Outline.new() -> Outline {
+    Outline { turns: Vec.with_capacity<Turn>(MAX_TURNS), length: 0, x0: 0, y0: 0, x1: 0, y1: 0, area: 0 }
+}
+
+/// More corners than this is no square; the walk goes on without storing them.
+const MAX_TURNS: u64 = 4096
+
+/// Walks along the edge of the dark patch whose pixel (`px`, `py`) has no dark pixel on its left, with the patch on the
+/// right hand, and marks every left edge met with bit 1. The outside of a patch gives a positive `area`, a hole in it a
+/// negative one. Pixels that touch only at a corner are not connected. The outermost pixels must not be dark.
+@overflow(wrap)
+pub fn walk(mut bin: [u8], w: u64, px: u64, py: u64, mut o: Outline) {
+    o.turns.clear()
+    let stride = w.to_i64()
+    let start = (py * w + px).to_i64()
+    // Directions: 0 up, 1 right, 2 down, 3 left. `p` is the dark pixel on the right, `ahead` one step on.
+    let p = start
+    let dir: u32 = 0
+    let ahead = 0 - stride
+    let left = 0 - 1i64
+    let x = px.to_i32()
+    let y = py.to_i32() + 1
+    o.x0 = x
+    o.x1 = x
+    o.y0 = y
+    o.y1 = y
+    let length: u64 = 0
+    let area: i64 = 0
+    let limit = bin.len() * 4
+    while length < limit {
+        length += 1
+        if dir == 0 {
+            bin[p.to_u64()] |= 2
+            y -= 1
+            if y < o.y0 { o.y0 = y }
+        } else if dir == 1 {
+            x += 1
+            area -= y.to_i64()
+            if x > o.x1 { o.x1 = x }
+        } else if dir == 2 {
+            y += 1
+            if y > o.y1 { o.y1 = y }
+        } else {
+            x -= 1
+            area += y.to_i64()
+            if x < o.x0 { o.x0 = x }
+        }
+        let on = p + ahead
+        if bin[on.to_u64()] == 0 {
+            // Right turn around the same pixel.
+            dir = (dir + 1) & 3
+            let old = ahead
+            ahead = 0 - left
+            left = old
+            if o.turns.len() < MAX_TURNS { o.turns.push(Turn { x, y }) }
+        } else if bin[(on + left).to_u64()] == 0 {
+            p = on
+        } else {
+            p = on + left
+            dir = (dir + 3) & 3
+            let old = ahead
+            ahead = left
+            left = 0 - old
+            if o.turns.len() < MAX_TURNS { o.turns.push(Turn { x, y }) }
+        }
+        if p == start && dir == 0 { break }
+    }
+    o.length = length
+    o.area = area
+}
+
+fn point(t: Turn) -> math.DVec2 { math.DVec2 { x: t.x.to_f64(), y: t.y.to_f64() } }
+
+fn farthest(turns: [Turn], from: math.DVec2) -> math.DVec2 {
+    let best = from
+    let most = 0.0 - 1.0f64
+    for t in turns {
+        let d = point(t).distance_sq(from)
+        if d > most {
+            most = d
+            best = point(t)
+        }
+    }
+    best
+}
+
+/// The point farthest to the left of the line from `a` to `b` as seen on the screen (y down), and how far.
+fn farthest_beside(turns: [Turn], a: math.DVec2, b: math.DVec2) -> (math.DVec2, f64) {
+    let along = b.sub(a).normalize_or_zero()
+    let best = a
+    let most = 0.0f64
+    for t in turns {
+        let d = cross2(point(t).sub(a), along)
+        if d > most {
+            most = d
+            best = point(t)
+        }
+    }
+    (best, most)
+}
+
+/// Finds the four corners of an outline that is nearly a four-sided shape.
+pub fn Outline.fit(o: Outline) -> Option<Quad> {
+    if o.turns.len() < 4 || o.turns.len() >= MAX_TURNS { return .None }
+    let centre = math.DVec2 { x: (o.x0 + o.x1).to_f64() * 0.5, y: (o.y0 + o.y1).to_f64() * 0.5 }
+    let a = farthest(o.turns, centre)
+    let b = farthest(o.turns, a)
+    let (left, dl) = farthest_beside(o.turns, a, b)
+    let (right, dr) = farthest_beside(o.turns, b, a)
+    // A triangle that turns clockwise on the screen, then the point farthest outside it.
+    let far = dl.max(dr)
+    if far < 1.5 { return .None }
+    let t0 = a
+    let t1 = b
+    let t2 = right
+    if dl > dr {
+        t1 = left
+        t2 = b
+    }
+    let (p0, d0) = farthest_beside(o.turns, t0, t1)
+    let (p1, d1) = farthest_beside(o.turns, t1, t2)
+    let (p2, d2) = farthest_beside(o.turns, t2, t0)
+    let q = Quad { a: t0, b: t1, c: t2, d: p2 }
+    if d0 >= d1 && d0 >= d2 {
+        q = Quad { a: t0, b: p0, c: t1, d: t2 }
+    } else if d1 >= d2 {
+        q = Quad { a: t0, b: t1, c: p1, d: t2 }
+    }
+    if !q.is_convex() { return .None }
+    let size = q.area().sqrt()
+    if size < 5.0 || q.shortest_side() < 4.0 { return .None }
+    // Dents are fine, as light bleeds over thin black lines, but nothing may stick out.
+    if o.area.to_f64() < q.area() * 0.35 { return .None }
+    let allowed = 1.2 + size * 0.05
+    let sides: [(math.DVec2, math.DVec2); 4] = [
+        (q.a, q.b.sub(q.a).normalize_or_zero()),
+        (q.b, q.c.sub(q.b).normalize_or_zero()),
+        (q.c, q.d.sub(q.c).normalize_or_zero()),
+        (q.d, q.a.sub(q.d).normalize_or_zero()),
+    ]
+    for t in o.turns {
+        let p = point(t)
+        for i in 0u64..4 {
+            if cross2(p.sub(sides[i].0), sides[i].1) > allowed { return .None }
+        }
+    }
+    .Some(q)
+}

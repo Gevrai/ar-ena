@@ -1,0 +1,24 @@
+namespace track
+
+/// The tracker's codes, 16 bits each, row by row from the top left, bit 15 first, 1 = white.
+///
+/// They are the Reed-Muller code RM(1,4) restricted to words that change under every quarter turn, plus a pattern that
+/// does not change under turns. So all 16 words (4 ids, 4 rotations) differ in 8 or 16 of the 16 bits, and each has
+/// exactly 8 white modules.
+pub const CODES: [u32; 4] = [0xd174, 0xde84, 0xed48, 0x8b2e]
+
+pub fn tag_bits(id: u32) -> u32 {
+    if id.to_u64() < CODES.len() { CODES[id.to_u64()] } else { 0 }
+}
+
+/// The code seen when the tracker is turned a quarter turn clockwise in the picture.
+pub fn turn_bits(bits: u32) -> u32 {
+    let out: u32 = 0
+    for r in 0u32..4 {
+        for c in 0u32..4 {
+            let from = (3 - c) * 4 + r
+            out |= ((bits >> (15 - from)) & 1) << (15 - (r * 4 + c))
+        }
+    }
+    out
+}

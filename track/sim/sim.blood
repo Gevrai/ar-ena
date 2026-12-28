@@ -1,0 +1,338 @@
+namespace sim
+
+/// A picture of the tracker lying on a table, as a poor phone camera would take it. For tests and measurements.
+pub struct Scene {
+    pub w: u64 = 640
+    pub h: u64 = 480
+    pub fx: f64 = 520.0
+    pub fy: f64 = 520.0
+    pub cx: f64 = 320.0
+    pub cy: f64 = 240.0
+    /// Outer edge of the black border, metres.
+    pub tag_m: f64 = 0.05
+    /// The 16 data modules; 0 draws no tracker.
+    pub bits: u32 = 0
+    /// Width of the white margin, and of the frame around it, in modules.
+    pub margin: f64 = 1.0
+    pub frame: f64 = 1.0
+    /// Light coming from each surface; the camera shows 255 at most.
+    pub white: f64 = 200.0
+    pub black: f64 = 40.0
+    pub frame_level: f64 = 20.0
+    pub table: f64 = 110.0
+    /// Change of light over 10 cm of the table, as a share.
+    pub uneven: f64 = 0.0
+    /// Gaussian blur and the wide glow around bright parts: radius in pixels, and the glow's share of the light.
+    pub blur: f64 = 0.8
+    pub glow: f64 = 0.0
+    pub glow_radius: f64 = 6.0
+    /// Movement of the picture while the shutter is open, pixels.
+    pub move_x: f64 = 0.0
+    pub move_y: f64 = 0.0
+    pub noise: f64 = 3.0
+    /// Number of random rectangles and frames around.
+    pub clutter: u64 = 0
+    pub seed: u64 = 1
+}
+
+/// Where the camera is: turns table coordinates into camera coordinates (OpenGL axes).
+@derive(Copy)
+pub struct View {
+    pub q: math.DQuat
+    pub t: math.DVec3
+}
+
+/// A camera `distance` metres from a point of the table, `tilt` degrees from straight above it, having walked
+/// `azimuth` degrees around it, turned by `roll` degrees around its own axis.
+pub fn look(distance: f64, tilt: f64, azimuth: f64, roll: f64, aim: math.DVec3) -> View {
+    let rad = std.f64.PI / 180.0
+    let (st, ct) = (tilt * rad).sin_cos()
+    let (sa, ca) = (azimuth * rad).sin_cos()
+    let eye = aim.add(math.DVec3 { x: distance * st * sa, y: distance * ct, z: distance * st * ca })
+    let back = eye.sub(aim).scale(1.0 / distance)
+    let forward = math.DVec3 { x: 0.0 - sa, y: 0.0, z: 0.0 - ca }
+    let right = forward.cross(back).normalize_or_zero()
+    let up = back.cross(right)
+    let to_table = math.DQuat.from_mat3(math.DMat3.from_cols(right, up, back))
+    let q = math.DQuat.from_rotation_z(roll * rad).mul(to_table.conjugate()).normalize_or_identity()
+    View { q, t: q.mul_vec3(eye).neg() }
+}
+
+pub fn View.project(v: View, s: Scene, p: math.DVec3) -> math.DVec2 {
+    let c = v.q.mul_vec3(p).add(v.t)
+    math.DVec2 { x: s.cx - s.fx * c.x / c.z, y: s.cy + s.fy * c.y / c.z }
+}
+
+/// Column-major 4x4, as the tracker gives it.
+pub fn View.matrix(v: View) -> [f32; 16] {
+    let m = math.DMat4.from_rotation_translation(v.q, v.t)
+    let cols: [math.DVec4; 4] = [m.x_axis, m.y_axis, m.z_axis, m.w_axis]
+    let out: [f32; 16] = [0.0; 16]
+    for i in 0u64..4 {
+        out[i * 4] = cols[i].x.to_f32()
+        out[i * 4 + 1] = cols[i].y.to_f32()
+        out[i * 4 + 2] = cols[i].z.to_f32()
+        out[i * 4 + 3] = cols[i].w.to_f32()
+    }
+    out
+}
+
+/// Light from the point (`x`, `z`) of the table, or a negative number where only the background is.
+fn Scene.light(s: Scene, x: f64, z: f64) -> f64 {
+    let module = s.tag_m / 6.0
+    let u = x / module + 3.0
+    let v = z / module + 3.0
+    let out = (u - 3.0).abs().max((v - 3.0).abs()) - 3.0
+    let level = if s.bits == 0 || out > s.margin + s.frame {
+        return 0.0 - 1.0
+    } else if out > s.margin {
+        s.frame_level
+    } else if out > 0.0 {
+        s.white
+    } else if out > 0.0 - 1.0 {
+        s.black
+    } else {
+        let cell = v.to_u32() * 4 + u.to_u32() - 5
+        if (s.bits >> (15 - cell)) & 1 == 1 { s.white } else { s.black }
+    }
+    level * (1.0 + s.uneven * (x + z * 0.5) * 10.0).max(0.05)
+}
+
+/// Buffers used again from picture to picture.
+pub struct Canvas {
+    light: Vec<f32>
+    spare: Vec<f32>
+    line: Vec<f32>
+    noise: Vec<f32>
+}
+
+pub fn Canvas.new() -> Canvas {
+    let rng = std.rand.seeded(7)
+    let noise: Vec<f32> = Vec.with_capacity<f32>(NOISE)
+    for _ in 0..NOISE {
+        noise.push(rng.normal_f32())
+    }
+    Canvas { light: [], spare: [], line: [], noise }
+}
+
+const NOISE: u64 = 65536
+
+@derive(Copy)
+struct Box {
+    x0: u64
+    y0: u64
+    x1: u64
+    y1: u64
+}
+
+fn draw_clutter(s: Scene, mut light: Vec<f32>, mut rng: std.rand.Rng) {
+    for _ in 0..s.clutter {
+        let cx = rng.range_f64(0.0, s.w.to_f64())
+        let cy = rng.range_f64(0.0, s.h.to_f64())
+        let half_w = rng.range_f64(6.0, 90.0)
+        let half_h = half_w * rng.range_f64(0.4, 1.6)
+        let (sin, cos) = rng.range_f64(0.0, 3.14).sin_cos()
+        let level = rng.range_f64(5.0, 250.0).to_f32()
+        let inner = rng.range_f64(5.0, 250.0).to_f32()
+        // Half of them are dark frames with black and white modules inside, the hardest thing to tell from a tracker.
+        let coded = rng.below(2) == 0
+        let word = rng.below(65536).to_u32()
+        let reach = half_w + half_h
+        let x0 = (cx - reach).to_u64()
+        let y0 = (cy - reach).to_u64()
+        let x1 = std.num.min((cx + reach).to_u64(), s.w)
+        let y1 = std.num.min((cy + reach).to_u64(), s.h)
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let dx = x.to_f64() + 0.5 - cx
+                let dy = y.to_f64() + 0.5 - cy
+                let u = (dx * cos + dy * sin) / half_w
+                let v = (dy * cos - dx * sin) / half_h
+                let out = u.abs().max(v.abs())
+                if out > 1.0 { continue }
+                let l = level
+                if coded {
+                    if out > 0.75 {
+                        l = 220.0
+                    } else if out > 0.5 {
+                        l = 20.0
+                    } else {
+                        let cell = ((v + 0.5) * 3.999).to_u32() * 4 + ((u + 0.5) * 3.999).to_u32()
+                        l = if (word >> cell) & 1 == 1 { 220.0 } else { 20.0 }
+                    }
+                } else if out < 0.6 {
+                    l = inner
+                }
+                light[y * s.w + x] = l
+            }
+        }
+    }
+}
+
+/// Blurs rows, then columns, inside `b` with the weights `k` (middle first).
+fn blur(mut light: Vec<f32>, mut spare: Vec<f32>, w: u64, b: Box, k: [f32]) {
+    let r = k.len() - 1
+    for y in b.y0..b.y1 {
+        for x in b.x0..b.x1 {
+            let sum = light[y * w + x] * k[0]
+            for i in 1..r + 1 {
+                let l = if x >= b.x0 + i { x - i } else { b.x0 }
+                let e = if x + i < b.x1 { x + i } else { b.x1 - 1 }
+                sum += (light[y * w + l] + light[y * w + e]) * k[i]
+            }
+            spare[y * w + x] = sum
+        }
+    }
+    for y in b.y0..b.y1 {
+        for x in b.x0..b.x1 {
+            let sum = spare[y * w + x] * k[0]
+            for i in 1..r + 1 {
+                let l = if y >= b.y0 + i { y - i } else { b.y0 }
+                let e = if y + i < b.y1 { y + i } else { b.y1 - 1 }
+                sum += (spare[l * w + x] + spare[e * w + x]) * k[i]
+            }
+            light[y * w + x] = sum
+        }
+    }
+}
+
+fn gauss(sigma: f64) -> Vec<f32> {
+    let r = (sigma * 2.6).ceil().to_u64()
+    let k: Vec<f64> = []
+    let sum = 0.0f64
+    for i in 0..r + 1 {
+        let d = i.to_f64() / sigma
+        let v = std.f64.exp(d * d * (0.0 - 0.5))
+        k.push(v)
+        sum += if i == 0 { v } else { 2.0 * v }
+    }
+    let out: Vec<f32> = []
+    for v in k {
+        out.push((v / sum).to_f32())
+    }
+    out
+}
+
+fn copy_box(from: Vec<f32>, mut to: Vec<f32>, w: u64, b: Box) {
+    for y in b.y0..b.y1 {
+        for x in b.x0..b.x1 {
+            to[y * w + x] = from[y * w + x]
+        }
+    }
+}
+
+fn smear(s: Scene, mut c: Canvas, b: Box) {
+    copy_box(c.light, mut c.spare, s.w, b)
+    for y in b.y0..b.y1 {
+        for x in b.x0..b.x1 {
+            let sum = 0.0f64
+            for k in 0u32..7 {
+                let f = k.to_f64() / 6.0 - 0.5
+                let sx = (x.to_f64() + s.move_x * f).max(b.x0.to_f64()).min(b.x1.to_f64() - 1.01)
+                let sy = (y.to_f64() + s.move_y * f).max(b.y0.to_f64()).min(b.y1.to_f64() - 1.01)
+                let i = sy.to_u64() * s.w + sx.to_u64()
+                let fx = sx - sx.floor()
+                let fy = sy - sy.floor()
+                let top = c.spare[i].to_f64() * (1.0 - fx) + c.spare[i + 1].to_f64() * fx
+                let low = c.spare[i + s.w].to_f64() * (1.0 - fx) + c.spare[i + s.w + 1].to_f64() * fx
+                sum += top * (1.0 - fy) + low * fy
+            }
+            c.light[y * s.w + x] = (sum / 7.0).to_f32()
+        }
+    }
+}
+
+/// Draws the scene seen from `view` into `out` (at least w * h bytes).
+pub fn Scene.render(s: Scene, view: View, mut c: Canvas, mut out: [u8]) {
+    let size = s.w * s.h
+    if c.light.len() != size {
+        c.light = Vec.filled<f32>(size, 0.0)
+        c.spare = Vec.filled<f32>(size, 0.0)
+    }
+    let rng = std.rand.seeded(s.seed)
+    // A background that is nowhere quite flat.
+    let base = s.table
+    let phase = rng.unit() * 6.0
+    for y in 0..s.h {
+        let row = base * (1.0 + 0.15 * (y.to_f64() * 0.013 + phase).sin())
+        for x in 0..s.w {
+            let wave = (x * 5 + y * 3) & 63
+            c.light[y * s.w + x] = (row * (1.0 + wave.to_f64() * 0.0015)).to_f32()
+        }
+    }
+    draw_clutter(s, mut c.light, mut rng)
+    // The part of the picture the tracker can touch.
+    let half = s.tag_m / 6.0 * (3.0 + s.margin + s.frame)
+    let x0 = s.w.to_f64()
+    let y0 = s.h.to_f64()
+    let x1 = 0.0f64
+    let y1 = 0.0f64
+    for i in 0u32..4 {
+        let px = if i & 1 == 0 { half } else { 0.0 - half }
+        let pz = if i & 2 == 0 { half } else { 0.0 - half }
+        let p = view.project(s, math.DVec3 { x: px, y: 0.0, z: pz })
+        x0 = x0.min(p.x)
+        x1 = x1.max(p.x)
+        y0 = y0.min(p.y)
+        y1 = y1.max(p.y)
+    }
+    let pad = 4.0 + 2.6 * (s.blur + if s.glow > 0.0 { s.glow_radius } else { 0.0 }) + s.move_x.abs() + s.move_y.abs()
+    let b = Box {
+        x0: std.num.min((x0 - pad).to_u64(), s.w),
+        y0: std.num.min((y0 - pad).to_u64(), s.h),
+        x1: std.num.min((x1 + pad).to_u64(), s.w),
+        y1: std.num.min((y1 + pad).to_u64(), s.h),
+    }
+    if s.bits != 0 && b.x0 + 4 < b.x1 && b.y0 + 4 < b.y1 {
+        draw_tracker(s, view, mut c.light, b)
+        blur(mut c.light, mut c.spare, s.w, b, gauss(s.blur.max(0.3)))
+        if s.move_x != 0.0 || s.move_y != 0.0 { smear(s, mut c, b) }
+        if s.glow > 0.0 { add_glow(s, mut c, b) }
+    }
+    let at = rng.below(NOISE)
+    let noise = s.noise.to_f32()
+    for i in 0..size {
+        // Bright pixels are noisier; the index jumps so that the pattern doesn't repeat from row to row.
+        if i & 127 == 0 { at = rng.below(NOISE - 128) }
+        let l = c.light[i]
+        let v = l + c.noise[at + (i & 127)] * noise * (1.0 + l * 0.004)
+        out[i] = (v + 0.5).to_u8()
+    }
+}
+
+fn draw_tracker(s: Scene, view: View, mut light: Vec<f32>, b: Box) {
+    let back = view.q.conjugate()
+    let eye = back.mul_vec3(view.t).neg()
+    for y in b.y0..b.y1 {
+        for x in b.x0..b.x1 {
+            let sum = 0.0f64
+            let behind = light[y * s.w + x].to_f64()
+            for k in 0u32..9 {
+                let px = x.to_f64() + ((k % 3).to_f64() + 0.5) / 3.0
+                let py = y.to_f64() + ((k / 3).to_f64() + 0.5) / 3.0
+                let ray = math.DVec3 { x: (px - s.cx) / s.fx, y: (s.cy - py) / s.fy, z: 0.0 - 1.0 }
+                let d = back.mul_vec3(ray)
+                let l = 0.0 - 1.0f64
+                if d.y < 0.0 {
+                    let p = eye.add(d.scale(0.0 - eye.y / d.y))
+                    l = s.light(p.x, p.z)
+                }
+                sum += if l < 0.0 { behind } else { l }
+            }
+            light[y * s.w + x] = (sum / 9.0).to_f32()
+        }
+    }
+}
+
+fn add_glow(s: Scene, mut c: Canvas, b: Box) {
+    if c.line.len() != c.light.len() { c.line = Vec.filled<f32>(c.light.len(), 0.0) }
+    copy_box(c.light, mut c.line, s.w, b)
+    blur(mut c.light, mut c.spare, s.w, b, gauss(s.glow_radius))
+    let share = s.glow.to_f32()
+    for y in b.y0..b.y1 {
+        for x in b.x0..b.x1 {
+            let i = y * s.w + x
+            c.light[i] = c.line[i] + c.light[i] * share
+        }
+    }
+}

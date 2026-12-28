@@ -1,0 +1,66 @@
+namespace sim
+
+// The renderer for `bench.mjs`. Not part of what phones load.
+
+struct State {
+    canvas: Canvas
+}
+
+@export("sim_open")
+pub fn sim_open() -> u64 { std.hot.try_box_new(State { canvas: Canvas.new() }).ok() ?? 0 }
+
+fn camera(p: [f64]) -> View { look(p[20], p[21], p[22], p[23], math.DVec3 { x: p[24], y: p[25], z: p[26] }) }
+
+/// The matrix of the camera in `p`, without a picture.
+@export("sim_view")
+pub fn sim_view(p: [f64], mut view: [f32]) -> u32 {
+    if p.len() < 27 || view.len() < 16 { return 0 }
+    let m = camera(p).matrix()
+    for i in 0u64..16 {
+        view[i] = m[i]
+    }
+    1
+}
+
+/// Draws one picture. `p`: w, h, focal, tag size, bits, margin, frame, white, black, frame level, table, uneven, blur,
+/// glow, glow radius, move x, move y, noise, clutter, seed, then the camera: distance, tilt, azimuth, roll, aim x,
+/// aim y, aim z. `view` gets the true matrix.
+@export("sim_render")
+pub fn sim_render(h: u64, p: [f64], mut view: [f32], mut out: [u8]) -> u32 {
+    if p.len() < 27 || view.len() < 16 { return 0 }
+    let s = Scene {
+        w: p[0].to_u64(),
+        h: p[1].to_u64(),
+        fx: p[2],
+        fy: p[2],
+        cx: p[0] * 0.5,
+        cy: p[1] * 0.5,
+        tag_m: p[3],
+        bits: p[4].to_u32(),
+        margin: p[5],
+        frame: p[6],
+        white: p[7],
+        black: p[8],
+        frame_level: p[9],
+        table: p[10],
+        uneven: p[11],
+        blur: p[12],
+        glow: p[13],
+        glow_radius: p[14],
+        move_x: p[15],
+        move_y: p[16],
+        noise: p[17],
+        clutter: p[18].to_u64(),
+        seed: p[19].to_u64(),
+    }
+    if s.w < 64 || s.h < 64 || out.len() < s.w * s.h { return 0 }
+    let v = camera(p)
+    let m = v.matrix()
+    for i in 0u64..16 {
+        view[i] = m[i]
+    }
+    let .Some(state) = std.hot.try_box_take<State>(h) else { return 0 }
+    s.render(v, mut state.canvas, mut out)
+    let _ = std.hot.try_box_put(h, move state)
+    1
+}
