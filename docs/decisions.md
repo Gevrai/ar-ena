@@ -16,3 +16,29 @@ decided. Never delete an entry; write a new one that replaces it.
 - **Report on Blood** kept while working, with metrics, because Blood is an experiment for the user:
   `docs/blood-report.md`. Every worker that writes Blood reports its numbers for it.
 - **Opus 5.6 is allowed for workers** on medium and harder tasks. Extends the model rule in `CLAUDE.md`.
+
+## 2026-12-28 — Answers on game and scope (user)
+- **Finding the table**: a tracker for now, preferably shown on the screen of an old phone, because its light helps:
+  an earlier try failed on brightness in a dark room. A business-card-sized print is the other form. It must travel
+  easily. The phone's motion sensors help the tracking, and the arena stays visible when the tracker is out of frame
+  or missed for some frames. No tracker at all, with everybody oriented right, is the ideal; the player placing the
+  arena on the table by hand is a fallback.
+- **Phones**: mainly Android. One old iPhone "S6" (weak), likely the tracker screen.
+- **Controls**: thumb joystick first, plus a short dash. More moves later.
+- **Players**: as many as we can handle; bots optional.
+- **Round**: just count lives for now. A damage meter as in Smash Bros and richer combat are ideas for later.
+- **Hosting**: GitHub Pages, installable as a PWA. Phones connect to each other (P2P). This server also runs a
+  dedicated game server, for tests and live metrics. Both ways must be supported.
+- **Connecting**: best is the same wifi, or the host phone as hotspot, with a QR for the wifi and the lobby. Otherwise
+  a 4-character code, as PeerJS does.
+- **Look**: simple neon shapes; aesthetics later.
+- The order of work is the orchestrator's call. The user sets up real phones on the server's network for tests.
+
+## 2026-12-28 — Order and technology (orchestrator, open to the user's veto)
+- **Tracking demo first, without a game**: tracking is the largest risk, and measuring it on real phones comes first.
+- **Two tracking ways, one coordinate system**: Android Chrome with WebXR (ARCore) keeps position when the tracker is
+  not seen; the tracker only sets the shared origin. Everywhere else: camera, our tracker detector and the gyroscope.
+  The gyroscope covers turning the phone, not moving it, so that way drifts while the tracker is not seen.
+- **No WebAssembly SIMD** in what phones load: an iPhone 6s stops at iOS 15, which lacks it.
+- **A web page cannot start a hotspot** or read its password: the host turns it on by hand and types the name and
+  password once to get the wifi QR.

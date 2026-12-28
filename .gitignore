@@ -5,3 +5,4 @@ build/
 .env
 .claude/worktrees/
 .claude/settings.local.json
+.data/
