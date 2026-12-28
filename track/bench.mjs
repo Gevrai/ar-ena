@@ -131,7 +131,7 @@ function drawn() {
 
   const distances = [0.3, 0.5, 0.7, 0.9, 1.2], tilts = [20, 35, 50, 60, 70]
   const single = []
-  // Each picture alone: a new tracker that knows nothing, given the picture twice at most.
+  // Each picture alone: a new tracker that knows nothing.
   for (const [light, l] of Object.entries(LIGHTS)) for (const distance of distances) for (const tilt of tilts) {
     for (let i = 0; i < rounds; i++) {
       const id = Math.floor(random(0, 4))
@@ -139,8 +139,8 @@ function drawn() {
       render(l, { distance, tilt, azimuth: random(0, 360), roll: random(-25, 25), x: random(-s, s), z: random(-s, s) }, id, 4)
       const h = track.e.trk_open()
       let { ok, ms } = frame(h, 0)
-      // While nothing is found, the tracker looks in two different ways in turn.
-      if (!ok) { const again = frame(h, 33); ok = again.ok; ms = Math.max(ms, again.ms) }
+      // While nothing is found, the tracker looks in different ways and places in turn: up to 6 pictures when large.
+      for (let k = 1; !ok && k < (w * hh > 500000 ? 6 : 2); k++) { const again = frame(h, k * 33); ok = again.ok; ms = Math.max(ms, again.ms) }
       const o = out.view
       const right = ok && o[0] === id
       single.push({ light, distance, tilt, ms, ok, right, ...(ok ? errors(o.subarray(16, 32), truth.view) : {}), reproj: o[9] })

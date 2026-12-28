@@ -261,8 +261,18 @@ fn Tracker.find(
     // Then everywhere, from coarse to fine: the small pictures cost little and hold less noise.
     let f = k.search_level(gray, w, h, true, whole(k.half.w, k.half.h), floor, mut looked)
     if f.ok { return f }
-    // The full picture costs most. In a dark room only the bright part matters; otherwise the two ways to look at it
-    // take turns, and large pictures get only a part of them.
+    let large = w * h > 500000
+    if large {
+        // Very near, it can be too large even for that.
+        let quarter = whole(k.quarter.w, k.quarter.h)
+        halve(k.half.gray, k.half.w, mut k.quarter.gray, k.quarter.w, quarter)
+        f = search(
+            gray, w, h, k.quarter.gray, k.quarter.w, quarter, 4.0, 5,
+            mut k.quarter.dark, mut k.sums, mut k.outline, mut looked,
+        )
+        if f.ok { return f }
+    }
+    // The full picture costs most. In a dark room only the bright part matters.
     let b = light.bright
     let pad: u64 = 24
     let near = Rect {
@@ -271,24 +281,18 @@ fn Tracker.find(
         x1: std.num.min(b.x1 + pad, w),
         y1: std.num.min(b.y1 + pad, h),
     }
-    if near.x1 > near.x0 && near.y1 > near.y0 && (near.x1 - near.x0) * (near.y1 - near.y0) * 3 < w * h {
+    if near.x1 > near.x0 && near.y1 > near.y0 && (near.x1 - near.x0) * (near.y1 - near.y0) < 110000 {
         f = k.search_level(gray, w, h, false, near, floor, mut looked)
         if f.ok { return f }
         return k.search_level(gray, w, h, false, near, 0, mut looked)
     }
-    let turn = if w * h > 500000 { k.frames % 6 } else { k.frames % 2 }
-    if turn == 1 { return k.search_level(gray, w, h, false, whole(w, h), 0, mut looked) }
-    if turn == 0 || turn == 4 { return k.search_level(gray, w, h, false, whole(w, h), floor, mut looked) }
-    if turn == 2 {
-        // Very large in the picture: at a quarter of the size.
-        let quarter = whole(k.quarter.w, k.quarter.h)
-        halve(k.half.gray, k.half.w, mut k.quarter.gray, k.quarter.w, quarter)
-        return search(
-            gray, w, h, k.quarter.gray, k.quarter.w, quarter, 4.0, 5,
-            mut k.quarter.dark, mut k.sums, mut k.outline, mut looked,
-        )
-    }
-    NOT_FOUND
+    // Otherwise the two ways to look at it take turns, and a large picture is searched in three overlapping bands.
+    let way = if k.frames % 2 == 1 { 0u8 } else { floor }
+    if !large { return k.search_level(gray, w, h, false, whole(w, h), way, mut looked) }
+    let band = (k.frames / 2) % 3
+    let from = band * h / 3
+    let r = Rect { x0: 0, y0: std.num.max(from, 60) - 60, x1: w, y1: std.num.min(from + h / 3 + 60, h) }
+    k.search_level(gray, w, h, false, r, way, mut looked)
 }
 
 /// Largest and smallest picture taken.

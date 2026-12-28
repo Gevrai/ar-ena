@@ -42,9 +42,10 @@ pub fn Smooth.new() -> Smooth {
     }
 }
 
-/// A movement goes on for about this long (ms) after the last sight of the tracker.
-const COAST: f64 = 80.0
-/// Seconds of blending after a jump, ms.
+/// A movement goes on for this long (ms) after the last sight of the tracker, then fades out over about `COAST` ms.
+const CARRY: f64 = 40.0
+const COAST: f64 = 60.0
+/// Blending after a jump, ms.
 const FADE: f64 = 250.0
 /// The tracker counts as seen for this long, ms.
 const FRESH: f64 = 150.0
@@ -54,7 +55,7 @@ pub fn Smooth.predict(s: Smooth, m: Motions, t: f64) -> Pose {
     let turn = m.between(s.t, t)
     let q = turn.conjugate().mul(s.q).normalize_or_identity()
     let dt = (t - s.t).max(0.0 - 50.0)
-    let way = if dt <= 0.0 { dt } else { COAST * (1.0 - std.f64.exp(0.0 - dt / COAST)) }
+    let way = if dt <= CARRY { dt } else { CARRY + COAST * (1.0 - std.f64.exp((CARRY - dt) / COAST)) }
     Pose.from_eye(q, s.eye.add(s.speed.scale(way)))
 }
 
@@ -143,7 +144,7 @@ pub fn Smooth.measure(mut s: Smooth, m: Motions, t: f64, p: Pose, size: f64, foc
     let at = old.t.add(side.scale(g_side)).add(sight.scale(depth * g_depth))
     let new = Pose { q, t: at }
     let step = (t - s.t).max(8.0)
-    let speed = s.speed.scale(std.f64.exp(0.0 - step / (COAST * 4.0)))
+    let speed = s.speed.scale(std.f64.exp(0.0 - step / 1000.0))
     speed = speed.add(new.eye().sub(old.eye()).scale(0.2 / step))
     let most = 0.0015f64
     let size_now = speed.length()
