@@ -1,0 +1,158 @@
+// AR through the plain camera: every video frame goes to the tracker, and is shown together with its own pose.
+import { projection, coverWindow, rayOf, handView, mul, rotY, rotZ } from './mat.js';
+import { Background, GreyReader, greySize } from './gpu.js';
+import { screenAngle } from './motion.js';
+
+const REASONS = {
+  NotAllowedError: 'The camera is not allowed for this page. Allow it in the browser’s site settings, then try again.',
+  NotFoundError: 'No camera found on this device.',
+  NotReadableError: 'Another app is using the camera. Close it, then try again.',
+};
+
+// host: {gl, canvas, video, core, tag(), lens(), onDetect(found, out, ms, read_ms, t, w, h, k), onFrame({state, view,
+// projection, strength, t}), onTrouble(text), onFault(error)}. lens() is the focal length divided by the picture's long side.
+export class CameraView {
+  constructor(host) {
+    this.host = host;
+    this.mode = 'camera';
+    this.up = [0, 0.7, 0.7]; // until the motion sensors speak: the phone held at a slant
+  }
+
+  async start() {
+    const { gl } = this.host;
+    this.bg = this.bg || new Background(gl);
+    this.grey = this.grey || new GreyReader(gl);
+    this.running = true;
+    await this.open();
+    if (!this.running) return;
+    this.onVisible = () => { if (!document.hidden && this.running) this.wake(); };
+    document.addEventListener('visibilitychange', this.onVisible);
+    this.dog = setInterval(() => this.watch(), 1000);
+    this.next();
+  }
+
+  async open() {
+    const md = navigator.mediaDevices;
+    if (!md || !md.getUserMedia) throw new Error('This page may not use the camera. It needs a https address.');
+    let stream;
+    try {
+      // 30 a second and no minimum: a higher rate shortens the exposure, which hurts in a dark room.
+      stream = await md.getUserMedia({ audio: false,
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 } } });
+    } catch (e) {
+      const err = new Error(REASONS[e.name] || 'The camera did not start: ' + e.message);
+      err.name = e.name;
+      throw err;
+    }
+    if (!this.running) { stream.getTracks().forEach(t => t.stop()); return; }
+    this.close();
+    this.stream = stream;
+    this.host.video.srcObject = stream;
+    await this.host.video.play();
+    this.lastFrame = performance.now();
+  }
+
+  close() {
+    if (this.stream) this.stream.getTracks().forEach(t => t.stop());
+    this.stream = null;
+  }
+
+  stop() {
+    this.running = false;
+    clearInterval(this.dog);
+    document.removeEventListener('visibilitychange', this.onVisible);
+    this.close();
+    this.host.video.srcObject = null;
+  }
+
+  wake() {
+    this.lastFrame = performance.now();
+    this.host.video.play().catch(() => {});
+  }
+
+  // No picture for 3 seconds while the page is visible: open the camera again.
+  async watch() {
+    if (document.hidden || this.opening || performance.now() - this.lastFrame < 3000) return;
+    this.opening = true;
+    this.host.onTrouble('The camera stopped. Starting it again…');
+    try { await this.open(); this.host.onTrouble(''); } catch (e) { this.host.onTrouble(e.message); this.lastFrame = performance.now(); }
+    this.opening = false;
+  }
+
+  next() {
+    if (!this.running) return;
+    const { video } = this.host;
+    const go = (now, meta) => {
+      if (!this.running) return;
+      this.next(); // asked first: a failure in one frame must not stop the rest
+      const same = !meta && video.currentTime === this.shownTime;
+      this.shownTime = video.currentTime;
+      if (same || !video.videoWidth) return;
+      try { this.frame(now, meta); } catch (e) { this.host.onFault(e); }
+    };
+    if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(go); else requestAnimationFrame(t => go(t));
+  }
+
+  frame(now, meta) {
+    const host = this.host, { gl, canvas, video, core } = host;
+    this.lastFrame = performance.now();
+    if (!core) return; // being loaded again after a fault
+    // The moment the camera took this picture, where the browser tells; it must match the sensors' clock.
+    const taken = meta && meta.captureTime, t0 = performance.now();
+    let t = taken && t0 - taken >= 0 && t0 - taken < 500 ? taken : now;
+    if (t <= this.t) t = this.t + 0.01;
+    this.t = t;
+    const vw = video.videoWidth, vh = video.videoHeight, { w, h } = greySize(vw, vh);
+
+    // Turning the screen turns the camera axes: turn the known pose with them.
+    const angle = screenAngle();
+    if (this.angle !== undefined && angle !== this.angle) {
+      const old = core.pose(t);
+      core.reset();
+      if (old.view) core.place(mul(rotZ((angle - this.angle) * Math.PI / 180), old.view), t);
+    }
+    this.angle = angle;
+
+    this.bg.upload(video);
+    const gray = core.gray(w * h);
+    this.grey.read(this.bg.tex, vw, w, h, false, gray);
+    const f = host.lens() * Math.max(vw, vh), k = { fx: f * w / vw, fy: f * h / vh, cx: w / 2, cy: h / 2 };
+    const t1 = performance.now(), { found, out } = core.frame(w, h, k, host.tag(), t);
+    host.onDetect(found, out, performance.now() - t1, t1 - t0, t, w, h, k);
+
+    const { state, view } = core.pose(t);
+    const win = coverWindow(w, h, canvas.width, canvas.height);
+    const proj = projection(k, win);
+    this.last = { view, proj };
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    this.bg.draw(win, w, h, canvas.width, canvas.height);
+    host.onFrame({ state, view, projection: proj, strength: state === 2 ? 0.6 : 1, t });
+  }
+
+  // Motion samples, for "up" when placing by hand.
+  imu(s) {
+    const a = s.slice(3);
+    if (Math.hypot(...a) > 1) this.up = this.up.map((v, i) => v * 0.9 + a[i] * 0.02);
+  }
+
+  // Placing by hand. x, y: point on the screen, -1..1, y up.
+  tap(x, y) {
+    if (!this.last) return;
+    const v = this.last.view, dist = v ? Math.hypot(v[12], v[13], v[14]) : 0.5;
+    this.host.core.place(handView(rayOf(this.last.proj, x, y), dist, this.up), this.t);
+  }
+
+  turn(a) { this.change(v => mul(v, rotY(a))); }
+
+  distance(d) {
+    this.change(v => {
+      const s = d / Math.hypot(v[12], v[13], v[14]), o = v.slice();
+      o[12] *= s; o[13] *= s; o[14] *= s;
+      return o;
+    });
+  }
+
+  change(f) { if (this.last && this.last.view) { this.last.view = f(this.last.view); this.host.core.place(this.last.view, this.t); } }
+}
