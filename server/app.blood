@@ -1,0 +1,123 @@
+namespace arena
+
+priv const ROUTE_TELEMETRY: u32 = 1
+priv const ROUTE_LIVE: u32 = 2
+priv const ROUTE_RECORDING: u32 = 3
+priv const ROUTE_ROOT: u32 = 4
+priv const ROUTE_FILE: u32 = 5
+
+priv const LIVE_TOPIC: str = "live"
+priv const MAX_LISTENERS: u64 = 32
+/// Room for the last batch of every device at its largest; a reader further behind is dropped.
+priv const LIVE_QUEUE_BYTES: u64 = 4194304
+priv const KEEPALIVE_MS: u64 = 15000
+
+pub struct ArenaConfig {
+    /// The folder served at `/`.
+    pub web: str
+    /// Where logs and recordings go; never served.
+    pub data: str
+    pub quota: u64 = RECORDING_QUOTA
+}
+
+priv fn reply(status: u16, text: str) -> http.Outcome {
+    http.Outcome.Reply(http.Response.text(status, "$text\n"))
+}
+
+priv fn serve_web(web: str, req: http.Request) -> http.Outcome needs { std.sys.Fs } {
+    let path = try {
+        std.text.from_utf8_slice(req.path())?
+    } catch {
+        std.Malformed { .. } => return reply(404, "not found"),
+    }
+    let options = http.FileOptions { cache_control: .Some("no-cache") }
+    http.Outcome.Reply(http.serve_file(std.path.OsPath.from_str(web), path, req, options))
+}
+
+priv fn query_field(pairs: [(str, str)], key: str) -> str {
+    http.Form.get_cloned(pairs, key) ?? ""
+}
+
+/// What a new listener gets first. A frame's id is the batch's age in milliseconds.
+priv fn snapshot(entries: Vec<Last>, now_ms: u64) -> Vec<http.SseFrame> {
+    let frames: Vec<http.SseFrame> = []
+    for i in 0..entries.len() {
+        let age = now_ms - std.num.min(now_ms, entries[i].at_ms)
+        frames.push(http.SseFrame { id: "$age", data: entries[i].line.clone() })
+    }
+    frames
+}
+
+/// The server's routes.
+pub layer Arena(cfg: ArenaConfig): http.Exchange needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, http.SseHub } {
+    let recent: std.sync.Shared<std.sync.Mutex<Vec<Last>>> = std.sync.Shared.new_mutex<Vec<Last>>([])
+
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add_with_plan(.Post, "/api/telemetry", ROUTE_TELEMETRY, .Buffer { max_bytes: .Some(MAX_TELEMETRY) })?
+        b.add_stream(.Get, "/api/live", ROUTE_LIVE)?
+        b.add_with_plan(.Post, "/api/recording", ROUTE_RECORDING, .Buffer { max_bytes: .Some(MAX_RECORDING) })?
+        b.add_with_plan(.Get, "/", ROUTE_ROOT, .Discard)?
+        b.add_with_plan(.Get, "/*path", ROUTE_FILE, .Discard)?
+    }
+
+    /// Refuses a body nobody will read before it is buffered.
+    fn check_head(_meta: http.RequestMeta, req: http.Request) -> http.ExchangeHeadVerdict {
+        if http.unmatched_response(req) is .Some(answer) { return .Reply(move answer) }
+        .Proceed
+    }
+
+    fn handle(meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        if http.unmatched_response(req) is .Some(answer) { return .Reply(move answer) }
+        if req.route_id() == ROUTE_TELEMETRY {
+            let (device, line) = try {
+                batch_line(req.body_bytes())?
+            } catch {
+                BadBatch { .. } => return reply(400, "bad batch"),
+            }
+            let now_ms = std.sys.Clock.now() / 1_000_000
+            let _ = http.SseHub.publish(LIVE_TOPIC, http.SseFrame { id: "0", data: line.clone() })
+            let latest = Last { device, line: line.clone(), at_ms: now_ms }
+            std.sync.Shared.with_mutex(recent, { mut entries => remember(mut entries, move latest) })
+            try {
+                append_line(cfg.data, line, std.sys.Clock.wall())?
+            } catch {
+                std.sys.IoError { path, kind } => {
+                    std.sys.Stdio.eprintln("telemetry not stored: $path: $kind")
+                    return reply(500, "not stored")
+                },
+            }
+            .Reply(http.Response.empty(204))
+        } else if req.route_id() == ROUTE_LIVE {
+            if http.SseHub.subscriber_count(LIVE_TOPIC) >= MAX_LISTENERS { return reply(503, "too many listeners") }
+            let _ = http.SseHub.subscribe(meta.conn_id, LIVE_TOPIC)
+            let now_ms = std.sys.Clock.now() / 1_000_000
+            for frame in std.sync.Shared.with_mutex(recent, { entries => snapshot(entries, now_ms) }) {
+                let _ = http.SseHub.push_to(meta.conn_id, frame)
+            }
+            let config = http.SseConfig { max_queue_bytes: LIVE_QUEUE_BYTES, heartbeat_ms: KEEPALIVE_MS }
+            .Sse { head: http.ResponseHead.sse(), config }
+        } else if req.route_id() == ROUTE_RECORDING {
+            let query = try {
+                std.text.from_utf8_slice(req.query())?
+            } catch {
+                std.Malformed { .. } => return reply(400, "bad query"),
+            }
+            let pairs = http.Form.parse(query)
+            let device = query_field(pairs, "device")
+            let name = query_field(pairs, "name")
+            if device.is_empty() || req.body_bytes().len() == 0 { return reply(400, "device and body are required") }
+            try {
+                let file = save_recording("${cfg.data}/recordings", device, name, req.body_bytes(), cfg.quota, std.sys.Clock.wall())?
+                reply(200, file)
+            } catch {
+                QuotaFull { .. } => reply(507, "recordings are full"),
+                std.sys.IoError { path, kind } => {
+                    std.sys.Stdio.eprintln("recording not stored: $path: $kind")
+                    reply(500, "not stored")
+                },
+            }
+        } else {
+            serve_web(cfg.web, req)
+        }
+    }
+}

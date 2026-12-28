@@ -1,0 +1,63 @@
+namespace arena
+
+/// The largest telemetry body accepted, and the number of devices whose last batch is kept.
+pub const MAX_TELEMETRY: u64 = 65536
+pub const MAX_DEVICES: u64 = 32
+
+priv const MAX_LABEL: u64 = 64
+priv const MAX_METRICS: u64 = 256
+
+/// One batch from one phone, the shape in docs/plan.md.
+@derive(std.Json)
+pub struct Batch {
+    pub device: str
+    pub name: str
+    pub t: f64
+    pub mode: str
+    pub m: Map<str, f64>
+}
+
+@derive(Copy, Eq, Show)
+pub struct BadBatch {}
+
+/// Checks a request body and returns it as the one-line JSON that is stored and sent on.
+/// Unknown top-level fields are dropped.
+pub fn batch_line(body: [u8]) -> (str, str) fails { BadBatch } {
+    if body.len() > MAX_TELEMETRY { fail BadBatch {} }
+    let batch = try {
+        std.json.decode_bytes<Batch>(body)?
+    } catch {
+        std.json.Bad { .. } => fail BadBatch {},
+    }
+    if batch.device.is_empty() || batch.device.len() > MAX_LABEL { fail BadBatch {} }
+    if batch.name.len() > MAX_LABEL || batch.mode.len() > MAX_LABEL { fail BadBatch {} }
+    if batch.m.len() > MAX_METRICS { fail BadBatch {} }
+    (batch.device.clone(), std.json.encode(batch))
+}
+
+/// The last batch of one device and when it arrived (monotonic milliseconds).
+pub struct Last {
+    pub device: str
+    pub line: str
+    pub at_ms: u64
+}
+
+/// Keeps `entries` ordered from oldest to newest, one per device, at most `MAX_DEVICES`.
+pub fn remember(mut entries: Vec<Last>, move latest: Last) {
+    let device = latest.device.clone()
+    entries.retain { e => e.device != device }
+    entries.push(move latest)
+    while entries.len() > MAX_DEVICES {
+        let _ = entries.try_remove(0)
+    }
+}
+
+/// Appends one line to today's log in `data_dir`.
+pub fn append_line(data_dir: str, line: str, now: std.time.Timestamp) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let day = std.time.format_date(std.time.at_offset(now, 0).date)
+    let fd = std.sys.Fs.open("$data_dir/telemetry-$day.jsonl", .Append)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let out = line.clone()
+    out.push("\n")
+    std.sys.Fs.write_all(fd, out)?
+}

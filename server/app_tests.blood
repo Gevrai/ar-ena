@@ -1,0 +1,232 @@
+namespace arena
+
+priv fn test_config(quota: u64 = RECORDING_QUOTA) -> ArenaConfig {
+    ArenaConfig { web: "/srv/web", data: "/srv/data", quota }
+}
+
+/// A web folder, a data folder and a secret next to them, in memory.
+priv fn lay_out() needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("/srv/web/wasm")?
+    std.sys.Fs.make_dir_all("/srv/data/recordings")?
+    std.sys.Fs.make_dir_all("/srv/data/tls")?
+    std.sys.write_text("/srv/web/index.html", "<!DOCTYPE html>home")?
+    std.sys.write_text("/srv/web/app.js", "export const a = 1")?
+    std.sys.write_text("/srv/web/manifest.webmanifest", "{}")?
+    std.sys.write_text("/srv/web/wasm/track.wasm", "asm")?
+    std.sys.write_text("/srv/data/tls/key.pem", "SECRET")?
+}
+
+priv fn batch(device: str, fps: u64) -> str {
+    "{\"device\":\"$device\",\"name\":\"phone\",\"t\":1798500000000,\"mode\":\"camera\",\"m\":{\"fps\":$fps}}"
+}
+
+priv fn post_batch(body: str) -> http.TestRes needs { http.Exchange } {
+    http.call_exchange(http.TestReq.post("/api/telemetry").body_text(body), http.Config { max_body: MAX_RECORDING })
+}
+
+priv fn get(target: str) -> http.TestRes needs { http.Exchange } {
+    http.call_exchange(http.TestReq.get(target))
+}
+
+priv fn upload(target: str, bytes: Vec<u8>) -> http.TestRes needs { http.Exchange } {
+    http.call_exchange(http.TestReq.post(target).body_bytes(bytes), http.Config { max_body: MAX_RECORDING })
+}
+
+priv fn body_of(r: http.TestRes) -> str {
+    std.text.from_utf8_slice(r.body.view_of()) ?? "(binary)"
+}
+
+priv fn recordings() -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let names: Vec<str> = []
+    for entry in std.sys.Fs.list("/srv/data/recordings")? {
+        names.push(entry.name.clone())
+    }
+    names.sort()
+    names
+}
+
+test "a batch is logged as one line and sent to listeners" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Random.Fixed, std.sys.Stdio.Null, http.SseHub.Memory(http.SseHubConfig {}), Arena(test_config()) } {
+        lay_out()?
+        assert get("/api/live").status == 200
+        let pretty = "{\n \"device\": \"d1\", \"name\": \"a\\nb\", \"t\": 1798500000000, \"mode\": \"webxr\",\n \"m\": {\"fps\": 59.5}, \"extra\": [1] }"
+        assert post_batch(pretty).status == 204
+        assert post_batch(batch("d2", 30)).status == 204
+        let frames = http.SseHub.drain_pending()
+        assert frames.len() == 2
+        let log = std.sys.Fs.read_text("/srv/data/telemetry-1970-01-01.jsonl")?
+        let lines = log.lines()
+        assert lines.len() == 2
+        assert lines[0] == frames[0].frame.data
+        assert lines[1] == frames[1].frame.data
+        let first = std.json.decode<Batch>(lines[0])?
+        assert first.name == "a\nb"
+        assert first.t == 1798500000000.0
+        assert first.m.get("fps")? == 59.5
+        assert !lines[0].contains("extra")
+    }
+}
+
+test "bad telemetry answers 400 and the server goes on" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Random.Fixed, std.sys.Stdio.Null, http.SseHub.None, Arena(test_config()) } {
+        lay_out()?
+        let deep = std.bytes.Bytes.new()
+        deep.push_str(r#"{"device":"d","name":"n","t":1,"mode":"m","m":{},"x":"#)
+        for _ in 0..30000 { deep.push_byte('[') }
+        let many = std.bytes.Bytes.new()
+        many.push_str(r#"{"device":"d","name":"n","t":1,"mode":"m","m":{"#)
+        for i in 0..300 { many.push_str("\"k$i\":1,") }
+        many.push_str(r#""z":1}}"#)
+        let long = std.bytes.Bytes.new()
+        for _ in 0..65 { long.push_byte('a') }
+        let bad: Vec<str> = [
+            "",
+            "{",
+            "[1,2]",
+            "null",
+            r#"{"device":"d"}"#,
+            r#"{"device":"","name":"n","t":1,"mode":"m","m":{}}"#,
+            r#"{"device":"d","name":"n","t":"now","mode":"m","m":{}}"#,
+            r#"{"device":"d","name":"n","t":1,"mode":"m","m":{"fps":"fast"}}"#,
+            r#"{"device":"d","name":"n","t":1,"mode":"m","m":[1]}"#,
+            r#"{"device":"d","name":"n","t":1,"mode":"m","m":{}} trailing"#,
+            batch(long.to_str()?, 1),
+            deep.to_str()?,
+            many.to_str()?,
+        ]
+        for body in bad {
+            assert post_batch(body).status == 400
+        }
+        // Not UTF-8.
+        let raw: Vec<u8> = []
+        raw.push('{')
+        raw.push('"')
+        raw.push(0xff)
+        raw.push('"')
+        assert upload("/api/telemetry", raw).status == 400
+        assert post_batch(batch("d", 1)).status == 204
+    }
+}
+
+test "numbers too large for a float are refused or stay valid JSON" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Random.Fixed, std.sys.Stdio.Null, http.SseHub.None, Arena(test_config()) } {
+        lay_out()?
+        let r = post_batch(r#"{"device":"d","name":"n","t":1e999,"mode":"m","m":{"a":-1e999}}"#)
+        if r.status == 204 {
+            let log = std.sys.Fs.read_text("/srv/data/telemetry-1970-01-01.jsonl")?
+            assert std.json.decode<Batch>(log.lines()[0])?.device == "d"
+        } else {
+            assert r.status == 400
+        }
+    }
+}
+
+test "bodies over the limits are refused" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Random.Fixed, std.sys.Stdio.Null, http.SseHub.None, Arena(test_config()) } {
+        lay_out()?
+        let big = Vec.filled<u8>(MAX_TELEMETRY + 1, ' ')
+        assert upload("/api/telemetry", big).status == 413
+        let body = Vec.filled<u8>(10, 'x')
+        assert upload("/", body).status == 405
+        let body = Vec.filled<u8>(10, 'x')
+        assert upload("/nothing", body).status != 200
+    }
+}
+
+test "a new listener gets the last batch of the newest 32 devices first" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Random.Fixed, std.sys.Stdio.Null, http.SseHub.Memory(http.SseHubConfig {}), Arena(test_config()) } {
+        lay_out()?
+        for i in 0..40 {
+            assert post_batch(batch("d$i", 1)).status == 204
+        }
+        // Device 20 reports again, so it becomes the newest.
+        assert post_batch(batch("d20", 2)).status == 204
+        let r = get("/api/live")
+        assert r.status == 200
+        assert (r.content_type() ?? "").starts_with("text/event-stream")
+        let frames = http.SseHub.drain_pending()
+        assert frames.len() == 32
+        assert std.json.decode<Batch>(frames[0].frame.data)?.device == "d8"
+        let newest = std.json.decode<Batch>(frames[31].frame.data)?
+        assert newest.device == "d20"
+        assert newest.m.get("fps")? == 2.0
+        assert frames[0].frame.id == "0"
+    }
+}
+
+test "a recording is stored byte for byte under a name the server builds" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Random.Fixed, std.sys.Stdio.Null, http.SseHub.None, Arena(test_config()) } {
+        lay_out()?
+        let bytes: Vec<u8> = []
+        for i in 0..5000 { bytes.push((i % 256).to_u8()) }
+        let target = "/api/recording?device=../../tls/key&name=%2e%2e%2F.pem"
+        assert upload(target, bytes).status == 200
+        assert upload(target, bytes).status == 200
+        let names = recordings()?
+        let want: Vec<str> = [
+            "19700101-000000-______tls_key-____pem-2.arr",
+            "19700101-000000-______tls_key-____pem.arr",
+        ]
+        assert names == want
+        assert std.sys.Fs.read("/srv/data/recordings/${names[0]}")? == bytes
+        assert std.sys.Fs.read_text("/srv/data/tls/key.pem")? == "SECRET"
+
+        let none: Vec<u8> = []
+        assert upload("/api/recording?device=d&name=n", none).status == 400
+        let body = Vec.filled<u8>(3, 'x')
+        assert upload("/api/recording?name=n", body).status == 400
+        assert get("/api/recording").status != 200
+    }
+}
+
+test "recordings stop at the quota" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Random.Fixed, std.sys.Stdio.Null, http.SseHub.None, Arena(test_config(100)) } {
+        lay_out()?
+        assert upload("/api/recording?device=d&name=a", Vec.filled<u8>(60, 1)).status == 200
+        assert upload("/api/recording?device=d&name=b", Vec.filled<u8>(41, 1)).status == 507
+        assert upload("/api/recording?device=d&name=c", Vec.filled<u8>(40, 1)).status == 200
+        assert upload("/api/recording?device=d&name=e", Vec.filled<u8>(1, 1)).status == 507
+        assert recordings()?.len() == 2
+    }
+}
+
+test "files are served with their types and no-cache" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Random.Fixed, std.sys.Stdio.Null, http.SseHub.None, Arena(test_config()) } {
+        lay_out()?
+        let home = get("/")
+        assert home.status == 200
+        assert body_of(home) == "<!DOCTYPE html>home"
+        assert (home.content_type() ?? "").starts_with("text/html")
+        assert (home.header("cache-control") ?? "") == "no-cache"
+        assert (get("/app.js").content_type() ?? "").starts_with("text/javascript")
+        assert (get("/wasm/track.wasm").content_type() ?? "") == "application/wasm"
+        assert (get("/manifest.webmanifest").content_type() ?? "").starts_with("application/manifest+json")
+        assert get("/app.js?v=2").status == 200
+        assert get("/missing").status == 404
+    }
+}
+
+test "no path leaves the web folder" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Random.Fixed, std.sys.Stdio.Null, http.SseHub.None, Arena(test_config()) } {
+        lay_out()?
+        let targets: Vec<str> = [
+            "/../data/tls/key.pem",
+            "/..%2fdata%2ftls%2fkey.pem",
+            "/%2e%2e/data/tls/key.pem",
+            "/%2E%2E%2Fdata/tls/key.pem",
+            "/wasm/../../data/tls/key.pem",
+            "/wasm/%2e%2e/%2e%2e/data/tls/key.pem",
+            "/..\\data\\tls\\key.pem",
+            "/..%5cdata%5ctls%5ckey.pem",
+            "//srv/data/tls/key.pem",
+            "/%2fsrv%2fdata%2ftls%2fkey.pem",
+            "/%252e%252e/data/tls/key.pem",
+            "/index.html%00/../../data/tls/key.pem",
+        ]
+        for target in targets {
+            let r = get(target)
+            assert r.status != 200
+            assert !body_of(r).contains("SECRET")
+        }
+    }
+}
