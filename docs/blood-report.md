@@ -17,7 +17,7 @@ libraries, what had to be written in another language and why.
 | Compiler or library bugs met | 0 |
 
 ## 2026-12-28: setup and feasibility test (Opus 5.6)
-Throwaway test: a 47-line ball collision step with one test, compiled to WebAssembly and called from Node.
+Throwaway test: a 40-line ball collision step with one test, compiled to WebAssembly and called from Node.
 
 | Measure | Value |
 |---|---|

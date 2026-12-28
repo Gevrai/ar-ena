@@ -2,5 +2,5 @@ FROM localhost/atelier-base
 
 # Blood itself lives in the home folder (~/.blood, version pinned in docs/blood-report.md).
 # clang + lld: Blood needs them to link native programs and WebAssembly (wasm-ld).
-# chromium: automatic checks of the web page, with a fake camera.
-RUN dnf install -y clang lld chromium && dnf clean all
+# chromium-headless: automatic checks of the web page, with a fake camera.
+RUN dnf install -y clang lld chromium-headless && dnf clean all
