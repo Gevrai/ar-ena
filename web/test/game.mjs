@@ -318,10 +318,19 @@ const flat2 = async (b, srv) => {
     const poke = id => p.eval(`(() => { const r = document.getElementById('${id}').getBoundingClientRect(), o = { clientX: r.x + r.width / 2, clientY: r.y + r.height / 2, pointerId: 77 }, d = document.getElementById('pad');
       d.dispatchEvent(new PointerEvent('pointerdown', o)); d.dispatchEvent(new PointerEvent('pointerup', o)); })()`);
     await can();
-    await p.eval('__gm.events = []');
-    await poke('jumpButton');
-    await gets('a short tap', [2, 2]);
-    await until('it lifts and lands', async () => { const { events } = await state(p); return events.includes(8) && events.includes(9); });
+    // The events are the own ball's (slot 0, the first to join). A try ends in its landing after the jump, or in its fall: a fall is tried again.
+    // A landing with no jump before it (coming back) does not count.
+    const verdict = ev => { const i = ev.indexOf(8); if (i < 0) return ev.includes(3) ? 'fall' : null; const k = ev.slice(i + 1).find(x => x === 3 || x === 9); return k === 9 ? 'land' : k === 3 ? 'fall' : null; };
+    for (let falls = 1; ; falls++) {
+      await can();
+      const [j0, d0] = await count();
+      await p.eval('__gm.events = []');
+      await poke('jumpButton');
+      await gets('a short tap', [j0 + 1, d0]);
+      await until('it lifts and lands or falls', async () => verdict((await state(p)).events) !== null, 15000);
+      if (verdict((await state(p)).events) === 'land') break;
+      if (falls === 4) throw new Error('four falls in a row');
+    }
     // Dash pressed 0.1 s before it is ready, and much too early.
     // Small circles of the thumb keep the ball on the platform: towards the middle.
     const inwards = async () => { const { v } = await state(p), l = Math.hypot(v[20], v[22]) || 1; await f.move(1, 100 - 50 * v[20] / l, 700 - 50 * v[22] / l); };
