@@ -1,0 +1,330 @@
+namespace game
+
+// Crown: it lies in the middle, who rolls over it wears it and collects time. A hard hit knocks it off; it flies a
+// little way and lies there, and for a moment the one who lost it can't have it back. Who wears it can't dash and is a
+// little slower. Falling off with it brings it back to the middle.
+
+fn crown() -> Mode {
+    let m = plain(3)
+    m.about = crown_about
+    m.ball = crown_ball
+    m.numbers = [
+        // Seconds with the crown that win with two players; with n it is 4 / (n + 2) of that.
+        Tunable { start: 20.0, least: 1.0, most: 120.0 },
+        // After so long a round the longest time wins.
+        Tunable { start: 90.0, least: 5.0, most: 280.0 },
+        // Closing speed of a hit that knocks it off.
+        Tunable { start: 0.8, least: 0.1, most: 4.0 },
+        // Extra drag on who wears it.
+        Tunable { start: 0.3, least: 0.0, most: 3.0 },
+        // Seconds in which the loser can't pick it up.
+        Tunable { start: 1.0, least: 0.0, most: 5.0 },
+        // How far it flies.
+        Tunable { start: 0.45, least: 0.0, most: 1.5 },
+        UNUSED,
+        UNUSED,
+    ]
+    m.memo = 9
+    m.trusts = crown_trusts
+    m.scores = true
+    m.score_unit = 60.0
+    m.goal = crown_goal
+    m.starts = crown_starts
+    m.play = crown_play
+    m.fell = crown_fell
+    m.won = crown_won
+    m.left = crown_left
+    m.show = crown_show
+    m.wish = crown_wish
+    m
+}
+
+fn crown_about() -> About {
+    About {
+        key: "crown",
+        name: "Crown",
+        help: "Roll over the crown to wear it, and keep it the longest. Hit hard to knock it off.",
+        long: 1.3,
+        corner: 0.6,
+        theme: "paper",
+    }
+}
+
+const CROWN_GOAL: u64 = 0
+const CROWN_TIME: u64 = 1
+const CROWN_HARD: u64 = 2
+const CROWN_SLOW: u64 = 3
+const CROWN_LOCK: u64 = 4
+const CROWN_FLY: u64 = 5
+
+/// Events: 10 `slot` got it (`other` lost it last, or -1), 11 `slot` lost it (`other` knocked it off, or -1 after a
+/// fall), 12 it is back in the middle.
+pub const CROWN_TAKEN: u32 = 10
+pub const CROWN_LOST: u32 = 11
+pub const CROWN_BACK: u32 = 12
+
+/// The page takes a mark's look from its state: 2 is a crown, worn, lying or flying.
+const CROWN_LOOK: u32 = 2
+
+const CROWN_SIZE: f32 = 0.06
+/// Steps that it flies, and after picking it up in which no hit takes it.
+const CROWN_AIR: u32 = 30
+const CROWN_SAFE: u32 = 30
+
+/// What this mode keeps in `memo`. All 0: it lies in the middle.
+@derive(Copy)
+struct Crown {
+    /// Who wears it or `NOBODY`.
+    holder: u32
+    /// Where it lies, or will once it has flown.
+    x: f32
+    z: f32
+    /// Steps of flight left, and where it began.
+    fly: u32
+    from_x: f32
+    from_z: f32
+    /// Who lost it last (`NOBODY` for none), and for how many steps that one can't have it.
+    loser: u32
+    lock: u32
+    /// Steps in which no hit takes it from who wears it.
+    safe: u32
+}
+
+/// Slots are kept one higher, so that 0 is nobody.
+fn crown_slot(word: u32) -> u32 { if word == 0 { NOBODY } else { word - 1 } }
+
+fn crown_word(slot: u32) -> u32 { if slot < NOBODY { slot + 1 } else { 0 } }
+
+fn crown_read(memo: [u32]) -> Crown {
+    Crown {
+        holder: crown_slot(memo[0]),
+        x: sim.of_word(memo[1], sim.PLACE_GRID),
+        z: sim.of_word(memo[2], sim.PLACE_GRID),
+        fly: memo[3],
+        from_x: sim.of_word(memo[4], sim.PLACE_GRID),
+        from_z: sim.of_word(memo[5], sim.PLACE_GRID),
+        loser: crown_slot(memo[6]),
+        lock: memo[7],
+        safe: memo[8],
+    }
+}
+
+fn Crown.write(c: Crown, mut memo: Vec<u32>) {
+    memo[0] = crown_word(c.holder)
+    memo[1] = sim.to_word(c.x, sim.PLACE_GRID)
+    memo[2] = sim.to_word(c.z, sim.PLACE_GRID)
+    memo[3] = c.fly
+    memo[4] = sim.to_word(c.from_x, sim.PLACE_GRID)
+    memo[5] = sim.to_word(c.from_z, sim.PLACE_GRID)
+    memo[6] = crown_word(c.loser)
+    memo[7] = c.lock
+    memo[8] = c.safe
+}
+
+fn crown_trusts(memo: [u32]) -> bool {
+    let c = crown_read(memo)
+    memo[0] <= NOBODY && memo[6] <= NOBODY && c.fly <= CROWN_AIR && c.lock <= 600 && c.safe <= CROWN_SAFE
+        && c.x.abs() <= 1.0 && c.from_x.abs() <= 1.0 && c.z.abs() <= LONGEST && c.from_z.abs() <= LONGEST
+}
+
+/// Room to get away: balls a fifth smaller than usual.
+fn crown_ball(players: u32) -> f32 { 0.8 * usual_ball(players) }
+
+/// Everybody equally far from the middle, also on a long arena.
+fn crown_starts(g: Game) -> sim.Shape { sim.disc(g.feel[START_RING]) }
+
+fn crown_goal(g: Game) -> f32 {
+    let n = std.num.max(g.seats, 2).to_f32()
+    sim.near(g.own(CROWN_GOAL) * 4.0 / (n + 2.0), 1.0).max(1.0)
+}
+
+fn crown_left(g: Game) -> f32 { (g.own(CROWN_TIME) - g.played.to_f32() / 60.0).max(0.0) }
+
+/// The longest time wins, at the goal or when time is up; a tie goes on.
+fn crown_won(g: Game) -> Option<u32> {
+    let best = NOBODY
+    let most: u32 = 0
+    let tie = true
+    for i in 0..SLOTS {
+        let b = g.balls[i]
+        if !b.used || b.score < most { continue }
+        tie = b.score == most
+        most = b.score
+        best = i.to_u32()
+    }
+    let over = g.played >= sim.ticks(g.own(CROWN_TIME))
+    if !tie && (over || most >= sim.ticks(crown_goal(g))) { .Some(best) } else { .None }
+}
+
+fn crown_show(g: Game, mut things: Vec<Thing>) {
+    let c = crown_read(g.memo)
+    if c.holder < NOBODY && g.is_up(c.holder.to_u64()) {
+        let i = c.holder.to_u64()
+        let done = (g.balls[i].score.to_f32() / 60.0 / crown_goal(g)).min(1.0)
+        things.push(g.mark(i, CROWN_LOOK, done))
+        return
+    }
+    let way = c.fly.to_f32() / CROWN_AIR.to_f32()
+    things.push(Thing {
+        kind: MARK,
+        state: CROWN_LOOK,
+        shape: sim.disc(CROWN_SIZE),
+        x: c.x + (c.from_x - c.x) * way,
+        z: c.z + (c.from_z - c.z) * way,
+        // A bow through the air.
+        y: way * (1.0 - way) * 1.2,
+        high: CROWN_SIZE,
+        progress: way,
+        solid: false,
+    })
+}
+
+/// Back to the middle, for everybody to race for.
+fn crown_home(mut g: Game, mut c: Crown) {
+    c.holder = NOBODY
+    c.x = 0.0
+    c.z = 0.0
+    c.fly = 0
+    c.safe = 0
+    g.tell_at(CROWN_BACK, NOBODY, NOBODY, 1.0, 0.0, 0.0, 0.0)
+}
+
+fn crown_fell(mut g: Game, i: u64) {
+    let c = crown_read(g.memo)
+    if c.holder != i.to_u32() { return }
+    g.tell(CROWN_LOST, c.holder, NOBODY, 1.0)
+    crown_home(mut g, mut c)
+    c.write(mut g.memo)
+}
+
+fn crown_play(mut g: Game) {
+    if !(g.phase is .Play) { return }
+    let c = crown_read(g.memo)
+    c.fly = c.fly.saturating_sub(1)
+    c.lock = c.lock.saturating_sub(1)
+    c.safe = c.safe.saturating_sub(1)
+    // Who left with it.
+    if c.holder < NOBODY && !g.is_up(c.holder.to_u64()) { crown_home(mut g, mut c) }
+    if c.holder < NOBODY { crown_knock(mut g, mut c) }
+    if c.holder == NOBODY && c.fly == 0 { crown_pick(mut g, mut c) }
+    if c.holder < NOBODY { crown_wear(mut g, c.holder.to_u64()) }
+    c.write(mut g.memo)
+}
+
+/// A hit hard enough knocks it off, away from who hit.
+fn crown_knock(mut g: Game, mut c: Crown) {
+    if c.safe > 0 { return }
+    let h = c.holder.to_u64()
+    for t in g.touches {
+        if t.speed < g.own(CROWN_HARD) || t.one != h && t.other != h { continue }
+        let j = if t.one == h { t.other } else { t.one }
+        if j >= SLOTS { continue }
+        let me = g.bodies[h]
+        let it = g.bodies[j]
+        g.tell(CROWN_LOST, c.holder, j.to_u32(), (t.speed / HIT_MOST).min(1.0))
+        // Not always straight, or who hit would have it at once.
+        let dx = me.x - it.x
+        let dz = me.z - it.z
+        let far = sim.length(dx, dz).max(0.001)
+        let aside = g.random() * 2.0 - 1.0
+        let ux = dx / far - dz / far * aside
+        let uz = dz / far + dx / far * aside
+        let way = g.own(CROWN_FLY) / sim.length(ux, uz).max(0.001)
+        let free = g.platform().inset(g.radius() * 2.0)
+        let x = (me.x + ux * way).max(-free.hx).min(free.hx)
+        let z = (me.z + uz * way).max(-free.hz).min(free.hz)
+        // In a round corner it is still outside.
+        for _ in 0u32..8 {
+            if free.holds(x, z) { break }
+            x *= 0.9
+            z *= 0.9
+        }
+        c.x = sim.near(x, sim.PLACE_GRID)
+        c.z = sim.near(z, sim.PLACE_GRID)
+        c.from_x = sim.near(me.x.max(-1.0).min(1.0), sim.PLACE_GRID)
+        c.from_z = sim.near(me.z.max(-LONGEST).min(LONGEST), sim.PLACE_GRID)
+        c.fly = CROWN_AIR
+        c.loser = c.holder
+        c.lock = sim.ticks(g.own(CROWN_LOCK))
+        c.holder = NOBODY
+        return
+    }
+}
+
+/// The nearest ball on the ground over it gets it.
+fn crown_pick(mut g: Game, mut c: Crown) {
+    let best: f32 = g.radius() + CROWN_SIZE
+    let found = NOBODY
+    // Beginning somewhere else in every step, so that no slot wins a tie.
+    for k in 0..SLOTS {
+        let i = (g.tick.to_u64() + k) % SLOTS
+        let o = g.bodies[i]
+        if !g.is_up(i) || o.flying || c.lock > 0 && c.loser == i.to_u32() { continue }
+        let gap = sim.length(o.x - c.x, o.z - c.z)
+        if gap >= best { continue }
+        best = gap
+        found = i.to_u32()
+    }
+    if found == NOBODY { return }
+    let i = found.to_u64()
+    // The protection of who came back is for the way there, not for wearing it.
+    if g.balls[i].state is .Protected {
+        g.balls[i].state = .Playing
+        g.balls[i].left = 0
+    }
+    c.holder = found
+    c.safe = CROWN_SAFE
+    g.tell(CROWN_TAKEN, found, c.loser, 1.0)
+}
+
+/// A step of time for who wears it, who can't dash and is slowed.
+fn crown_wear(mut g: Game, i: u64) {
+    g.award(i, 1)
+    g.balls[i].rest = std.num.max(g.balls[i].rest, 2)
+    let keep = 1.0 - g.own(CROWN_SLOW) / 60.0
+    let o = g.bodies[i]
+    // A dash from before goes on as it was.
+    if o.coast > 0 { return }
+    g.bodies[i].vx = sim.down(o.vx * keep, sim.SPEED_GRID)
+    g.bodies[i].vz = sim.down(o.vz * keep, sim.SPEED_GRID)
+}
+
+/// How a level plays this mode, besides what all bots do by level.
+@derive(Copy)
+struct CrownBot {
+    /// Share of the looks at which it dashes for a free crown far away.
+    rush: f32
+    /// Share of the looks at which it goes after who wears it; else it waits near the middle.
+    keen: f32
+}
+
+const CROWN_BOTS: [CrownBot; 3] = [
+    CrownBot { rush: 0.0, keen: 0.8 },
+    CrownBot { rush: 0.15, keen: 0.95 },
+    CrownBot { rush: 0.4, keen: 1.0 },
+]
+
+/// Bots race for a free crown, run away with it, and ram who wears it.
+fn crown_wish(mut g: Game, i: u64) {
+    if g.keeps_off_the_edge(i) { return }
+    let how = CROWN_BOTS[(g.balls[i].level - 1).to_u64()]
+    let c = crown_read(g.memo)
+    if c.holder == i.to_u32() {
+        if !g.hops(i) { g.flee(i) { _ => true } }
+        return
+    }
+    if c.holder < NOBODY {
+        if g.random() < how.keen { g.chase(i, c.holder.to_u64(), true) } else { g.go_to(i, 0.0, 0.0) }
+        return
+    }
+    let me = g.bodies[i]
+    let dx = c.x - me.x
+    let dz = c.z - me.z
+    let far = sim.length(dx, dz)
+    if far > 0.45 && g.balls[i].rest == 0 && g.random() < how.rush {
+        let react = g.skill(i).react
+        g.intend(i, react, dx / far, dz / far, 1)
+        return
+    }
+    g.go_to(i, c.x, c.z)
+}

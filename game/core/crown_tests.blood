@@ -1,0 +1,119 @@
+namespace game
+
+/// A round with `n` people at rest, away from the crown.
+priv fn for_crown(n: u32) -> Game {
+    let g = Game.new(5)
+    for _ in 0..n {
+        let _ = g.join(0)
+    }
+    assert g.choose(3, 0) && g.start()
+    run(mut g, 180)
+    for i in 0..n.to_u64() {
+        put_ball(mut g, i, -0.8 + i.to_f32() * 0.3, 0.6, 0.0, 0.0)
+    }
+    let _ = events_of(mut g)
+    g
+}
+
+/// Ball 0 takes the crown in the middle and is past the time in which no hit takes it.
+priv fn crowned(n: u32) -> Game {
+    let g = for_crown(n)
+    put_ball(mut g, 0, 0.0, 0.0, 0.0, 0.0)
+    run(mut g, 40)
+    let _ = events_of(mut g)
+    g
+}
+
+test "who rolls over it wears it and collects time" {
+    let g = for_crown(2)
+    assert g.things.len() == 1 && g.things[0].kind == MARK && g.things[0].state == 2 && g.things[0].owner == NOBODY && g.things[0].x == 0.0
+    put_ball(mut g, 1, 0.0, 0.0, 0.0, 0.0)
+    run(mut g, 1)
+    assert g.events[0].kind == CROWN_TAKEN && g.events[0].slot == 1 && g.events[0].other == -1
+    assert g.things[0].owner == 1 && g.things[0].state == 2 && g.balls[1].score == 1
+    run(mut g, 59)
+    assert g.balls[1].score == 60 && g.balls[0].score == 0
+}
+
+test "a soft touch changes nothing; a hard hit knocks it off, and the loser has to wait for it" {
+    let g = crowned(3)
+    put_ball(mut g, 1, -g.radius() * 2.0 - 0.02, 0.0, 0.3, 0.0)
+    run(mut g, 20)
+    assert crown_read(g.memo).holder == 0
+    put_ball(mut g, 0, 0.0, 0.0, 0.0, 0.0)
+    put_ball(mut g, 1, -g.radius() * 2.0 - 0.02, 0.0, 2.0, 0.0)
+    let _ = events_of(mut g)
+    run(mut g, 3)
+    let c = crown_read(g.memo)
+    assert c.holder == NOBODY && c.loser == 0 && c.fly > 0 && sim.length(c.x, c.z) > 0.2
+    assert [e for e in g.events if e.kind == CROWN_LOST && e.slot == 0 && e.other == 1].len() == 1
+    // In the air nobody has it, and the loser not for a while after.
+    put_ball(mut g, 0, c.x, c.z, 0.0, 0.0)
+    run(mut g, 30)
+    assert crown_read(g.memo).holder == NOBODY
+    run(mut g, 40)
+    assert crown_read(g.memo).holder == 0
+}
+
+test "who wears it can't dash and is slower" {
+    let g = crowned(2)
+    put_ball(mut g, 0, -0.7, -0.3, 0.0, 0.0)
+    put_ball(mut g, 1, -0.7, 0.3, 0.0, 0.0)
+    g.input(0, 1.0, 0.0, 1)
+    g.input(1, 1.0, 0.0, 0)
+    run(mut g, 50)
+    assert how_many(events_of(mut g), DASH) == 0
+    assert g.bodies[1].x > g.bodies[0].x + 0.02
+}
+
+test "falling off or leaving with it brings it back to the middle, and costs no lives" {
+    let g = crowned(3)
+    put_ball(mut g, 0, 1.3, 0.0, 0.0, 0.0)
+    run(mut g, 30)
+    assert crown_read(g.memo).holder == NOBODY && g.balls[0].lives == 3
+    let kinds = events_of(mut g)
+    assert kinds.contains(CROWN_LOST) && kinds.contains(CROWN_BACK)
+    assert g.things[0].x == 0.0 && g.things[0].z == 0.0
+    let l = crowned(3)
+    l.leave(0)
+    l.step()
+    assert crown_read(l.memo).holder == NOBODY && events_of(mut l).contains(CROWN_BACK)
+}
+
+test "the end: enough seconds, fewer with more players, else the longest time after 90 s" {
+    let g = crowned(2)
+    assert crown_goal(g) == 20.0 && crown_goal(crowned(8)) == 8.0
+    g.balls[0].score = 1199
+    g.step()
+    assert g.phase is .Over && g.winner == 0
+    let h = for_crown(2)
+    h.balls[1].score = 10
+    h.balls[0].score = 10
+    h.played = 5399
+    h.step()
+    assert h.phase is .Play
+    h.balls[1].score = 11
+    h.step()
+    assert h.phase is .Over && h.winner == 1
+}
+
+test "what the crown remembers is saved, and foreign nonsense is refused" {
+    let g = crowned(3)
+    put_ball(mut g, 1, -g.radius() * 2.0 - 0.02, 0.0, 2.0, 0.0)
+    run(mut g, 4)
+    assert crown_read(g.memo).fly > 0
+    let copy = Game.new(1)
+    assert copy.load(bytes_of(g)) && bytes_of(copy) == bytes_of(g)
+    let memo = g.memo.clone()
+    assert crown_trusts(memo)
+    for (k, v) in [(0u64, 17u32), (3, 31), (6, 40), (7, 601), (8, 31), (1, 20000), (2, 30000)] {
+        let bad = memo.clone()
+        bad[k] = v
+        assert !crown_trusts(bad)
+    }
+}
+
+test "native play of the crown gives the recorded numbers" {
+    check_long_play(LongPlay { mode: 3, option: 0, long: 1.3, corner: 0.6, people: 0, bots: 4, sum: 1880919339 })
+    check_long_play(LongPlay { mode: 3, option: 0, long: 1.0, corner: 1.0, people: 3, bots: 9, sum: 3558500387 })
+}
