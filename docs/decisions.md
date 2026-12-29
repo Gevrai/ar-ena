@@ -127,3 +127,7 @@ decided. Never delete an entry; write a new one that replaces it.
   the host's button says "Again" as long.
 - **New rooms start with no bots and 3 lives.** Playing against bots works without the server as before.
 - **Lobby walls are soft**: a ball bounces back with half its speed. Falling in the lobby is impossible.
+
+## 2026-12-29 — First shared game (user)
+- **Playing together through the server works** on two real phones and with a bot: "a very nice base".
+- **Next: phone to phone** (orchestrator): the room runs in the host's phone, with the same messages over WebRTC.

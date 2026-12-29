@@ -172,3 +172,29 @@ Corrections at 24 cm, 95%: own ball under 0.1 mm at 5, 30 and 60 ms each way; wi
 Weak spots: no message for leaving, so a ball stays 20 s; two tabs with the same place throw each other out; names get
 crowded with 16 balls. Saves of the core are version 4, so page and server go live together.
 Not proven: real wifi, iPhone (Safari may refuse the game connection with our own certificate), weak phones.
+
+### First shared game on real phones, 2026-12-29
+Two Android phones in WebXR over wifi, third phone as tracker, two rounds. Both 30 fps, no reconnects.
+
+| | Phone 1 | Phone 2 |
+|---|---|---|
+| Ping, median / 95% (measured in the page) | 47 / 76 ms | 68 / 109 ms |
+| Between states, 95% (planned: 33 ms) | 49 ms | 50 ms |
+| Corrections of all balls, 95% | up to 0.3 mm | up to 0.5 mm |
+| Largest one-second value | 8.2 mm | 0.9 mm |
+
+Server: step 95% 0.03 ms, at most 2.8 ms late.
+
+## Phone to phone
+
+**Part 1, the host's phone holds the room.** `room/` as WebAssembly, `web/wasm/room.wasm`, C-like exports as in
+`gm_*`: `rm_open(seed)`, `rm_close(h)`, `rm_connect(h, peer, code, chance)`, `rm_gone(h, peer)`,
+`rm_receive(h, peer, bytes)`, `rm_step(h, ms)`, `rm_take(h, out)` (one message: peer, flags fleeting and last, bytes).
+The host's own page is a peer like the others, without a network between.
+**The link** is WebRTC with two data channels: `sure` (ordered, reliable) for hello, wishes, welcome, room and refused,
+`quick` (unordered, no repeats) for inputs, states, events and pings. `RemoteGame` uses a link with `send`, `onmessage`,
+`onclose`; WebSocket and WebRTC are two of them.
+**Meeting** is apart from the link: something that carries an offer to the host and an answer back, as short text.
+First kind: by hand or QR, without any server. Second kind, a 4-character code through a broker: after the user's
+decision which broker.
+**Part 2**: QR codes for wifi and lobby, installable page that works without internet, GitHub Pages.
