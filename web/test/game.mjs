@@ -1,0 +1,414 @@
+// Tests of the game on the screen: `node web/test/game.mjs` ($CHROMIUM must be set; port 20031). Options:
+//   --shots DIR   keep the screenshots there
+import assert from 'node:assert/strict';
+import { readFile, writeFile, mkdir, rm, mkdtemp } from 'node:fs/promises';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { tmpdir } from 'node:os';
+import { serve, Browser, readPng, until, sleep } from './tools.mjs';
+import { renderTag, y4m, lookAt, pixel } from './render.mjs';
+import * as M from '../js/mat.js';
+import { Heading } from '../js/controls.js';
+import { LocalGame, blend, SIZE } from '../js/game.js';
+import { HIGH } from '../js/arena.js';
+
+const here = dirname(fileURLToPath(import.meta.url)), shotDir = process.argv.includes('--shots') ? process.argv[process.argv.indexOf('--shots') + 1] : null;
+const PORT = +process.env.TEST_PORT || 20031, BASE = `http://localhost:${PORT}/`, D = Math.PI / 180;
+let failed = 0;
+const test = async (name, f, browser) => {
+  const t = Date.now();
+  try { await f(); console.log(`ok   ${name} (${Date.now() - t} ms)`); } catch (e) { failed++; console.log(`FAIL ${name}\n     ${e.stack}`); }
+  if (browser) await browser.tidy();
+};
+const gameWasm = await readFile(join(here, '../wasm/game.wasm'));
+const newGame = async () => new LocalGame((await WebAssembly.instantiate(gameWasm, {})).instance.exports);
+
+const numbers = async () => {
+  await test('joystick: the ball goes where the thumb points, from all sides, steep and flat, phone in any position', () => {
+    const k = { fx: 900, fy: 900, cx: 0, cy: 0 };
+    let worst = 0;
+    for (let side = 0; side < 360; side += 15) for (const el of [8, 20, 45, 70, 85, 89.9]) for (const roll of [0, 20, 90, 180, 270]) {
+      const V = lookAt([0, 0, 0], 0.5, el * D, side * D, roll * D), h = new Heading();
+      h.look(V);
+      for (let a = 0; a < 360; a += 45) {
+        const [x, z] = h.turn(Math.cos(a * D), Math.sin(a * D)), p = pixel(V, k, [0, 0, 0]), q = pixel(V, k, [x * 1e-4, 0, z * 1e-4]);
+        assert.ok(Math.abs(Math.hypot(x, z) - 1) < 1e-6);
+        // What a player sees: the movement on the screen, with the shortening by the slant taken out again.
+        const [sx, sy] = [q[0] - p[0], p[1] - q[1]], c = Math.cos(roll * D), s = Math.sin(roll * D), level = [c * sx - s * sy, (s * sx + c * sy) / Math.sin(el * D)];
+        const back = [c * level[0] + s * level[1], -s * level[0] + c * level[1]];
+        const off = Math.abs(((Math.atan2(back[1], back[0]) / D - a) % 360 + 540) % 360 - 180);
+        worst = Math.max(worst, off);
+        assert.ok(off < 1, `side ${side}, elevation ${el}, roll ${roll}, thumb ${a}: off by ${off.toFixed(1)}`);
+        // And without that: never to the other side of the screen.
+        assert.ok(sx * Math.cos(a * D) + sy * Math.sin(a * D) > 0);
+      }
+    }
+    const h = new Heading();
+    h.look(lookAt([0, 0, 0], 0.5, 40 * D, 90 * D));
+    const before = h.turn(0, 1);
+    h.look(new Array(16).fill(0));
+    assert.deepEqual(h.turn(0, 1), before, 'a useless view changes nothing');
+  });
+
+  await test('clock: even steps, smooth in between, no catching up, pause, a tap is not lost', async () => {
+    const g = await newGame(), rnd = (i => () => { i = i * 16807 % 2147483647; return i / 2147483647; })(9);
+    g.start(3);
+    let t = 5000, x = null, big = 0;
+    const tick = () => g.new[0], go = ms => { t += ms; return g.view(t); };
+    go(0);
+    for (let i = 0; i < 300; i++) go(5 + 30 * rnd());
+    assert.ok(Math.abs(tick() - (t - 5000) * 0.06) <= 1, `${tick()} steps in ${t - 5000} ms`);
+    assert.equal(g.out[1], 2);
+    // Rolling at a steady speed, drawn at uneven moments: the drawn place follows the time, not the steps.
+    g.start(1); g.tune(11, 0.1); g.start(1);
+    for (let i = 0; i < 30; i++) go(16);
+    assert.equal(g.out[1], 2);
+    const from = [g.out[20], g.out[22]], far = Math.hypot(...from), dir = from.map(v => -v / far);
+    g.input(...dir, false);
+    for (let i = 0; i < 40; i++) {
+      const ms = 6 + 6 * rnd(), v = go(ms), now = v[20] * dir[0] + v[22] * dir[1], speed = Math.hypot(v[23], v[25]);
+      if (x !== null && i > 20) big = Math.max(big, Math.abs((now - x) / (ms / 1000) - speed));
+      x = now;
+    }
+    assert.ok(big < 0.12, 'speed drawn differs by ' + big);
+    let n = tick();
+    go(60000);
+    assert.ok(tick() - n <= 15, 'after a minute away: ' + (tick() - n));
+    n = tick(); g.pause(true); go(500); go(500); assert.equal(tick(), n); g.pause(false); go(100); assert.equal(tick(), n + 6);
+    go(-50); g.view(NaN); assert.ok(tick() <= n + 7);
+    // Down and up again between two pictures.
+    g.start(1); for (let i = 0; i < 20; i++) go(16);
+    g.events(); g.input(1, 0, true); g.input(1, 0, false); go(17); go(17);
+    assert.ok(g.events().some(e => e.kind === 2 && e.slot === g.me), 'dash');
+    const a = new Float32Array(SIZE), b = new Float32Array(SIZE), o = new Float32Array(SIZE);
+    a.set([1, 0, 3, 1, 0, 0, 0], 16); b.set([1, 0, 3, 1, 1, 0, 0], 16);
+    assert.equal(blend(a, b, 0.5, o)[20], 1, 'a jump to another place is not drawn as a flight');
+  });
+
+  await test('time for steps and view in one picture at 30 a second', async () => {
+    for (const bots of [7, 15]) {
+      const g = await newGame(), ms = [];
+      g.tune(14, 600); g.start(bots);
+      for (let t = 0; t < 40000; t += 33.3) { const a = performance.now(); g.input(0.5, 0, false); g.view(t); g.events(); ms.push(performance.now() - a); }
+      ms.sort((a, b) => a - b);
+      console.log(`     ${bots + 1} balls: median ${ms[ms.length >> 1].toFixed(3)} ms, 95% ${ms[Math.floor(ms.length * 0.95)].toFixed(3)} ms`);
+      assert.ok(ms[ms.length >> 1] < 1);
+    }
+  });
+};
+
+// ---- In the browser. The spy hears what the page tells the core and what comes back.
+const spy = `(() => { const start = WebAssembly.instantiate, log = window.__gm = { input: null, view: null, dashes: 0 };
+  WebAssembly.instantiate = async (...a) => { const r = await start.apply(WebAssembly, a), e = r.instance.exports; if (!e.gm_open) return r; const x = { ...e };
+    x.gm_input = (h, s, ...i) => { if (i[2] && !(log.input && log.input[2])) log.dashes++; log.input = i; return e.gm_input(h, s, ...i); };
+    x.gm_view = (h, p, n) => { const k = e.gm_view(h, p, n); log.view = Array.from(new Float32Array(e.memory.buffer, p, n)); return k; };
+    return { instance: { exports: x } }; }; })();`;
+const tuned = t => `localStorage.getItem('ar-ena.tune') || localStorage.setItem('ar-ena.tune', '${JSON.stringify(t)}');`;
+const remember = (k, v) => `localStorage.getItem('ar-ena.${k}') || localStorage.setItem('ar-ena.${k}', '${JSON.stringify(v)}');`;
+const shot = async (p, name) => { const b = await p.shot(); if (shotDir) await writeFile(join(shotDir, name + '.png'), b); return readPng(b); };
+const quiet = (p, what) => assert.deepEqual(p.errors, [], what + ': errors in the console');
+const state = p => p.eval(`({ v: __gm.view, input: __gm.input, dashes: __gm.dashes })`);
+const phase = p => p.eval('__gm.view && __gm.view[1]');
+const box = (p, id) => p.eval(`(() => { const r = document.getElementById('${id}').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2, r.width]; })()`);
+
+// Fingers that stay down until they are lifted. Chromium wants all of them with each event, but for lifting only the lifted one.
+class Fingers {
+  constructor(p) { this.p = p; this.on = new Map(); }
+  send(type, list = this.on) { return this.p.call('Input.dispatchTouchEvent', { type, touchPoints: [...list].map(([id, [x, y]]) => ({ id, x, y })) }); }
+  async down(id, x, y) { this.on.set(id, [x, y]); await this.send('touchStart'); }
+  async move(id, x, y) { this.on.set(id, [x, y]); await this.send('touchMove'); }
+  async up(id) { const last = this.on.get(id); this.on.delete(id); await this.send('touchEnd', [[id, last]]); }
+}
+const begin = async (p, button = 'playGame') => {
+  await until('play button', () => p.eval(`document.getElementById('playGame').disabled === false`));
+  await p.click(button);
+  await until('the card', () => p.shown('card'), 20000);
+};
+const near = (a, b, e, what) => assert.ok(a.every((v, i) => Math.abs(v - b[i]) <= e), `${what}: ${a} instead of ${b}`);
+
+const flat = async (b, srv) => {
+  await test('without AR: rounds played with two thumbs until one is won and one is lost', async () => {
+    const s = srv.site('f'), p = await b.page(BASE + 'f/', { inject: [spy, tuned({ LIVES: 1, COUNTDOWN: 1, SHRINK_AFTER: 5, SHRINK_SPEED: 0.05, ACCEL: 1.2, DRAG: 1, DASH_SPEED: 1.2 }), remember('bots', 2)] });
+    await p.call('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    await shot(p, 'start');
+    await begin(p, 'flat');
+    await shot(p, 'before-the-round');
+    assert.match(await p.text('botCount'), /^2 bots/);
+    await p.click('fewer');
+    await until('one bot', async () => (await p.text('botCount')) === '1 bot');
+    const f = new Fingers(p), [dx, dy] = await box(p, 'dashButton');
+    let won = 0, lost = 0, rounds = 0;
+    const played = [];
+    while ((!won || !lost) && rounds < 10) {
+      rounds++;
+      const suicide = won > 0; // first play well until a round is won, then roll off
+      await p.click('go');
+      await until('the countdown', async () => (await phase(p)) === 1);
+      await f.down(1, 100, 700);
+      await until('play', async () => (await phase(p)) === 2);
+      if (rounds === 1) {
+        // Both thumbs at once.
+        await f.move(1, 100, 640);
+        const input = (want, e, what) => until(what, async () => (await state(p)).input.every((v, i) => Math.abs(v - want[i]) <= e));
+        await input([0, -1, 0], 0.02, 'thumb up rolls away from the player');
+        const n = (await state(p)).dashes;
+        await f.down(2, dx + 20, dy - 10);
+        await until('the dash', async () => (await state(p)).dashes === n + 1);
+        await input([0, -1, 1], 0.02, 'the joystick holds meanwhile');
+        await f.move(1, 160, 640);
+        await input([0.76, -0.65, 1], 0.03, 'and moves on');
+        await f.up(2);
+        await input([0.76, -0.65, 0], 0.03, 'dash let go, the joystick not');
+      }
+      const end = Date.now() + 40000;
+      let dash = false;
+      while (Date.now() < end && (await phase(p)) === 2) {
+        // Wait in the middle, and push who is further out. Slow balls, since this player reacts slowly.
+        const { v } = await state(p), me = v.slice(16, 32), it = v.slice(32, 48), px = me[4] + me[7] * 0.25, pz = me[6] + me[9] * 0.25, e = Math.hypot(px, pz);
+        let x = it[4] - me[4], z = it[6] - me[6], l = Math.hypot(x, z) || 1, push = 50;
+        const attack = !suicide && Math.hypot(it[4], it[6]) > e + 0.15 && l < 0.6 && e < 0.5 * v[4], want = attack && me[14] >= 1;
+        if (!attack) { x = -px; z = -pz; l = e || 1; push = 7 + 43 * Math.min(1, e * 4); }
+        if (suicide) { x = 0; z = l = 1; push = 50; }
+        const c = await p.eval(`(() => { const m = new DOMMatrix(getComputedStyle(document.getElementById('stick')).transform); return [m.e, m.f]; })()`);
+        await f.move(1, c[0] + push * x / l, c[1] + push * z / l);
+        if (want && !dash) await f.down(2, dx, dy); else if (!want && dash) await f.up(2);
+        dash = want;
+      }
+      if (dash) await f.up(2);
+      await f.up(1);
+      await until('the result', () => p.shown('card'));
+      const v = (await state(p)).v, title = await p.text('title');
+      if (v[3] === 0) {
+        assert.equal(title, 'You win!');
+        if (!won++) { await sleep(700); await shot(p, 'winner'); }
+      } else {
+        assert.match(title, /wins/); assert.equal(await p.text('place'), 'Place 2 of 2'); lost++;
+        if (suicide) await shot(p, 'lost');
+      }
+      played.push(title);
+      const r = await until('the batch of the round', () => s.batches.filter(x => x.mode === 'round')[rounds - 1]);
+      assert.deepEqual(Object.keys(r.m).sort(), ['bots', 'dashes', 'falls', 'hits', 'place', 'seconds']);
+      assert.equal(r.m.place, v[3] === 0 ? 1 : 2); assert.equal(r.m.bots, 1); assert.ok(r.m.seconds > 0.5 && r.m.seconds < 60, JSON.stringify(r.m));
+      if (rounds === 1) assert.ok(r.m.dashes >= 1);
+    }
+    console.log(`     ${rounds} rounds: ${played.join(', ')}`);
+    assert.ok(won && lost, 'both ends of a round seen');
+    const m = (await until('telemetry', () => s.batches.filter(x => x.mode === 'flat' && x.m.game_ms_p95 !== undefined).pop())).m;
+    for (const n of ['game_phase', 'game_ms_p95', 'draw_ms_p95', 'balls', 'lives', 'fps']) assert.equal(typeof m[n], 'number', n);
+    assert.equal(await p.eval('document.scrollingElement.scrollTop + scrollX + visualViewport.scale'), 1, 'nothing scrolled or zoomed');
+    assert.equal(await p.eval('String(getSelection())'), '');
+    quiet(p, 'without AR');
+  }, b);
+};
+
+const flat2 = async (b, srv) => {
+  await test('without AR: keyboard, left-handed, menu pauses, tuning, own fall and return, 8 balls, landscape', async () => {
+    const s = srv.site('k'), p = await b.page(BASE + 'k/?try', { inject: [spy, tuned({ COUNTDOWN: 1, LIVES: 9 }), remember('bots', 7)] });
+    await until('the card by itself', () => p.shown('card'), 20000);
+    await p.click('go');
+    await until('play', async () => (await phase(p)) === 2);
+    await shot(p, 'play-portrait');
+    const key = (type, code) => p.call('Input.dispatchKeyEvent', { type, code, key: code });
+    await key('keyDown', 'ArrowLeft'); await key('keyDown', 'Space');
+    await until('keys', async () => { const { input } = await state(p); return input[0] === -1 && input[2] === 1; });
+    await key('keyUp', 'Space'); await key('keyUp', 'ArrowLeft');
+    await until('keys released', async () => (await state(p)).input.join() === '0,0,0');
+
+    // The menu pauses; after it a countdown.
+    await p.click('menu');
+    await sleep(150);
+    const tick = (await state(p)).v[0];
+    await shot(p, 'menu');
+    assert.equal(await p.shown('tag'), false, 'nothing about tracking here');
+    await p.click('left');
+    await p.click('tuneOpen');
+    await shot(p, 'tuning');
+    assert.equal(await p.eval(`document.querySelectorAll('#tuneList input').length`), 18);
+    await p.eval(`(() => { const e = document.getElementById('tune-ACCEL'); e.value = 4; e.dispatchEvent(new Event('input')); })()`);
+    await p.click('tuneSend');
+    const t = await until('the numbers', () => s.batches.find(x => x.mode === 'tune'));
+    assert.ok(t.m.ACCEL === 4 && t.m.COUNTDOWN === 1 && t.m.DRAG === 2.4 && Object.keys(t.m).length === 18, JSON.stringify(t.m));
+    assert.deepEqual(await p.eval(`JSON.parse(localStorage.getItem('ar-ena.tune'))`), { COUNTDOWN: 1, LIVES: 9, ACCEL: 4 });
+    assert.equal((await state(p)).v[0], tick, 'the round stands still');
+    await p.click('tuneNormal');
+    assert.deepEqual(await p.eval(`JSON.parse(localStorage.getItem('ar-ena.tune'))`), {});
+    await p.click('tuneClose');
+    await until('counting down', async () => /^[123]$/.test(await p.text('big')));
+    assert.equal((await state(p)).v[0], tick);
+    await until('going on', async () => (await state(p)).v[0] > tick);
+
+    // Left-handed: the joystick is on the right now, dash on the left.
+    await p.screen(915, 412, 90);
+    await sleep(300);
+    const f = new Fingers(p), [dx, dy] = await box(p, 'dashButton');
+    assert.ok(dx < 200);
+    await f.down(1, 750, 250); await f.move(1, 750, 310);
+    await until('thumb down rolls to the player', async () => { const { input } = await state(p); return input && input[1] > 0.98; });
+    await f.down(2, dx, dy);
+    await shot(p, 'play-landscape-left-handed');
+    await f.up(2);
+    const lives = (await state(p)).v[18];
+    await until('the own fall', async () => (await state(p)).v[19] === 2, 15000);
+    await sleep(120);
+    await shot(p, 'own-fall');
+    await f.up(1);
+    if (lives > 1) { await until('back with protection', async () => (await state(p)).v[19] === 4, 8000); await sleep(200); await shot(p, 'protected'); }
+    quiet(p, 'keyboard');
+  }, b);
+
+  await test('drawing: 8 and 16 balls, calls and triangles', async () => {
+    const p = await b.page(BASE + 'd/?try', { inject: [spy, remember('bots', 7)] });
+    await until('the card', () => p.shown('card'), 20000);
+    for (const n of [8, 16]) {
+      const r = await p.eval(`(async () => {
+        const [{ Arena }, { LocalGame }, { FlatView }] = await Promise.all(['arena', 'game', 'flat'].map(m => import('./js/' + m + '.js')));
+        const c = document.createElement('canvas'); c.width = 824; c.height = 1830;
+        const gl = c.getContext('webgl2', { antialias: true }), a = new Arena(gl), g = await LocalGame.load(), ms = [];
+        g.start(${n - 1});
+        const host = { gl, canvas: c, size: () => 0.24, onFrame: f => { const t = performance.now(); a.draw(f.projection, f.view, f.strength, 0.12, v, g.me, i * 33); ms.push(performance.now() - t); } }, view = new FlatView(host);
+        view.running = true; window.requestAnimationFrame = () => 0;
+        let v, i = 0;
+        for (; i < 240; i++) { v = g.view(i * 33); g.events().forEach(e => a.event(e, i * 33)); view.frame(i * 33); }
+        gl.finish(); ms.sort((x, y) => x - y);
+        return [ms[120], ms[228], a.calls, a.triangles, gl.getError()];
+      })()`);
+      console.log(`     ${n} balls: median ${r[0].toFixed(2)} ms, 95% ${r[1].toFixed(2)} ms of JavaScript for drawing, ${r[2]} calls, ${Math.round(r[3])} triangles`);
+      assert.equal(r[4], 0); assert.equal(r[2], 3); assert.ok(r[3] < 12000);
+    }
+  }, b);
+};
+
+// The platform covers the tracker, the rim is where the pose puts it. pose: true view; size in pixels of the shot.
+const cyan = ([r, g, b]) => g > 120 && b > 130 && r < 140;
+const checkPlatform = (png, view, k, toScreen, hidden, what) => {
+  const R = 0.12, some = ([x, y]) => { for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) if (cyan(png.at(x + i, y + j))) return true; return false; };
+  let n = 0, hit = 0;
+  for (let a = 0; a < 360; a += 5) {
+    const q = toScreen(pixel(view, k, [R * 0.99 * Math.cos(a * D), R * HIGH, R * 0.99 * Math.sin(a * D)]));
+    if (q[0] < 8 || q[1] < 8 || q[0] > png.w - 8 || q[1] > png.h - 8 || hidden(q)) continue;
+    n++; if (some(q)) hit++;
+  }
+  assert.ok(n > 14 && hit / n > 0.8, `${what}: rim at ${hit} of ${n} places`);
+};
+
+const TAG = 0.045, W = 1280, H = 720, KNOWN = { fx: 0.78 * W, fy: 0.78 * W, cx: W / 2, cy: H / 2 }, VIEW = lookAt([0.005, 0, 0.004], 0.42, 52 * D, 25 * D, 4 * D);
+const [trackSpy, fakeXr, track] = await Promise.all([readFile(join(here, 'spy.js'), 'utf8'), readFile(join(here, 'fake-xr.js'), 'utf8'), readFile(join(here, '../wasm/track.wasm'))]);
+const bits = (await WebAssembly.instantiate(track, {})).instance.exports.trk_tag_bits(0) >>> 0;
+const base = [trackSpy, spy, remember('tag', 45), remember('bots', 2)];
+
+const camera = async (b, srv) => {
+  await test('camera mode: the platform stands on the tracker, a round with touches, page in the background', async () => {
+    const s = srv.site('c'), p = await b.page(BASE + 'c/', { inject: [...base, tuned({ COUNTDOWN: 1, LIVES: 9 })] });
+    await begin(p);
+    await sleep(500);
+    const w = 412, h = 915, z = Math.max(w / W, h / H), at = ([u, v]) => [(u - W / 2) * z + w / 2, (v - H / 2) * z + h / 2];
+    const card = await p.eval(`document.getElementById('card').getBoundingClientRect().top`);
+    checkPlatform(await shot(p, 'camera-before'), VIEW, KNOWN, at, q => q[1] > card - 4 || q[1] < 110, 'camera');
+    await p.click('go');
+    await until('play', async () => (await phase(p)) === 2);
+    const f = new Fingers(p);
+    await f.down(1, 90, 760); await f.move(1, 90, 700);
+    // The clip's camera stands 25 degrees to the side: away from it is that much turned on the table.
+    await until('the direction', async () => { const { input } = await state(p); return Math.hypot(input[0] + Math.sin(25 * D), input[1] + Math.cos(25 * D)) < 0.12; }).catch(async e => { throw new Error(e.message + ' ' + (await state(p)).input); });
+    await shot(p, 'camera-play');
+    // The page goes to the background: nothing is made up for, and it returns with a countdown.
+    await p.eval(`window.__raf = HTMLVideoElement.prototype.requestVideoFrameCallback; document.getElementById('video').pause()`);
+    const before = (await state(p)).v[0];
+    await sleep(1600);
+    await p.eval(`document.getElementById('video').play()`);
+    await until('the way back', async () => /^[123]$|Paused/.test(await p.text('big')));
+    assert.ok((await state(p)).v[0] - before < 40, 'steps made up for');
+    await f.up(1);
+    await until('telemetry of the game', () => s.batches.some(x => x.mode === 'camera' && x.m.game_phase === 2 && x.m.balls === 3 && x.m.lives > 0));
+    await p.click('menu');
+    await p.click('leave');
+    assert.ok(await p.shown('start'));
+    // A whole round with one life, from the start screen on.
+    await p.eval(`localStorage.setItem('ar-ena.tune', '{"COUNTDOWN":1,"LIVES":1}')`);
+    await p.call('Page.reload');
+    await sleep(500);
+    await begin(p);
+    await p.click('go');
+    await until('play', async () => (await phase(p)) === 2);
+    await f.down(1, 90, 760); await f.move(1, 90, 700);
+    await until('the end of the round', () => p.shown('card'), 40000);
+    await f.up(1);
+    await until('play again', async () => (await p.text('go')) === 'Play again');
+    await p.click('go');
+    await until('the next round', async () => [1, 2].includes(await phase(p)) && !(await p.shown('card')));
+    await until('the batch of the round', () => s.batches.some(x => x.mode === 'round'));
+    quiet(p, 'camera');
+  }, b);
+};
+
+const xr = async (b, srv) => {
+  await test('WebXR (pretend ARCore): round, walking around, looking away, lost arena, screen lock and Continue', async () => {
+    const centre = [0.2, -0.6, -0.4], table = Array.from(M.mul(M.poseOf([0, 0, 0, 1], centre), M.rotY(0.6))), k = { fx: 380, fy: 380, cx: 213, cy: 446 };
+    const views = [lookAt(centre, 0.45, 55 * D, 0.6), lookAt(centre, 0.5, 50 * D, 0.6 + Math.PI / 2), lookAt([3, -0.6, -0.4], 0.5, 50 * D, 0.6)];
+    const conf = { tagBits: bits, tag: TAG, table, views, projection: Array.from(M.projection(k, { x: 0, y: 0, w: 412, h: 915 })), image: { w: 720, h: 1600 }, shift: 0, hit: null, noise: 1 };
+    const s = srv.site('x'), p = await b.page(BASE + 'x/', { inject: [...base, tuned({ COUNTDOWN: 1, LIVES: 9, SHRINK_AFTER: 180 }), renderTag.toString(), `window.__xr = ${JSON.stringify(conf)};`, fakeXr] });
+    await begin(p);
+    const card = await p.eval(`document.getElementById('card').getBoundingClientRect().top`);
+    await sleep(1200);
+    checkPlatform(await shot(p, 'xr-before'), M.mul(views[0], table), k, q => q, q => q[1] > card - 4, 'webxr');
+    await p.click('go');
+    await until('play', async () => (await phase(p)) === 2);
+    const f = new Fingers(p), points = what => async want => until(what, async () => { const { input } = await state(p); return Math.hypot(input[0] - want[0], input[1] - want[1]) < 0.08; }).catch(async e => { throw new Error(e.message + ' ' + (await state(p)).input); });
+    await f.down(1, 90, 760); await f.move(1, 90, 700);
+    await points('straight on')([0, -1]);
+    await p.eval('__xr.phase = 1'); // the player walks to the right side of the table, the thumb still up
+    await points('from the right side')([-1, 0]);
+    await shot(p, 'xr-play');
+
+    const paused = async why => { await until('the pause: ' + why, async () => (await p.text('big')) === 'Paused' && (await p.text('small')).includes(why), 6000); const t = (await state(p)).v[0]; await sleep(400); assert.equal((await state(p)).v[0], t, 'it stands still'); return t; };
+    const on = async t => { await until('a countdown', async () => /^[123]$/.test(await p.text('big')), 12000); await until('going on', async () => (await state(p)).v[0] > t, 6000); };
+    // Under 2 seconds away nothing happens.
+    await p.eval('new Promise(r => { __xr.phase = 2; setTimeout(() => { __xr.phase = 0; setTimeout(r, 200); }, 700); })');
+    assert.doesNotMatch(await p.text('small'), /out of the picture/);
+    await p.eval('__xr.phase = 2');
+    let t = await paused('out of the picture');
+    await p.eval('__xr.phase = 0');
+    await on(t);
+    await points('the thumb never left')([0, -1]);
+    // The arena is gone, as after a screen lock; the direction stays.
+    await p.eval(`__xr.showTag = false; __xr.newSpace(${JSON.stringify(Array.from(M.mul(M.poseOf([0, 0, 0, 1], [0.4, 0.1, -0.3]), M.rotY(1.1))))}, true)`);
+    await sleep(500);
+    near((await state(p)).input.slice(0, 2), [0, -1], 0.08, 'last good direction');
+    t = await paused('Look at the tracker');
+    await until('telemetry of the pause', () => s.batches.some(x => x.mode === 'webxr' && x.m.game_phase === 4));
+    await shot(p, 'paused');
+    await p.eval('__xr.showTag = true');
+    await on(t);
+    // The session ends; Continue goes on with the same round.
+    await f.up(1);
+    t = (await state(p)).v[0];
+    await p.eval('__xr.session.end()');
+    await until('the message', async () => /closed/.test(await p.text('noteText')) && p.shown('note'));
+    const [x, y] = await p.eval(`(() => { const r = document.querySelector('#noteButtons button.main').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+    await p.tap(x, y);
+    await on(t);
+    const v = (await state(p)).v;
+    assert.ok(v[1] === 2 && v[0] < t + 200, 'the same round');
+    quiet(p, 'webxr');
+  }, b);
+};
+
+const started = Date.now(), dir = await mkdtemp(join(tmpdir(), 'ar-ena-clips-')), srv = await serve(join(here, '..'), PORT, join(here, '../wasm/track.wasm'));
+const browsers = [];
+try {
+  if (shotDir) await mkdir(shotDir, { recursive: true });
+  await numbers();
+  const frame = renderTag(VIEW, KNOWN, W, H, bits, TAG);
+  await writeFile(join(dir, 'tag.y4m'), y4m([frame, frame], W, H));
+  await Promise.all([flat, flat2, camera, xr].map(async run => {
+    const b = await Browser.open(['--use-fake-ui-for-media-stream', `--use-file-for-fake-video-capture=${join(dir, 'tag.y4m')}`]);
+    browsers.push(b);
+    await run(b, srv);
+  }));
+} finally {
+  await Promise.all(browsers.map(b => b.close()));
+  srv.close();
+  await rm(dir, { recursive: true, force: true });
+}
+console.log(`${failed ? failed + ' failed' : 'all passed'} in ${((Date.now() - started) / 1000).toFixed(0)} s`);
+process.exit(failed ? 1 : 0);

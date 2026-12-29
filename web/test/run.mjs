@@ -13,7 +13,7 @@ import { renderTag, y4m, lookAt, pixel } from './render.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const option = n => (process.argv.includes(n) ? process.argv[process.argv.indexOf(n) + 1] : null), real = option('--real'), shotDir = option('--shots');
-const PORT = real ? 20036 : 20035, BASE = `http://localhost:${PORT}/`;
+const PORT = +process.env.TEST_PORT || (real ? 20036 : 20035), BASE = `http://localhost:${PORT}/`;
 // Pure modules, loaded without a browser; net.js is the only one that touches the page while loading.
 const M = await import('../js/mat.js'), { toCamera } = await import('../js/motion.js'), { shape } = await import('../js/scene.js');
 const { jitter, Recorder } = await import('../js/stats.js'), { TableFinder, Direction } = await import('../js/xr.js'), { Sizer } = await import('../js/sizer.js'), { greySize } = await import('../js/gpu.js');

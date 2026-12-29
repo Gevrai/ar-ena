@@ -1,0 +1,231 @@
+// The game on the screen: joins a source of the game (game.js), the thumbs, the drawing and the words around them.
+import { LocalGame, HEAD, EACH, SLOTS, LOBBY, COUNTDOWN, PLAY, OVER, HIT, DASH, FALL, GONE, WON, START } from './game.js';
+import { Controls, Heading } from './controls.js';
+import { Arena, css } from './arena.js';
+import { Tuning } from './tune.js';
+import { load, save, send } from './net.js';
+
+const $ = id => document.getElementById(id);
+const LOST = 2000;    // ms without an arena until the round pauses
+const RETURN = 1800;  // ms of countdown before it goes on
+const PAUSED = 4;     // game_phase in the telemetry, next to the four of the core
+const WHY = {
+  lost: 'The arena is lost. Look at the tracker.', away: 'The arena is out of the picture.', hand: 'First place the arena.',
+  gap: 'The picture stood still.', menu: 'The menu is open.',
+};
+
+const p95 = a => { const s = a.splice(0).sort((x, y) => x - y); return s.length ? s[Math.min(s.length - 1, Math.floor(s.length * 0.95))] : undefined; };
+const buzz = ms => { if (navigator.vibrate && !(navigator.userActivation && !navigator.userActivation.hasBeenActive)) navigator.vibrate(ms); };
+const text = (e, t) => { if (e.textContent !== t) e.textContent = t; };
+
+// Is any part of the arena in the picture? Asked at its middle and eight places of its rim.
+export const inPicture = (proj, view, radius) => {
+  for (let i = 0; i < 9; i++) {
+    const a = i * Math.PI / 4, x = i < 8 ? radius * Math.cos(a) : 0, z = i < 8 ? radius * Math.sin(a) : 0;
+    const [cx, cy, cz] = [0, 1, 2].map(k => view[k] * x + view[8 + k] * z + view[12 + k]), w = -cz;
+    if (w > 0 && Math.abs(proj[0] * cx + proj[8] * cz) < w && Math.abs(proj[5] * cy + proj[9] * cz) < w) return true;
+  }
+  return false;
+};
+
+export class GameScreen {
+  constructor(gl, root) {
+    this.root = root;
+    this.arena = new Arena(gl);
+    this.heading = new Heading();
+    this.controls = new Controls($('pad'), $('stick'), $('dashButton'));
+    this.tuning = new Tuning($('tuneList'), (what, v, normal) => { if (this.source) { if (v === null) this.source.tune(what, normal); this.source.tune(what, v); } });
+    this.steps = []; this.draws = [];
+    this.bots = Math.min(7, Math.max(1, load('bots', 3)));
+    this.hand(load('left', false));
+    $('fewer').onclick = () => this.choose(this.bots - 1);
+    $('more').onclick = () => this.choose(this.bots + 1);
+    $('go').onclick = () => this.start();
+    $('left').onchange = () => { save('left', $('left').checked); this.hand($('left').checked); };
+    $('tuneOpen').onclick = () => { text($('tuneText'), ''); $('panel').hidden = true; $('tune').hidden = false; };
+    $('tuneClose').onclick = () => { $('tune').hidden = true; };
+    $('tuneNormal').onclick = () => { this.tuning.normal(); text($('tuneText'), 'All numbers are back to normal.'); };
+    $('tuneSend').onclick = () => text($('tuneText'), this.tuning.send() ? 'Sent.' : 'Not sent: the test server isn’t there.');
+    for (let i = 0; i < SLOTS; i++) {
+      const e = document.createElement('span');
+      e.style.color = css(i);
+      $('others').append(e);
+    }
+  }
+
+  // goOn: the AR view was closed in between; the round waits where it was.
+  async open(goOn) {
+    this.seen = this.lastFrame = 0;
+    this.shown = '';
+    $('game').hidden = false;
+    $('tune').hidden = true;
+    if (goOn && this.source) return;
+    if (!this.source) { const s = await LocalGame.load(); this.source = s; this.tuning.apply(); }
+    this.end();
+    this.source.open(this.bots);
+    this.reset();
+  }
+
+  close() {
+    if (this.count) this.end();
+    this.controls.reset();
+    this.controls.enabled = false;
+    $('game').hidden = $('tune').hidden = true;
+    this.root.classList.remove('arena');
+  }
+
+  hand(left) { $('left').checked = this.controls.left = left; $('game').classList.toggle('left', left); }
+
+  choose(n) {
+    this.bots = Math.min(7, Math.max(1, n));
+    save('bots', this.bots);
+    if (!this.result) this.source.open(this.bots); // the platform shows them already
+    this.shown = '';
+  }
+
+  reset() {
+    this.arena.clear();
+    this.count = { falls: 0, hits: 0, dashes: 0 };
+    this.result = null; // {place, title} once it is over for this player
+    this.phase = LOBBY;
+    this.paused = this.from = this.until = 0;
+    this.why = this.word = '';
+    this.shown = '';
+  }
+
+  start() {
+    this.end();
+    this.reset();
+    this.source.start(this.bots);
+    this.controls.reset();
+  }
+
+  // One batch for each round that is over for this player, at its end or when leaving it.
+  end() {
+    if (!this.result || this.told) return;
+    this.told = true;
+    send('round', { seconds: ((this.ended || this.tick) - this.from) / 60, place: this.result.place, ...this.count, bots: this.playing });
+  }
+
+  say(word, ms) { this.word = word; this.wordUntil = this.now + ms; }
+
+  happened(e, g) {
+    const { me } = this.source, mine = e.slot === me;
+    this.arena.event(e, this.now);
+    if (e.kind === START) { this.from = e.tick; this.told = false; this.ended = 0; this.playing = this.used(g) - 1; this.say('Go!', 700); }
+    if (e.kind === HIT && (mine || e.other === me)) { this.count.hits++; buzz(Math.round(15 + 45 * e.strength)); }
+    if (e.kind === DASH && mine) this.count.dashes++;
+    if (e.kind === FALL && mine && this.phase !== LOBBY) {
+      this.count.falls++;
+      buzz([70, 50, 130]);
+      const left = g[HEAD + me * EACH + 2];
+      if (left) this.say(left === 1 ? 'Last life' : `${left} lives left`, 1300);
+    }
+    if (e.kind === GONE && mine) {
+      this.result = { place: Math.max(1, this.used(g, true)) + 1, title: 'You are out' };
+      this.say('Out', 1500);
+    }
+    if (e.kind === WON) {
+      this.ended = e.tick;
+      const won = e.slot === me;
+      if (won) { this.result = { place: 1 }; buzz([60, 60, 60, 60, 200]); }
+      if (!this.result) this.result = { place: 2 };
+      this.result.title = won ? 'You win!' : e.slot < 0 ? 'Nobody wins' : `Bot ${e.slot < me ? e.slot + 1 : e.slot} wins`;
+      this.result.color = e.slot < 0 ? '' : css(e.slot);
+      this.end();
+    }
+  }
+
+  // How many take part, or still have lives.
+  used(g, alive) { let n = 0; for (let s = HEAD; s < HEAD + SLOTS * EACH; s += EACH) if (g[s] && (!alive || g[s + 2])) n++; return n; }
+
+  // f: a picture from any of the views (camera, WebXR, flat). size: the arena's diameter in metres.
+  frame(f, size) {
+    const { source, controls } = this, now = this.now = performance.now();
+    if (!source || !this.count) return;
+    const metres = size / 2, placing = !$('hand').hidden;
+    const there = !!f.view && f.state > 0, seen = there && inPicture(f.projection, f.view, metres);
+    const gap = this.lastFrame !== undefined && now - this.lastFrame > 1000;
+    this.lastFrame = now;
+    if (seen) this.seen = now;
+    if (there) this.heading.look(f.view);
+    this.there = there && !placing;
+
+    const menu = !$('panel').hidden || !$('tune').hidden;
+    const why = menu ? 'menu' : placing ? 'hand' : gap ? 'gap' : now - this.seen > LOST ? (there ? 'away' : 'lost') : '';
+    if (source.canPause && (this.phase === COUNTDOWN || this.phase === PLAY)) this.pause(why, seen && !placing);
+
+    // While paused the thumbs rest; what they hold counts again when it goes on.
+    controls.enabled = !this.result && (this.phase === COUNTDOWN || this.phase === PLAY);
+    if (!this.paused) {
+      const c = controls.read(), [x, z] = this.heading.turn(c.x, c.y);
+      if (controls.enabled) source.input(x, z, c.dash); else source.input(0, 0, false);
+    } else controls.tapped = false;
+    const g = source.view(f.t), list = source.events();
+    this.phase = g[1]; this.tick = g[0];
+    list.forEach(e => this.happened(e, g));
+    const t = performance.now();
+    this.steps.push(t - now);
+    if (f.view) {
+      this.arena.draw(f.projection, f.view, f.strength, metres, g, source.me, now);
+      this.draws.push(performance.now() - t);
+    }
+    this.balls = this.used(g); this.lives = g[HEAD + source.me * EACH + 2];
+    this.show(g);
+  }
+
+  pause(why, seen) {
+    if (why && (!this.paused || this.until)) { this.paused = 1; this.until = 0; this.source.pause(true); }
+    if (why) { this.why = why; return; }
+    if (!this.paused) return;
+    if (!this.until && seen) this.until = this.now + RETURN;
+    if (this.until && this.now >= this.until) { this.paused = this.until = 0; this.source.pause(false); this.say('Go!', 500); }
+  }
+
+  // The words and buttons. The page is touched only when something changed.
+  show(g) {
+    const { me } = this.source, { now, phase } = this, round = phase === COUNTDOWN || phase === PLAY || phase === OVER;
+    const ready = Math.round(g[HEAD + me * EACH + 14] * 40) / 40;
+    if (ready !== this.ready) { this.ready = ready; $('dashButton').style.setProperty('--k', ready * 360 + 'deg'); $('dashButton').classList.toggle('ready', ready === 1); }
+
+    let big = '', small = '';
+    if (this.paused) {
+      big = this.until ? String(Math.ceil((this.until - now) / RETURN * 3)) : 'Paused';
+      small = this.until ? '' : WHY[this.why];
+    } else if (phase === COUNTDOWN) big = String(Math.ceil(g[2])); else if (now < this.wordUntil) big = this.word;
+    text($('big'), big);
+    $('big').classList.toggle('word', big.length > 6);
+    text($('small'), small);
+
+    const card = this.there && !this.paused && (!round || !!this.result);
+    const lives = [];
+    if (round) for (let i = 0; i < SLOTS; i++) lives.push(g[HEAD + i * EACH] ? g[HEAD + i * EACH + 2] : -1);
+    const key = [phase, round, card, this.there, this.paused, this.controls.enabled, this.result && this.result.title, ...lives].join();
+    if (key === this.shown) return;
+    this.shown = key;
+    this.root.classList.toggle('arena', this.there);
+    $('pad').classList.toggle('off', !this.controls.enabled || (!!this.paused && !this.until));
+    $('mine').hidden = $('others').hidden = !round;
+    $('mine').style.color = css(me);
+    text($('myLives'), String(Math.max(0, lives[me] || 0)));
+    text($('myLivesWord'), lives[me] === 1 ? 'life' : 'lives');
+    [...$('others').children].forEach((e, i) => {
+      e.hidden = i === me || !(lives[i] >= 0);
+      text(e, String(lives[i]));
+      e.classList.toggle('gone', lives[i] === 0);
+    });
+    $('card').hidden = !card;
+    text($('title'), this.result ? this.result.title : 'Push the others off');
+    $('title').style.color = (this.result && this.result.color) || '';
+    text($('place'), this.result ? (this.result.place > 1 ? `Place ${this.result.place} of ${this.playing + 1}` : '') : 'You are the ball under the arrow');
+    text($('botCount'), this.bots === 1 ? '1 bot' : `${this.bots} bots`);
+    $('fewer').disabled = this.bots <= 1;
+    $('more').disabled = this.bots >= 7;
+    text($('go'), this.result ? 'Play again' : 'Start');
+  }
+
+  get running() { return !!this.source && !this.result && (this.phase === COUNTDOWN || this.phase === PLAY); }
+
+  // For the telemetry, once a second.
+  metrics() { return { game_phase: this.paused ? PAUSED : this.phase, game_ms_p95: p95(this.steps), draw_ms_p95: p95(this.draws), balls: this.balls, lives: this.lives }; }
+}

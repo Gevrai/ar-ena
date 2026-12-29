@@ -10,12 +10,14 @@ button.main { background: #0aa4bd; color: #001016; }
 input[type=text], input[type=number], select { width: 100%; min-height: 48px; padding: 8px 12px; border: 1px solid #44567a; border-radius: 10px; background: #0d1122; color: inherit; font: inherit; }
 input[type=range] { width: 100%; height: 36px; margin: 0; accent-color: #2be8ff; }
 label { display: block; margin: 0 0 12px; }
-label b { float: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+label b { float: right; margin-left: 10px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .quiet { color: #9fb3cc; font-size: 15px; margin: 0; }
 
 #start { min-height: 100%; max-width: 480px; margin: 0 auto; padding: 28px 20px calc(28px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; justify-content: center; }
 #start > * + * { margin-top: 14px; }
 #start label { margin-bottom: 0; }
+/* Keeps its place, so that the other buttons don't move under a finger when the server answers. */
+#dash[hidden] { display: flex !important; visibility: hidden; }
 h1 { margin: 0; font-size: 44px; line-height: 1.1; letter-spacing: 1px; color: #2be8ff; }
 
 #view { position: fixed; top: 0; left: 0; width: 100%; height: 100%; display: block; }
@@ -32,8 +34,60 @@ h1 { margin: 0; font-size: 44px; line-height: 1.1; letter-spacing: 1px; color: #
 #hand { padding: 10px 14px; border-radius: 12px; background: rgba(4, 6, 20, .85); }
 .row { display: flex; }
 .row > * + * { margin-left: 10px; }
-#panel { position: absolute; top: 0; right: 0; bottom: 0; width: min(100%, 360px); overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; padding: calc(16px + env(safe-area-inset-top)) 18px calc(16px + env(safe-area-inset-bottom)); background: rgba(7, 8, 24, .95); }
-#panel > button, #panel > p { margin-bottom: 12px; }
+#panel, #tune { position: absolute; top: 0; right: 0; bottom: 0; width: min(100%, 360px); overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; padding: calc(16px + env(safe-area-inset-top)) 18px calc(16px + env(safe-area-inset-bottom)); background: rgba(7, 8, 24, .95); }
+#panel button, #panel p, #tune > button, #tune > p { margin-bottom: 12px; }
 #note { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; flex-direction: column; justify-content: center; padding: 24px; background: rgba(7, 7, 20, .94); }
 #note > * { width: 100%; max-width: 420px; margin: 0 auto 14px; }
 #note p { font-size: 19px; }
+
+/* The game. Only the pad and the card take touches; the rest lets them through to the arena. */
+#ar[data-what=track] .gameOnly, #ar[data-what=flat] .arOnly { display: none; }
+#ar { -webkit-touch-callout: none; overscroll-behavior: none; }
+#game, #pad { position: absolute; top: 0; right: 0; bottom: 0; left: 0; }
+#game { pointer-events: none; }
+#pad { pointer-events: auto; touch-action: none; }
+#pad.off { visibility: hidden; pointer-events: none; }
+/* Before the first touch the joystick shows where a thumb is comfortable; then it goes where the thumb is. */
+#stick { position: absolute; left: 0; top: 0; width: 0; height: 0; transform: translate(calc(100px + env(safe-area-inset-left)), calc(100vh - 120px - env(safe-area-inset-bottom))); opacity: .4; pointer-events: none; }
+#game.left #stick { transform: translate(calc(100vw - 100px - env(safe-area-inset-right)), calc(100vh - 120px - env(safe-area-inset-bottom))); }
+#stick.on { opacity: .85; }
+#stick::before, #stick i { content: ''; position: absolute; border-radius: 50%; }
+#stick::before { left: -56px; top: -56px; width: 112px; height: 112px; border: 2px solid #2be8ff; background: rgba(4, 6, 20, .25); }
+#stick i { left: -25px; top: -25px; width: 50px; height: 50px; background: rgba(43, 232, 255, .75); }
+#dashButton { position: absolute; right: calc(26px + env(safe-area-inset-right)); bottom: calc(54px + env(safe-area-inset-bottom)); width: 104px; height: 104px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 20px; pointer-events: none;
+  background: conic-gradient(rgba(255, 38, 178, .8) var(--k, 360deg), rgba(20, 22, 48, .7) 0); opacity: .75; }
+#dashButton::before { content: ''; position: absolute; top: 9px; right: 9px; bottom: 9px; left: 9px; border-radius: 50%; background: rgba(28, 8, 34, .85); }
+#dashButton span { position: relative; opacity: .5; }
+#dashButton.ready { opacity: .95; } #dashButton.ready span { opacity: 1; }
+#dashButton.on { transform: scale(.93); }
+#game.left #dashButton { right: auto; left: calc(26px + env(safe-area-inset-left)); }
+#lives { position: absolute; left: calc(12px + env(safe-area-inset-left)); top: calc(8px + env(safe-area-inset-top)); right: calc(92px + env(safe-area-inset-right)); display: flex; align-items: center; text-shadow: 0 0 6px #000, 0 0 2px #000; }
+#mine { display: flex; align-items: baseline; margin-right: 14px; }
+#mine b { font-size: 58px; line-height: 1; font-weight: 800; margin-right: 6px; }
+#others { display: flex; flex-wrap: wrap; }
+#others span { margin: 2px 4px 2px 0; min-width: 30px; padding: 1px 6px; border: 2px solid; border-radius: 16px; background: rgba(4, 6, 20, .7); font-weight: 700; text-align: center; }
+#others .gone { opacity: .35; text-decoration: line-through; }
+#words { position: absolute; left: 0; right: 0; top: 17%; padding: 0 20px; text-align: center; text-shadow: 0 0 10px #000, 0 0 3px #000; }
+#big { display: block; font-size: 64px; line-height: 1.1; font-weight: 800; }
+#big.word { font-size: 32px; }
+#small:empty { display: none; }
+#small { display: inline-block; padding: 6px 14px; border-radius: 12px; background: rgba(4, 6, 20, .8); }
+#card { position: absolute; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); width: min(calc(100% - 28px), 340px); transform: translateX(-50%); padding: 12px 16px 16px; border-radius: 16px; background: rgba(7, 8, 24, .86); text-align: center; pointer-events: auto; }
+#title { display: block; font-size: 24px; line-height: 1.2; }
+#place { color: #9fb3cc; font-size: 15px; }
+#card .row { align-items: center; margin: 8px 0 10px; }
+#card .row button { width: 64px; font-size: 24px; }
+#botCount { flex: 1; font-size: 19px; }
+#card #go { min-height: 60px; font-size: 21px; font-weight: 600; }
+/* Hints move out of the way of the thumbs while the arena stands. */
+#ar[data-what=game].arena #foot, #ar[data-what=flat] #foot { bottom: auto; top: calc(80px + env(safe-area-inset-top)); pointer-events: none; }
+#ar:not([data-what=track]) #stats { top: calc(80px + env(safe-area-inset-top)); font-size: 11px; opacity: .85; }
+.check { display: flex; align-items: center; min-height: 48px; }
+.check input { width: 24px; height: 24px; margin: 0 10px 0 0; accent-color: #2be8ff; }
+#tuneList small { margin-left: 8px; color: #7f92ad; }
+#tuneList .changed b { color: #ffe14d; }
+@media (max-height: 480px) {
+  #words { top: 12%; }
+  #mine b { font-size: 44px; }
+  #card { left: auto; right: calc(16px + env(safe-area-inset-right)); width: 270px; transform: none; }
+}

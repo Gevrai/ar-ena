@@ -11,13 +11,16 @@
 <body>
 <main id="start">
   <h1>ar-ena</h1>
-  <p class="quiet">Tracking demo: a neon arena standing on your table.</p>
+  <p class="quiet">Ball sumo on your table: push the others off the platform.</p>
   <label>Name of this device
     <input id="name" type="text" maxlength="24" autocomplete="off" placeholder="for example: red phone"></label>
-  <button id="play" class="big main" disabled>Play</button>
+  <button id="playGame" class="big main" disabled>Play</button>
+  <button id="flat">Try without AR</button>
   <label>Way of tracking
     <select id="way"><option value="auto">Best for this phone</option><option value="camera">Camera only (to compare)</option></select></label>
   <a class="button big" href="tracker.html">Use this phone as the tracker</a>
+  <!-- "play" is the tracking test: the tests know it by this name. -->
+  <button id="play" disabled>Tracking test</button>
   <a class="button" id="dash" href="dash.html" hidden>Dashboard</a>
   <p class="quiet" id="about"></p>
 </main>
@@ -26,6 +29,22 @@
 <video id="video" playsinline muted hidden></video>
 
 <div id="ar" hidden>
+  <div id="game" hidden>
+    <div id="pad" class="off">
+      <div id="stick"><i></i></div>
+      <div id="dashButton"><span>Dash</span></div>
+    </div>
+    <div id="lives">
+      <div id="mine" hidden><b id="myLives"></b><small id="myLivesWord"></small></div>
+      <div id="others" hidden></div>
+    </div>
+    <div id="words" role="status"><b id="big"></b><span id="small"></span></div>
+    <div id="card" hidden>
+      <b id="title"></b><span id="place"></span>
+      <div class="row"><button id="fewer" aria-label="Fewer bots">−</button><span id="botCount"></span><button id="more" aria-label="More bots">+</button></div>
+      <button id="go" class="main"></button>
+    </div>
+  </div>
   <pre id="stats"></pre>
   <button id="menu">Menu</button>
   <div id="foot">
@@ -39,10 +58,18 @@
   <div id="panel" hidden>
     <button id="close" class="main">Back to the arena</button>
     <p></p>
+    <div class="gameOnly">
+      <label class="check"><input id="left" type="checkbox"> Left-handed: joystick on the right</label>
+      <button id="tuneOpen">Tune the game</button>
+      <p></p>
+    </div>
+    <div class="arOnly">
     <label>Tracker size, edge of the black square (mm)
       <input id="tag" type="number" inputmode="decimal" min="10" max="400" step="0.1"></label>
     <p class="quiet" id="tagFrom"></p>
+    </div>
     <label>Arena diameter <b id="sizeText"></b><input id="size" type="range" min="12" max="60" step="1"></label>
+    <div class="arOnly">
     <div id="lensBox">
       <label>Camera's angle of view <b id="lensText"></b><input id="lens" type="range" min="40" max="95" step="0.5"></label>
       <button id="lensAuto">Find the angle automatically</button>
@@ -55,12 +82,23 @@
     </div>
     <label>Picture size for the tracker
       <select id="grey"><option value="0">Automatic</option><option value="640">640 pixels (fast)</option><option value="1280">1280 pixels (sees further)</option></select></label>
+    </div>
     <button id="showStats">Hide the measurements</button>
+    <div class="arOnly">
     <button id="again">Place the arena anew</button>
     <button id="record">Record 10 s and send the camera pictures to the test server</button>
     <p class="quiet">A recording holds about 15 pictures a second at 640 pixels, and 6 at 1280.</p>
     <p class="quiet" id="recordText"></p>
+    </div>
     <button id="leave">Leave</button>
+  </div>
+  <div id="tune" hidden>
+    <button id="tuneClose" class="main">Back to the arena</button>
+    <p class="quiet">Changes count at once and stay on this phone. The round waits meanwhile.</p>
+    <div id="tuneList"></div>
+    <button id="tuneNormal">Back to normal</button>
+    <button id="tuneSend">Send these numbers</button>
+    <p class="quiet" id="tuneText" role="status"></p>
   </div>
   <div id="note" hidden><p id="noteText"></p><div id="noteButtons"></div></div>
 </div>
