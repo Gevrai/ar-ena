@@ -103,13 +103,13 @@ test "throwing: hold, let go; longer is faster; from the phone, with its lift; n
     assert g.balls[0].charge == 0
     assert hold(mut g, 0, 3.0, 1.5, 0.0, 0.0, 0.0, 0.0)
     let speeds: Vec<f32> = []
-    for steps in [5u32, 30, 90] {
+    for steps in [5u32, 30, 60] {
         g.input(0, 0.0, 0.0, if steps == 30 { 16 } else { 4 })
         for _ in 0..steps {
             assert hold(mut g, 0, 3.0, 1.5, 0.0, 0.0, 0.0, 0.0)
             g.step()
         }
-        assert g.balls[0].charge == std.num.min(steps, 60) && g.loose.is_empty()
+        assert g.balls[0].charge == steps && g.loose.is_empty()
         g.input(0, 0.0, 0.0, 0)
         g.step()
         assert g.loose.len() == 1 && g.loose[0].owner == 0 && g.balls[0].charge == 0

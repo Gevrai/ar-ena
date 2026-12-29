@@ -83,5 +83,5 @@ test "a tie that nothing breaks ends without a winner" {
 }
 
 test "native play of tag gives the recorded numbers" {
-    check_long_play(LongPlay { mode: 4, option: 0, long: 1.5, corner: 0.6, people: 3, bots: 5, sum: 3303267687 })
+    check_long_play(LongPlay { mode: 4, option: 0, long: 1.5, corner: 0.6, people: 3, bots: 5, sum: 423856915 })
 }

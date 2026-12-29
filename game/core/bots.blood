@@ -271,9 +271,9 @@ fn Game.throw_at(mut g: Game, i: u64, x: f32, y: f32, z: f32) -> bool {
     if !g.set_phone(i, p.x, p.y, p.z, tx - p.x, y - p.y, tz - p.z) { return false }
     let (ux, uy, uz) = t.direction(g.phones[i])
     let level = sim.length(ux, uz).max(0.05)
-    let before = g.radius() * 2.0
-    let far = (sim.length(tx - p.x, tz - p.z) - level * before).max(0.05)
-    let rise = y - p.y - uy * before
+    let (hx, hy, hz) = g.hand(g.phones[i])
+    let far = sim.length(tx - hx, tz - hz).max(0.05)
+    let rise = y - hy
     // far = speed * level * time, rise = speed * uy * time - gravity * time * (time + a half step) / 2.
     let speed = t.fast
     let time: f32 = 0.0

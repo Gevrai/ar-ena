@@ -56,7 +56,7 @@ pub struct Ball {
     pub tie: u32 = 0
     /// 0 none, 1 or 2.
     pub team: u32 = 0
-    /// Is the button for throwing down, for how many steps has it charged, and how many throws were there this round?
+    /// Is the button for throwing down, for how many steps has it been (`SPENT`: too long), and how many throws were there this round?
     pub charging: bool = false
     pub charge: u32 = 0
     pub throws: u32 = 0
@@ -90,6 +90,8 @@ pub const THROW: u32 = 30
 pub const TURN: u32 = 31
 /// A round of a series is over, but not the last one. The last one ends with `WON`.
 pub const ROUND: u32 = 32
+/// This slot held the ball until the power was gone: nothing is thrown.
+pub const MISS: u32 = 33
 
 /// Two balls that touched in this step, once for each pair. From `SLOTS` on it is a loose ball: `loose[one - SLOTS]`.
 @derive(Copy)

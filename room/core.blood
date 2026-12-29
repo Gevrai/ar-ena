@@ -64,7 +64,7 @@ priv fn put_in_team(mut g: game.Game, slot: u32, team: u32) { let _ = g.join_tea
 /// Where the player's phone is and looks. What can't be true changes nothing.
 priv fn place_phone(mut g: game.Game, slot: u32, place: Place) {
     let n = place.numbers
-    let _ = g.phone(slot, n[0], n[1], n[2], n[3], n[4], n[5])
+    if g.phone(slot, n[0], n[1], n[2], n[3], n[4], n[5]) && place.held { let _ = g.hold(slot, n[6], n[7], n[8], n[9]) }
 }
 
 /// After a round, everybody back to the lobby. Nothing at any other time.
