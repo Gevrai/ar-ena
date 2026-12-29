@@ -11,6 +11,7 @@ and trying it with real people come on top.
 | Hoops | the guide | 36 min, 24 of them waiting for the computer: 12 min of work | 170,000 | 211 / 174 | nothing of its own yet | 3 in lists; about 10 shared, so that one player alone can play |
 | Tag | the guide, improved | 54 min, 37 of them waiting: 17 min of work | 113,000 | 235 / 87 | nothing of its own | 2 in lists |
 | Zombies, first version | the guide, improved | 55 min, 45 of them waiting: 10 min of work | 142,000 | 381 / 163 | nothing of its own | 2 in lists |
+| Petanque, first version | the guide, improved | 46 min, 27 of them waiting: 19 min of work | 179,000 | 369 / 193 | nothing of its own | 41 shared for three hooks (size of loose balls, where one may stand, early end), 1 in a list |
 
 Groundwork, once: core tools and guide 54 min and 316,000 tokens; four themes with their tools in Blood 82 min and 346,000
 tokens. A further theme: Birthday cake took 24 min, 15 of them waiting, so 9 min of work, 158,000 tokens, one file of 293 lines, 1 line
