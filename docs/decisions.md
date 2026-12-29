@@ -48,3 +48,13 @@ decided. Never delete an entry; write a new one that replaces it.
 - **Contract readings confirmed**: raw `view` uses gravity when sensors exist; `out[9]` is the error over all measured
   edges; a lost or hand-placed pose never expires (state 2).
 - **Camera pictures at 1280x720** where the phone is fast enough: far or tilted trackers are found much more often.
+
+## 2026-12-29 — First real tracking test (user) and what follows
+- **Tracking with WebXR on the user's Android phone is good enough to build the game on**: "pretty much dead on",
+  stays put when walking around and looking away. Camera mode is good on the tracker, but loses it on fast moves.
+- **Tracker codes: only ids 0 and 1** (orchestrator). Mirrored, code 0 was code 3 and code 1 was code 2, so a camera
+  picture read upside down was accepted and gave a wrong place. No code may resemble the mirror image of another.
+- **The game starts now** (orchestrator), next to the tracking fixes: physics and rules in Blood, one phone with bots
+  first, made so that the same code runs on the dedicated server and in a host phone.
+- **The platform is solid in the middle** (orchestrator): the drawing lies over the camera picture, so it never hides
+  the tracker from the detector.

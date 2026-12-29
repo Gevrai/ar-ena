@@ -1,7 +1,7 @@
 # Plan
 
-1. **Tracking demo** (now): a phone shows a neon arena fixed on the tracker; live metrics reach this server.
-2. **Game**: rules and physics in Blood, one phone, joystick, dash, bots, lives.
+1. **Tracking demo** (works, being improved): a phone shows a neon arena fixed on the tracker; live metrics reach this server.
+2. **Game** (now): rules and physics in Blood, one phone, joystick, dash, bots, lives.
 3. **Multiplayer**: the same Blood game on the dedicated server and inside a host phone (P2P), lobby, QR.
 4. GitHub Pages and PWA.
 
@@ -21,7 +21,7 @@ column-major `f32`. Pixels: origin at the top left of the image, y down. Times a
 
 ### The tracker
 Square, 6x6 modules: a border of one black module around 4x4 data modules, with a white margin of at least one
-module. `tag size` is the outer edge of the black border. A few ids, far apart in all four rotations. The web page
+module. `tag size` is the outer edge of the black border. Two ids, far apart in all four rotations and from each other's mirror image. The web page
 draws it from `trk_tag_bits`.
 
 ### `web/wasm/track.wasm` (built by `track/build.sh`, no imports, no SIMD, handles are `u64`, so BigInt in JS)
@@ -54,3 +54,34 @@ draws it from `trk_tag_bits`.
 `ARR1`, then `u32` little-endian length and a UTF-8 JSON header (camera size, fx, tag size, user agent), then records:
 `u8` kind (1 grey frame, 2 motion), `f64` t_ms, `u32` length, payload. Frame payload: `u16` w, `u16` h, w*h bytes.
 Motion payload: 6 `f32` as in `trk_imu`. All little-endian.
+WebXR adds kind 3: the camera's pose in XR space for the frame with the same t_ms, 16 `f32`, column-major.
+
+## Game: `game/`, Blood
+
+One package with the rules and physics, without clock, randomness from outside, files or network, so that phone, host
+phone and server run the same code. Built to `web/wasm/game.wasm` (no imports, no SIMD); the server uses it directly.
+
+- **Units**: the arena's starting radius is 1. Same axes as the table frame, origin at the platform's centre, y up.
+  The page scales to centimetres.
+- **Time**: fixed steps of 1/60 s. The same start and inputs give the same result on the same build.
+- **Rules**: up to 16 balls, people or bots. Everybody has 3 lives. Who falls off loses one and comes back after a
+  short wait with brief protection. The last with lives wins; then a new round can start.
+- **Moves**: rolling in the direction of the joystick, and a short dash with a cooldown.
+
+### Exports (`u64` handles; bad input returns 0 and never traps)
+- `gm_open(seed: u32) -> u64`, `gm_close(h)`
+- `gm_join(h, bot: u32) -> u32`: slot + 1, or 0 when full. `gm_leave(h, slot: u32)`.
+- `gm_start(h) -> u32`: countdown, then play. Joining during a round means watching until the next one.
+- `gm_input(h, slot: u32, x: f32, z: f32, buttons: u32)`: wanted direction in table axes, length up to 1; bit 0 dash
+  (acts on the press). Kept until the next call.
+- `gm_step(h, steps: u32) -> u32`: moves on and returns the tick.
+- `gm_view(h, mut out: [f32]) -> u32`: what to draw; returns the number of values, 0 when `out` is too small.
+  16 for the game: 0 tick, 1 phase (0 lobby, 1 countdown, 2 play, 3 over), 2 seconds left in the phase, 3 winner's
+  slot or -1, 4 arena radius, 5 ball radius, 6 number of slots that follow, 7-15 reserved. Then 16 for each of the 16
+  slots: 0 used, 1 bot, 2 lives, 3 state (0 out, 1 playing, 2 falling, 3 waiting, 4 protected), 4-6 position,
+  7-9 velocity, 10-13 rotation as a quaternion x y z w, 14 dash ready 0 to 1, 15 seconds left in the state.
+- `gm_events(h, mut out: [f32]) -> u32`: events since the last call, 8 values each: kind (1 hit, 2 dash, 3 fall, 4 back,
+  5 out, 6 round won, 7 start), slot, other slot or -1, strength 0 to 1, position x y z, tick. Returns their number.
+- `gm_save(h, mut out: [u8]) -> u32` and `gm_load(h, data: [u8]) -> u32`: the whole state, compact, with a version
+  byte, for the network. `gm_load` takes data from other phones: check everything.
+- `gm_tune(h, what: u32, value: f32) -> u32`: change a constant while playing, to find what feels good.
