@@ -243,8 +243,8 @@ test "bots play whole games, the better ones score more, and they shoot and hit"
 }
 
 test "native play of petanque gives the recorded numbers" {
-    check_long_play(LongPlay { mode: 7, option: 0, long: 3.0, corner: 0.1, people: 2, bots: 3, sum: 3339246435 })
-    check_long_play(LongPlay { mode: 7, option: 0, long: 1.0, corner: 0.1, people: 3, bots: 2, sum: 4009052506 })
+    check_long_play(LongPlay { mode: 7, option: 0, long: 3.0, corner: 0.1, people: 2, bots: 3, sum: 1851303615 })
+    check_long_play(LongPlay { mode: 7, option: 0, long: 1.0, corner: 0.1, people: 3, bots: 2, sum: 2686748978 })
 }
 
 test "the view tells who has a ball in hand, how many a side has and how many are used" {

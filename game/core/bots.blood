@@ -253,10 +253,11 @@ fn Game.flee(mut g: Game, i: u64, danger: u64 -> bool) {
 }
 
 /// Gives a bot a phone: outside the closed ring, each at its own place around the platform, looking at the middle.
+/// The ball leaves from the hand, well before the phone: from nearer or lower it would come down into a ring too flat.
 fn Game.stand(mut g: Game, i: u64) {
-    let ring = g.outline(1.0 + g.throwing().clear + 0.6)
+    let ring = g.outline(1.0 + g.throwing().clear + 1.2)
     let (x, z) = ring.around(i.to_f32() * 0.618)
-    let _ = g.set_phone(i, x, 1.6, z, -x, -1.6, -z)
+    let _ = g.set_phone(i, x, 2.0, z, -x, -2.0, -z)
 }
 
 /// A bot throws a ball so that it comes down at a place, as well as it can aim. False when it can't throw now.

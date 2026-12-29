@@ -211,6 +211,7 @@ The same for every minigame that throws; a mode gives only the numbers of `Throw
   the way, and shorter with less.
 - **Choosing `lift`**: 0.9 keeps the ball in sight. With more it rises over the upper edge of a phone held sideways.
 - **`g.throw_at`** aims from the hand of the bot's phone and lets go while the power rises.
+  Check how many of the bots' throws go in, not only the points: standing too near or too low spoils a throw into a ring.
 
 ### Tests
 In `core/<key>_tests.blood` these are at hand: `run(mut g, steps)`, `put_ball(mut g, i, x, z, vx, vz)` (at rest on the
