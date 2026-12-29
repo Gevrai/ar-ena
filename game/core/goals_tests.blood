@@ -1,0 +1,388 @@
+namespace game
+
+/// A round of two people, past the countdown, without a ball yet. Without phones the sides are dealt by chance.
+fn goals_round(option: u32, places: [(f32, f32)]) -> Game {
+    let g = Game.new(5)
+    assert g.shape(1.5, 0.5) && g.choose(8, option)
+    assert g.join(0) is .Some(_) && g.join(0) is .Some(_)
+    goals_hold(mut g, places)
+    assert g.start()
+    run(mut g, 180)
+    goals_hold(mut g, places)
+    g.memo[GOALS_WAIT] = 600
+    g.events.clear()
+    assert g.phase is .Play
+    g
+}
+
+/// The players' phones are at these places (x, z), looking at the middle.
+fn goals_hold(mut g: Game, places: [(f32, f32)]) {
+    for i in 0..places.len() {
+        let (x, z) = places[i]
+        assert g.phone(i.to_u32(), x, 1.5, z, -x, -1.5, -z)
+    }
+}
+
+/// So many steps with the phones held there.
+fn goals_run(mut g: Game, places: [(f32, f32)], steps: u32) {
+    for _ in 0..steps {
+        goals_hold(mut g, places)
+        g.memo[GOALS_WAIT] = 600
+        g.step()
+    }
+}
+
+/// The paddle of player `i`, along its side and in the arena.
+fn goals_at(g: Game, i: u64) -> (f32, f32, f32) {
+    let k: u64 = if goals_owner(g, 0) is .Some(who) && who == i { 0 } else { 1 }
+    assert goals_owner(g, k) is .Some(who) && who == i
+    let u = goals_get(g, k, GOALS_PLACE, sim.PLACE_GRID)
+    let (x, z) = goals_side(g, k).place(u, GOALS_DEPTH)
+    (u, x, z)
+}
+
+/// The only ball, rolling on the dome.
+fn goals_only(mut g: Game, x: f32, z: f32, vx: f32, vz: f32) {
+    g.drop_loose(NOBODY)
+    g.memo[GOALS_WAIT] = 600
+    let .Some(k) = g.add_ball(NOBODY, x, goals_floor(g, z) + g.radius(), z, vx, 0.0, vz) else { return }
+    g.loose[k].landed = true
+    g.bodies[SLOTS + k].flying = false
+}
+
+const GOALS_ENDS: [(f32, f32); 2] = [(0.0, 2.5), (0.0, -2.5)]
+
+test "two get a side each, with five lives, a goal and a paddle; a third can't start" {
+    let g = goals_round(0, GOALS_ENDS[..])
+    assert g.balls[0].lives == 5 && g.balls[1].lives == 5 && !g.has_balls()
+    assert [t for t in g.things if t.kind == GOAL].len() == 2 && [t for t in g.things if t.kind == PADDLE].len() == 2
+    assert [t for t in g.things if t.kind == BOARDS].len() == 1 && [t for t in g.things if t.kind == DOME && t.state == 1].len() == 1
+    let three = Game.new(1)
+    assert three.choose(8, 0)
+    for _ in 0..3 {
+        let _ = three.join(1)
+    }
+    assert !three.start()
+}
+
+test "nearest to the phone, so nobody plays the far end" {
+    for (first, second) in [((0.0f32, 2.5f32), (0.0f32, -2.5f32)), ((0.0, -2.5), (0.0, 2.5)), ((2.0, 0.6), (-2.0, -0.6)), ((-2.0, 0.6), (2.0, -0.6))] {
+        for seed in 0u32..6 {
+            let g = Game.new(seed)
+            assert g.shape(1.5, 0.5) && g.choose(8, 0)
+            let _ = g.join(0)
+            let _ = g.join(0)
+            goals_hold(mut g, [first, second][..])
+            assert g.start()
+            let (_, _, a) = goals_at(g, 0)
+            let (_, _, b) = goals_at(g, 1)
+            assert a * first.1 > 0.0 && b * second.1 > 0.0
+        }
+    }
+}
+
+test "the paddle follows the phone from each side, the way the phone goes to its player's right" {
+    // Where each stands, and where their right is: behind the goals, at the long sides, and two at the same end.
+    let cases: [((f32, f32), (f32, f32), (f32, f32), (f32, f32)); 3] = [
+        ((0.0, 2.5), (1.0, 0.0), (0.0, -2.5), (-1.0, 0.0)),
+        ((2.0, 0.6), (0.29, -0.96), (-2.0, -0.6), (-0.29, 0.96)),
+        ((0.8, 2.5), (1.0, 0.0), (-0.8, 2.5), (1.0, 0.0)),
+    ]
+    for (one, one_right, two, two_right) in cases {
+        let places = [one, two]
+        let g = goals_round(0, places[..])
+        goals_run(mut g, places[..], 5)
+        let moved = [(one.0 + one_right.0 * 0.4, one.1 + one_right.1 * 0.4), (two.0 + two_right.0 * 0.4, two.1 + two_right.1 * 0.4)]
+        goals_run(mut g, moved[..], 30)
+        for i in 0..2u64 {
+            let (u, x, z) = goals_at(g, i)
+            // Seen from the own side to the right, but for the one who stands at the far end: there the same way as
+            // the phone in the arena.
+            let far = places[i].1 * z < 0.0 && places[i].0.abs() < places[i].1.abs()
+            let way = moved[i].0 - places[i].0
+            if far { assert x * way > 0.05 } else { assert u > 0.05 }
+        }
+    }
+}
+
+test "about 15 cm of an arena 30 cm wide cover the whole goal, and a phone that stays further out is followed" {
+    let g = goals_round(0, GOALS_ENDS[..])
+    goals_run(mut g, GOALS_ENDS[..], 5)
+    let (long, range) = goals_paddle(g, goals_side(g, 0))
+    assert (range + long - 0.5).abs() < 0.001
+    let out = [(1.0f32, 2.5f32), (0.0, -2.5)]
+    goals_run(mut g, out[..], 40)
+    let (u, _, z) = goals_at(g, 0)
+    assert z > 0.0 && (u - range).abs() < 0.01
+    // Far beyond the end for a while: the middle comes after it, and the way back is at once a way back.
+    let beyond = [(2.0f32, 2.5f32), (0.0, -2.5)]
+    goals_run(mut g, beyond[..], 300)
+    assert (goals_at(g, 0).0 - range).abs() < 0.01
+    goals_run(mut g, GOALS_ENDS[..], 40)
+    assert goals_at(g, 0).0 < -range * 0.5
+}
+
+test "an unknown phone leaves the paddle where it is" {
+    let g = goals_round(0, GOALS_ENDS[..])
+    goals_run(mut g, GOALS_ENDS[..], 5)
+    let moved = [(0.5f32, 2.5f32), (0.0, -2.5)]
+    goals_run(mut g, moved[..], 30)
+    let (before, _, _) = goals_at(g, 0)
+    g.memo[GOALS_WAIT] = 600
+    run(mut g, 200)
+    assert !g.phones[0].is_known() && before > 0.1 && (goals_at(g, 0).0 - before).abs() < 0.01
+}
+
+test "thumb and phone move a paddle equally fast, and a jump of the tracker can't throw it" {
+    let phone = goals_round(0, GOALS_ENDS[..])
+    goals_run(mut phone, GOALS_ENDS[..], 5)
+    let thumb = goals_round(1, GOALS_ENDS[..])
+    // To the right of player 0 is along x for one behind that end.
+    thumb.input(0, 1.0, 0.0, 0)
+    let jumped = [(15.0f32, 2.5f32), (0.0, -2.5)]
+    let (old_phone, old_thumb) = (0.0f32, 0.0f32)
+    let most = phone.own(GOALS_PADDLE) / 60.0 + 0.0005
+    // Until the phone's paddle eases into its place, both are at the same place.
+    for step in 0u32..12 {
+        goals_run(mut phone, jumped[..], 1)
+        goals_run(mut thumb, GOALS_ENDS[..], 1)
+        let (p, t) = (goals_at(phone, 0).0, goals_at(thumb, 0).0)
+        assert p - old_phone <= most && t - old_thumb <= most && (step >= 5 || (p - t).abs() < 0.001)
+        old_phone = p
+        old_thumb = t
+    }
+    assert old_phone > 0.2
+    // The thumb does nothing where the phone steers, but a bot's stick does.
+    let other = goals_round(0, GOALS_ENDS[..])
+    other.input(0, 1.0, 0.0, 0)
+    goals_run(mut other, GOALS_ENDS[..], 30)
+    assert goals_at(other, 0).0.abs() < 0.001
+    other.balls[0].level = 1
+    other.balls[0].plan_in = 0
+    other.bodies[0].sx = 1.0
+    goals_move(mut other)
+    assert goals_at(other, 0).0 > 0.0
+}
+
+test "a goal costs a life, says who and by whom, the next ball comes 1.5 s later, and the last one wins" {
+    let g = goals_round(1, GOALS_ENDS[..])
+    let (_, _, z) = goals_at(g, 0)
+    let near: f32 = if z > 0.0 { 1.0 } else { -1.0 }
+    for left in [4u32, 3, 2, 1, 0] {
+        // Past the paddle, into the goal of player 0; the other one had it last.
+        goals_only(mut g, 0.45, near * 1.0, 0.0, near * 2.0)
+        g.loose[0].state = 2
+        g.events.clear()
+        run(mut g, 30)
+        assert g.balls[0].lives == left && g.balls[1].lives == 5 && g.loose.is_empty()
+        let goal = [e for e in g.events if e.kind == GOALS_GOAL]
+        assert goal.len() == 1 && goal[0].slot == 0 && goal[0].other == 1
+        if left == 0 { break }
+        g.events.clear()
+        g.memo[GOALS_WAIT] = GOALS_SERVE
+        let steps: u32 = 0
+        while g.loose.is_empty() {
+            g.step()
+            steps += 1
+            assert steps <= GOALS_SERVE + 1
+        }
+        assert steps >= GOALS_SERVE && events_of(mut g).contains(GOALS_NEW)
+    }
+    assert g.phase is .Over && g.winner == 1
+}
+
+test "no ball goes through a paddle, however fast both are" {
+    let g = goals_round(1, GOALS_ENDS[..])
+    let (_, _, z) = goals_at(g, 0)
+    let near: f32 = if z > 0.0 { 1.0 } else { -1.0 }
+    let line = near * (1.5 - GOALS_DEPTH)
+    let (long, range) = goals_paddle(g, goals_side(g, 0))
+    let saves: u32 = 0
+    for speed in [1.0f32, 3.2, 5.0, 7.5] {
+        for from in [0.3f32, 0.33, 0.37, 0.6] {
+            for push in [-1.0f32, 0.0, 1.0] {
+                for across in [-1.5f32, 0.0, 1.5] {
+                    g.balls[0].lives = 5
+                    // The paddle starts at one side and runs across.
+                    for _ in 0u32..30 {
+                        g.input(0, -push, 0.0, 0)
+                        g.memo[GOALS_WAIT] = 600
+                        g.drop_loose(NOBODY)
+                        g.step()
+                    }
+                    g.input(0, push, 0.0, 0)
+                    goals_only(mut g, 0.0, line - near * from, across, near * speed)
+                    g.events.clear()
+                    for _ in 0u32..60 {
+                        if g.loose.is_empty() { break }
+                        let (was_at, _, _) = goals_at(g, 0)
+                        let was = g.bodies[SLOTS]
+                        g.memo[GOALS_WAIT] = 600
+                        g.step()
+                        if g.loose.is_empty() { break }
+                        let o = g.bodies[SLOTS]
+                        // Where it crossed the paddle's line, it was not where the paddle was.
+                        if (line - was.z) * near > 0.0 && (line - o.z) * near <= 0.0 {
+                            let (u, _) = goals_side(g, if near > 0.0 { 0 } else { 1 }).local(o.x, o.z)
+                            assert (u - was_at).abs() > long
+                        }
+                    }
+                    if events_of(mut g).contains(GOALS_SAVE) { saves += 1 }
+                    assert range > 0.0
+                }
+            }
+        }
+    }
+    assert saves > 50
+}
+
+test "the direction off a paddle follows where it was hit and how the paddle moved" {
+    let g = goals_round(1, GOALS_ENDS[..])
+    let k: u64 = if goals_owner(g, 0) is .Some(who) && who == 0 { 0 } else { 1 }
+    let s = goals_side(g, k)
+    let (tx, tz) = s.right()
+    let off: [f32; 3] = [0.0; 3]
+    for n in 0..3u64 {
+        let (x, z) = s.place((n.to_f32() - 1.0) * 0.12, GOALS_DEPTH + 0.3)
+        goals_only(mut g, x, z, -s.nx * 2.0, -s.nz * 2.0)
+        while !events_of(mut g).contains(GOALS_SAVE) {
+            g.memo[GOALS_WAIT] = 600
+            g.step()
+        }
+        let o = g.bodies[SLOTS]
+        off[n] = o.vx * tx + o.vz * tz
+        assert o.vx * s.nx + o.vz * s.nz > 2.0 && g.loose[0].state == 1
+    }
+    assert off[0] < -0.3 && off[1].abs() < 0.05 && off[2] > 0.3
+}
+
+test "behind a paddle a ball is never held: it goes on into the goal" {
+    let g = goals_round(1, GOALS_ENDS[..])
+    let s = goals_side(g, 0)
+    for u in [-0.45f32, -0.25, 0.0, 0.25, 0.45] {
+        for push in [-1.0f32, 1.0] {
+            let who = goals_owner(g, 0) ?? 0
+            g.balls[who].lives = 5
+            let (x, z) = s.place(u, GOALS_DEPTH - 0.04)
+            goals_only(mut g, x, z, 0.0, 0.0)
+            g.events.clear()
+            g.input(who.to_u32(), push, 0.0, 0)
+            for _ in 0u32..90 {
+                g.memo[GOALS_WAIT] = 600
+                g.step()
+            }
+            assert g.loose.is_empty() && events_of(mut g).contains(GOALS_GOAL)
+        }
+    }
+}
+
+test "no ball comes to rest: from everywhere it reaches a paddle or a goal, on any arena" {
+    for (long, corner) in [(1.0f32, 1.0f32), (1.0, 0.1), (1.5, 0.5), (1.5, 0.3), (3.0, 0.1), (3.0, 1.0)] {
+        let g = Game.new(3)
+        assert g.shape(long, corner) && g.choose(8, 1)
+        let _ = g.join(0)
+        let _ = g.join(0)
+        assert g.start()
+        run(mut g, 180)
+        let room = g.walls()
+        for x in [-0.91f32, -0.7, -0.53, -0.2, 0.0, 0.31, 0.51, 0.62, 0.91] {
+            for share in [-0.97f32, -0.6, -0.2, 0.0, 0.1, 0.5, 0.97] {
+                let z = share * long
+                if !room.holds(x, z) { continue }
+                g.balls[0].lives = 5
+                g.balls[1].lives = 5
+                goals_only(mut g, x, z, 0.0, 0.0)
+                g.events.clear()
+                let arrived = false
+                for _ in 0u32..900 {
+                    g.memo[GOALS_WAIT] = 600
+                    g.step()
+                    if g.events.len() > 0 {
+                        let kinds = events_of(mut g)
+                        if kinds.contains(GOALS_GOAL) || kinds.contains(GOALS_SAVE) {
+                            arrived = true
+                            break
+                        }
+                    }
+                }
+                if !arrived { std.test.fail_msg("on $long $corner a ball from $x $z is at ${g.bodies[SLOTS].x} ${g.bodies[SLOTS].z}") }
+            }
+        }
+    }
+}
+
+test "in long play between bots every ball keeps getting to the ends" {
+    for (long, corner) in [(1.5f32, 0.5f32), (1.0, 1.0), (2.5, 0.1)] {
+        let g = Game.new(11)
+        assert g.shape(long, corner) && g.choose(8, 0)
+        let _ = g.join(3)
+        let _ = g.join(3)
+        assert g.start()
+        run(mut g, 180)
+        // For each ball number, the steps since it was at an end.
+        let since: [u32; 8] = [0; 8]
+        let most: u64 = 0
+        for _ in 0u32..10800 {
+            // Nobody is out, so that the round goes on.
+            g.balls[0].lives = 5
+            g.balls[1].lives = 5
+            g.step()
+            most = std.num.max(most, g.loose.len())
+            for k in 0..g.loose.len() {
+                let id = g.loose[k].id.to_u64()
+                let near = g.bodies[SLOTS + k].z.abs() > long - 0.5 || g.bodies[SLOTS + k].flying
+                since[id] = if near { 0 } else { since[id] + 1 }
+                if since[id] > 600 { std.test.fail_msg("on $long $corner ball $id is at ${g.bodies[SLOTS + k].z} at tick ${g.tick}") }
+            }
+        }
+        assert most == GOALS_BALLS
+    }
+}
+
+test "one ball first, more as the round goes on, three at most" {
+    let g = goals_round(0, GOALS_ENDS[..])
+    g.memo[GOALS_WAIT] = 0
+    for (seconds, balls) in [(13u32, 1u64), (28, 2), (45, 3), (90, 3)] {
+        let most: u64 = 0
+        while g.played < seconds * 60 {
+            g.balls[0].lives = 5
+            g.balls[1].lives = 5
+            g.step()
+            most = std.num.max(most, g.loose.len())
+        }
+        assert most == balls
+    }
+}
+
+test "rounds between bots have a winner, with phone and with thumb, and a loaded one goes on the same" {
+    for option in 0u32..2 {
+        for seed in 1u32..4 {
+            let a = Game.new(seed)
+            assert a.shape(1.5, 0.5) && a.choose(8, option)
+            let _ = a.join(2)
+            let _ = a.join(2)
+            assert a.start()
+            let steps: u32 = 0
+            while !(a.phase is .Over) {
+                a.step()
+                steps += 1
+                assert steps < 60 * 310
+                if steps == 900 {
+                    let b = Game.new(1)
+                    assert b.load(bytes_of(a)) && bytes_of(b) == bytes_of(a)
+                    let c = Game.new(2)
+                    assert c.load(bytes_of(a))
+                    run(mut b, 300)
+                    run(mut c, 300)
+                    assert bytes_of(b) == bytes_of(c)
+                }
+            }
+            assert a.winner < NOBODY
+        }
+    }
+}
+
+test "native play of goals gives the recorded numbers" {
+    check_long_play(LongPlay { mode: 8, option: 0, long: 1.5, corner: 0.5, people: 0, bots: 2, sum: 2164566887 })
+    check_long_play(LongPlay { mode: 8, option: 1, long: 1.5, corner: 0.5, people: 1, bots: 1, sum: 3477221115 })
+}

@@ -154,10 +154,12 @@ What happens in several phases at once, or a round that never ends, is the usual
 | Who touched whom, how hard | `for t in g.touches` in `play`: `one`, `other`, `speed` (0: softly; 0.8 is a good push, 2 a dash), each pair once a step. Two that stay together touch in every step: count a pause in `memo` |
 | Something carried | its owner in `memo`, and `things.push(g.mark(i, state, progress))` in `show`. `state` is the look: 0 plain, 1 bomb, 2 crown, 3 "it", 4 zombie |
 | Things | `Thing` in `show`: `kind` is what the page draws; `solid` ones are walls and platforms with `bounce` |
-| Boards around, a dome | `m.walled`, `m.dome` |
+| Boards around, a dome | `m.walled`, `m.dome`; `m.ridge`: the dome falls towards the two short sides only (its thing has state 1) |
+| A stick, but no ball of one's own | `m.controls = USES_STICK \| NO_BALL`: the joystick stays in `g.bodies[i].sx sz`, and bots' `intend` steers it too |
+| Other lives than usual | `m.lives`, a `fn(Game) -> u32`, 9 at most |
 | Throwing | `m.controls = USES_THROW` and `m.throw`: balls in hand, throws in a round, speed, lift, closed ring, bounce, rolling (`core/throw.blood`) |
 | Standing over the arena | the closed ring of `clear: 0.0` already refuses a phone above the platform; `clear: -1.0` refuses none |
-| Loose balls | `g.loose[k]` with the body `g.bodies[SLOTS + k]`; `g.add_ball(..)`, `state` for a mark of your own, `g.is_still()`. After `play` places in the list change, `id` doesn't. A state from another phone can hold any loose balls, or none: look before `g.loose[0]` |
+| Loose balls | `g.loose[k]` with the body `g.bodies[SLOTS + k]`; to take one away, set its `y` below -1 in `play`; a mode's own ball is kept in by boards only once `landed` is true; `g.add_ball(..)`, `state` for a mark of your own, `g.is_still()`. After `play` places in the list change, `id` doesn't. A state from another phone can hold any loose balls, or none: look before `g.loose[0]` |
 | A ring in the air | `Thing { kind: RING, ring: true, y: .., high: tube, .. }`; `for p in g.passes`: ball `p.ball` fell through `things[p.ring]` |
 | Turns | `g.give_turn(slot, seconds)`, `g.turn`, `g.turn_left`; with a turn given only that one can throw |
 | Teams | `m.teams = true`; `g.side(i) == g.side(j)` |
@@ -237,7 +239,9 @@ What `docs/plan.md` leaves to the core:
   Kinds: 1 hill, 2 loose ball (state: the mode's; 11: a number that stays the same while it lives), 3 ring in the air
   (half sizes: its outer edge, and half its thickness), 4 mark (bomb, crown, "it", a coin; floats over its owner), 5 the line
   around the platform behind which one throws, 6 boards around the platform, 7 dome (y half size: half its height; the
-  floor is `height * (1 - (out / half width)^2)`), 8 wall or paddle.
+  floor is `height * (1 - (out / half width)^2)`; state 1: `height * (1 - (z / half length)^2)`), 8 wall, 9 goal (state 1:
+  closed; progress: lives left; half sizes: half the goal's width, and its depth), 10 paddle. The twelfth value of a
+  thing, but a loose ball, is its turn around the upright axis: its x half size lies along (cos, 0, sin).
 - **Events**: 10 to 29 the mode's, 30 throw (strength), 31 turn of a slot, 32 a round of a series is over (slot: who won it).
   6 comes only at the end of the series, with the most points of all rounds. Landings and hits of loose balls name the owner or -1.
 - **A series** goes on by itself after the 5 s of phase 3, with a new countdown; `gm_start` goes on at once, `gm_lobby` ends it.
@@ -329,6 +333,7 @@ only. Mode `m` has its own from `100 * m` on.
 | 104 | HILL_STAY | 15.0 | 5.0 to 60.0 | time in one place, when it moves |
 | 105 | HILL_WARN | 3.0 | 0.5 to 4.0 | how long before that the next place shows |
 | 106 | HILL_RISE | 0.5 | 0.2 to 2.0 | time to sink, and again to rise |
+| 800 | GOALS_REACH | 1.0 | 0.2 to 4.0 | phone's way to each side that covers the goal: 15 cm over half the arena's width in cm |
 
 ## King of the hill
 - Who is over the hill is on it, also while jumping up there. Alone there scores, two or more don't.

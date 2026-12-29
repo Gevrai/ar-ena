@@ -12,6 +12,7 @@ pub fn mode_of(id: u32) -> Option<Mode> {
         5 => .Some(zombies())
         6 => .Some(hoops())
         7 => .Some(petanque())
+        8 => .Some(goals())
         _ => .None
     }
 }
