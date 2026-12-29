@@ -52,6 +52,8 @@ pub struct Ball {
     pub plan_in: u32 = 0
     /// What the mode counts, in its own unit; at most 65535.
     pub score: u32 = 0
+    /// Between equal scores the higher one of these wins, in a mode with `ties`; at most 65535.
+    pub tie: u32 = 0
     /// 0 none, 1 or 2.
     pub team: u32 = 0
     /// Is the button for throwing down, for how many steps has it charged, and how many throws were there this round?
@@ -539,6 +541,7 @@ fn Game.line_up(mut g: Game) {
             state: if g.has_balls() { State.Playing } else { State.Waiting },
             lives: g.feel[LIVES].to_u32(),
             score: if g.round > 1 { b.score } else { 0 },
+            tie: if g.round > 1 { b.tie } else { 0 },
             team: b.team,
             charging: person && b.charging,
         }

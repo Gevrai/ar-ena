@@ -134,7 +134,7 @@ await test('early', 'a guest who is in before the host has entered: waits, and g
   await g.click('meetPlay');
   await until('waits', async () => /Joining/.test(await small(g)));
   // The host's own page is another peer without a network: its hello brings the welcome, and with it the room's code.
-  await h.eval(`(() => { const l = room.dial(); l.onmessage = () => {}; l.onclose = () => {}; l.onopen = () => { const t = new TextEncoder().encode('\\x01{"v":1,"name":"Ada","color":1,"pattern":0,"token":""}'); l.send(t); }; })()`);
+  await h.eval(`(() => { const l = room.dial(); l.onmessage = () => {}; l.onclose = () => {}; l.onopen = () => { const t = new TextEncoder().encode('\\x01{"v":2,"name":"Ada","color":1,"pattern":0,"token":""}'); l.send(t); }; })()`);
   await until('in', async () => (await g.shown('lobby')) && (await count(g)) === '2');
   quiet(h, g);
 });

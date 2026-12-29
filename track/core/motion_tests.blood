@@ -184,6 +184,33 @@ test "a smeared tracker is followed when the page asks for it, and nothing else 
     }
 }
 
+test "lost, it is read again where the sensors nearly expect it, and only the same tracker" {
+    let h = Hand { late: 35.0, turn: 0.05 }
+    let c = camera_new()
+    h.run(mut c, 0.0, 1500.0, false, 0.0)
+    // Moved sideways unseen, by about 40 pixels: far more than the edges forgive.
+    let v = h.view(1500.0 - 35.0)
+    let moved = sim.View { q: v.q, t: v.t.add(math.DVec3 { x: 0.035, y: 0.015, z: 0.0 }) }
+    let lens = h.guess()
+    let looked: u32 = 0
+    let s = scene(0, 1, 5)
+    s.render(moved, mut c.canvas, mut c.gray)
+    // Only where the page asks for it.
+    assert !c.tracker.relock(c.gray, 640, 480, lens, 1500.0, mut looked).ok
+    c.tracker.hint(1, 1.0)
+    let f = c.tracker.relock(c.gray, 640, 480, lens, 1500.0, mut looked)
+    assert f.ok
+    assert f.quad.centre().distance(lens.project(moved.t)) < 2.0
+    // Long after, the guess is worth nothing.
+    assert !c.tracker.relock(c.gray, 640, 480, lens, 4000.0, mut looked).ok
+    // Another tracker, or none, in that place.
+    for id in [0u32, 9] {
+        let other = sim.Scene { clutter: 20, ..scene(0, id, 6) }
+        other.render(moved, mut c.canvas, mut c.gray)
+        assert !c.tracker.relock(c.gray, 640, 480, lens, 1500.0, mut looked).ok
+    }
+}
+
 test "no allocation while following a smeared tracker" {
     let h = Hand { late: 35.0, turn: 0.05 }
     let c = camera_new()

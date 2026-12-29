@@ -223,7 +223,7 @@ pub fn Game.save(g: Game, mut out: [u8]) -> u32 {
     for k in 0..MODE_NUMBERS {
         if g.own(k) != g.rules().numbers[k].start { own_changes += 1 }
     }
-    if g.rules().has_block() { size += 1 + own_changes.to_u64() * CHANGE + g.rules().memo * 2 + if g.rules().scores { g.count().to_u64() * 2 } else { 0 } }
+    if g.rules().has_block() { size += 1 + own_changes.to_u64() * CHANGE + g.rules().memo * 2 + if g.rules().scores { g.count().to_u64() * 2 } else { 0 } + if g.rules().ties { g.count().to_u64() * 2 } else { 0 } }
     if g.uses(USES_THROW) { size += g.count().to_u64() * 2 }
     let more: u32 = 0
     let teams: u32 = 0
@@ -289,6 +289,9 @@ pub fn Game.save(g: Game, mut out: [u8]) -> u32 {
         }
         for b in g.balls {
             if g.rules().scores && b.used { sim.put(mut out, mut at, 2, b.score) }
+        }
+        for b in g.balls {
+            if g.rules().ties && b.used { sim.put(mut out, mut at, 2, b.tie) }
         }
     }
     if g.uses(USES_THROW) {
@@ -429,6 +432,9 @@ pub fn Game.load(mut g: Game, data: [u8]) -> bool {
         if !trusts(memo[..]) { return false }
         for i in 0..SLOTS {
             if mode.scores && balls[i].used { balls[i].score = sim.get(data, mut at, 2) }
+        }
+        for i in 0..SLOTS {
+            if mode.ties && balls[i].used { balls[i].tie = sim.get(data, mut at, 2) }
         }
     }
     if mode.uses(USES_THROW) {

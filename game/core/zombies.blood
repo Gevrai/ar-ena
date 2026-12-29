@@ -1,0 +1,395 @@
+namespace game
+
+// Zombies: one begins as the zombie, and whom a zombie touches is one too. The later you are caught, the more points;
+// who is never caught gets the most. The one who began gets points for those caught, and for speed. There are as
+// many rounds as players, and each begins one of them; the most points after all rounds win.
+
+fn zombies() -> Mode {
+    let m = plain(5)
+    m.about = zombies_about
+    m.least = 3
+    m.rounds = 0
+    m.ball = zombies_ball
+    m.numbers = [
+        // Seconds of a round with no players, and how many fewer for each: a game of many has many rounds.
+        Tunable { start: 16.0, least: 6.0, most: 60.0 },
+        Tunable { start: 0.35, least: 0.0, most: 1.0 },
+        // The first zombie's push is this much stronger, and so its top speed.
+        Tunable { start: 0.3, least: 0.0, most: 0.8 },
+        // The others' start: so long the first zombie waits in the middle.
+        Tunable { start: 2.0, least: 0.0, most: 4.0 },
+        // So long who came back after a fall can't be caught.
+        Tunable { start: 0.6, least: 0.1, most: 3.0 },
+        // 1: a runner who falls off comes back as a zombie. 0: as a runner, who gets one place less for each fall.
+        Tunable { start: 1.0, least: 0.0, most: 1.0 },
+        // So long who was just caught takes to get up: it stands and catches nobody.
+        Tunable { start: 0.6, least: 0.0, most: 4.0 },
+        // The push of the zombies that were caught is this much weaker than a runner's.
+        Tunable { start: 0.1, least: 0.0, most: 0.6 },
+    ]
+    m.memo = 19
+    m.trusts = zombies_trusts
+    m.scores = true
+    // Between equal points, who was a runner longer over all rounds.
+    m.ties = true
+    m.begin = zombies_begin
+    m.play = zombies_play
+    m.fell = zombies_fell
+    m.won = zombies_won
+    m.left = zombies_left
+    m.show = zombies_show
+    m.wish = zombies_wish
+    // The round ends by its own clock.
+    m.longest = 90.0
+    m
+}
+
+fn zombies_about() -> About {
+    About {
+        key: "zombies",
+        name: "Zombies",
+        help: "Don't let a zombie touch you, or you are one too. The longer you last, the more points. Everybody begins once.",
+        long: 1.5,
+        corner: 0.6,
+        theme: "haunt",
+    }
+}
+
+const ZOMBIES_TIME: u64 = 0
+const ZOMBIES_EACH: u64 = 1
+const ZOMBIES_SPEED: u64 = 2
+const ZOMBIES_HEAD: u64 = 3
+const ZOMBIES_SAFE: u64 = 4
+const ZOMBIES_FALL: u64 = 5
+const ZOMBIES_RISE: u64 = 6
+const ZOMBIES_SLOW: u64 = 7
+
+/// Events: 10 caught (`other` is the zombie that did it, or who pushed, or nobody; strength: the place in the order, from
+/// 1, which is also the points), 11 points at the end of a round (strength: how many `slot` got, for who began and who
+/// was never caught), 12 `slot` begins as the zombie, 13 the first zombie sets off.
+pub const ZOMBIES_CAUGHT: u32 = 10
+pub const ZOMBIES_POINTS: u32 = 11
+pub const ZOMBIES_FIRST: u32 = 12
+pub const ZOMBIES_OFF: u32 = 13
+
+/// The places in `memo`: who is a zombie, a bit for each slot; how many began the round, 0 before its first step; is the
+/// round over; and from `ZOMBIES_UP` on, for each slot the step of play from which that zombie moves and catches, or for
+/// a runner how often it fell.
+const ZOMBIES_WHO: u64 = 0
+const ZOMBIES_STARTERS: u64 = 1
+const ZOMBIES_DONE: u64 = 2
+const ZOMBIES_UP: u64 = 3
+
+/// The shortest round.
+const ZOMBIES_LEAST: f32 = 6.0
+
+/// Room to get away: balls about a third smaller than usual.
+fn zombies_ball(players: u32) -> f32 { 0.65 * usual_ball(players) }
+
+fn zombies_trusts(memo: [u32]) -> bool { memo[ZOMBIES_STARTERS] <= NOBODY && memo[ZOMBIES_DONE] <= 1 }
+
+fn zombies_is(g: Game, i: u64) -> bool { (g.memo[ZOMBIES_WHO] >> i.to_u32()) & 1 == 1 }
+
+fn zombies_turn(mut g: Game, i: u64) { g.memo[ZOMBIES_WHO] = g.memo[ZOMBIES_WHO] | (1u32 << i.to_u32()) }
+
+/// Is in this round: neither watching nor gone.
+fn zombies_in(g: Game, i: u64) -> bool { g.balls[i].used && g.balls[i].lives > 0 }
+
+/// How many are in the round and not caught.
+fn zombies_runners(g: Game) -> u32 {
+    let n: u32 = 0
+    for i in 0..SLOTS {
+        if zombies_in(g, i) && !zombies_is(g, i) { n += 1 }
+    }
+    n
+}
+
+/// Who began the round is the zombie from the countdown on.
+fn zombies_begin(mut g: Game) {
+    if g.phase is .Countdown && g.turn < NOBODY { zombies_turn(mut g, g.turn.to_u64()) }
+}
+
+/// The steps of the whole round.
+fn zombies_length(g: Game) -> u32 {
+    let n = std.num.max(g.memo[ZOMBIES_STARTERS], 3)
+    sim.ticks((g.own(ZOMBIES_TIME) - g.own(ZOMBIES_EACH) * n.to_f32()).max(ZOMBIES_LEAST))
+}
+
+fn zombies_head(g: Game) -> u32 { sim.ticks(g.own(ZOMBIES_HEAD)) }
+
+/// Is this zombie still waiting: the first for the others to get away, one just caught to get up?
+fn zombies_held(g: Game, i: u64) -> bool { zombies_is(g, i) && g.played < g.memo[ZOMBIES_UP + i] }
+
+/// The points of who is caught now: one more than were caught before. Those caught in one step get the same.
+fn zombies_place(g: Game) -> u32 {
+    let n = g.memo[ZOMBIES_STARTERS]
+    let runners = zombies_runners(g)
+    // Who began counts as neither.
+    if n > runners + 1 { n - runners } else { 1 }
+}
+
+fn zombies_catch(mut g: Game, i: u64, by: u32, place: u32) {
+    g.award(i, place.saturating_sub(g.memo[ZOMBIES_UP + i]))
+    zombies_turn(mut g, i)
+    g.memo[ZOMBIES_UP + i] = std.num.min(g.played + sim.ticks(g.own(ZOMBIES_RISE)), 65535)
+    g.tell(ZOMBIES_CAUGHT, i.to_u32(), by, place.to_f32())
+}
+
+fn zombies_play(mut g: Game) {
+    if !(g.phase is .Play) || g.memo[ZOMBIES_DONE] == 1 { return }
+    if g.memo[ZOMBIES_STARTERS] == 0 { zombies_first(mut g) }
+    zombies_without(mut g)
+    zombies_move(mut g)
+    zombies_bite(mut g)
+    zombies_count(mut g)
+    let safe = sim.ticks(g.own(ZOMBIES_SAFE))
+    for i in 0..SLOTS {
+        if g.balls[i].used && g.balls[i].state is .Protected { g.balls[i].left = std.num.min(g.balls[i].left, safe) }
+    }
+    if zombies_runners(g) == 0 || g.played >= zombies_length(g) { zombies_end(mut g) }
+}
+
+/// The first step: who began goes to the middle, as far from one as from another.
+fn zombies_first(mut g: Game) {
+    let n: u32 = 0
+    for i in 0..SLOTS {
+        if zombies_in(g, i) { n += 1 }
+    }
+    g.memo[ZOMBIES_STARTERS] = n
+    if g.turn >= NOBODY || !zombies_in(g, g.turn.to_u64()) { return }
+    let o = g.bodies[g.turn.to_u64()]
+    o.x = 0.0
+    o.z = 0.0
+    o.settle()
+    g.bodies[g.turn.to_u64()] = o
+    g.memo[ZOMBIES_UP + g.turn.to_u64()] = zombies_head(g)
+    g.tell(ZOMBIES_FIRST, g.turn, NOBODY, 1.0)
+}
+
+/// When the last zombie has left, one of the others is it, by chance.
+fn zombies_without(mut g: Game) {
+    for i in 0..SLOTS {
+        if zombies_in(g, i) && zombies_is(g, i) { return }
+    }
+    let n = zombies_runners(g)
+    if n == 0 { return }
+    let skip = std.num.min((g.random() * n.to_f32()).to_u32(), n - 1)
+    for i in 0..SLOTS {
+        if !zombies_in(g, i) { continue }
+        if skip > 0 {
+            skip -= 1
+            continue
+        }
+        zombies_turn(mut g, i)
+        g.tell(ZOMBIES_FIRST, i.to_u32(), NOBODY, 1.0)
+        return
+    }
+}
+
+/// Who waits stands still; then the first zombie is faster than a runner and the others are slower.
+fn zombies_move(mut g: Game) {
+    for i in 0..SLOTS {
+        if !g.is_up(i) || !zombies_is(g, i) { continue }
+        let first = i.to_u32() == g.turn
+        if first && g.played == zombies_head(g) { g.tell(ZOMBIES_OFF, g.turn, NOBODY, 1.0) }
+        let o = g.bodies[i]
+        if zombies_held(g, i) {
+            // The first stays right in the middle, whoever pushes.
+            if first {
+                o.x = 0.0
+                o.z = 0.0
+            }
+            o.vx = 0.0
+            o.vz = 0.0
+            o.coast = 0
+        } else if !o.flying && o.coast == 0 {
+            let extra = if first { g.own(ZOMBIES_SPEED) } else { -g.own(ZOMBIES_SLOW) }
+            let push = g.feel[ACCEL] * extra / 60.0
+            o.vx += o.sx * push
+            o.vz += o.sz * push
+        }
+        o.settle()
+        g.bodies[i] = o
+    }
+}
+
+/// Who a zombie touches is one too. Who was caught in this step doesn't pass it on before the next.
+fn zombies_bite(mut g: Game) {
+    let before = g.memo[ZOMBIES_WHO]
+    let place = zombies_place(g)
+    for k in 0..g.touches.len() {
+        let t = g.touches[k]
+        if t.one >= SLOTS || t.other >= SLOTS || !g.is_up(t.one) || !g.is_up(t.other) { continue }
+        let one = (before >> t.one.to_u32()) & 1 == 1
+        if one == ((before >> t.other.to_u32()) & 1 == 1) { continue }
+        let zombie = if one { t.one } else { t.other }
+        let j = if one { t.other } else { t.one }
+        if zombies_is(g, j) || !(g.balls[j].state is .Playing) || zombies_held(g, zombie) { continue }
+        zombies_catch(mut g, j, zombie.to_u32(), place)
+    }
+}
+
+/// The steps as a runner on the arena, over all rounds.
+fn zombies_count(mut g: Game) {
+    for i in 0..SLOTS {
+        if g.is_up(i) && zombies_in(g, i) && !zombies_is(g, i) { g.balls[i].tie = std.num.min(g.balls[i].tie + 1, 65535) }
+    }
+}
+
+/// Nobody hides by falling off.
+fn zombies_fell(mut g: Game, i: u64) {
+    if g.memo[ZOMBIES_DONE] == 1 || g.memo[ZOMBIES_STARTERS] == 0 || zombies_is(g, i) { return }
+    if g.own(ZOMBIES_FALL) >= 0.5 {
+        zombies_catch(mut g, i, g.balls[i].by, zombies_place(g))
+    } else {
+        g.memo[ZOMBIES_UP + i] = std.num.min(g.memo[ZOMBIES_UP + i] + 1, 65535)
+    }
+}
+
+/// Never caught: as many points as there are players, one more than the last caught. Who is off the arena then has only
+/// those of who is caught now. Who began gets up to half as many for the share that was caught, and with everybody caught
+/// up to the other half for the time that was left, so that this round isn't lost.
+fn zombies_end(mut g: Game) {
+    g.memo[ZOMBIES_DONE] = 1
+    let n = g.memo[ZOMBIES_STARTERS]
+    let runners = zombies_runners(g)
+    let late = zombies_place(g)
+    for i in 0..SLOTS {
+        if !zombies_in(g, i) || zombies_is(g, i) { continue }
+        let points = (if g.is_up(i) { n } else { late }).saturating_sub(g.memo[ZOMBIES_UP + i])
+        g.award(i, points)
+        g.tell(ZOMBIES_POINTS, i.to_u32(), NOBODY, points.to_f32())
+    }
+    if g.turn >= NOBODY || !zombies_in(g, g.turn.to_u64()) || n < 2 { return }
+    let half = (n + 1) / 2
+    let caught = n.saturating_sub(runners + 1)
+    let points = (half * caught + (n - 1) / 2) / (n - 1)
+    if runners == 0 {
+        let head = zombies_head(g)
+        let whole = std.num.max(zombies_length(g).saturating_sub(head), 1)
+        let left = std.num.min(zombies_length(g).saturating_sub(g.played), whole)
+        points += ((n - half) * left + whole / 2) / whole
+    }
+    g.award(g.turn.to_u64(), points)
+    g.tell(ZOMBIES_POINTS, g.turn, NOBODY, points.to_f32())
+}
+
+/// The round's winner is the only one never caught, or with all caught who began, if that was fast enough to be worth
+/// the most.
+fn zombies_won(g: Game) -> Option<u32> {
+    if g.memo[ZOMBIES_DONE] == 0 { return .None }
+    let survivor = NOBODY
+    let runners: u32 = 0
+    for i in 0..SLOTS {
+        if zombies_in(g, i) && !zombies_is(g, i) && g.is_up(i) {
+            survivor = i.to_u32()
+            runners += 1
+        }
+    }
+    .Some(if runners == 1 { survivor } else { NOBODY })
+}
+
+fn zombies_left(g: Game) -> f32 {
+    if !(g.phase is .Play) { return 0.0 }
+    zombies_length(g).saturating_sub(g.played).to_f32() / 60.0
+}
+
+/// The look of the mark: a zombie.
+const ZOMBIES_MARK: u32 = 4
+
+/// A mark on every zombie; its progress is what is left of its wait.
+fn zombies_show(g: Game, mut things: Vec<Thing>) {
+    for i in 0..SLOTS {
+        if !g.balls[i].used || !zombies_is(g, i) { continue }
+        let waits: f32 = if g.phase is .Play && zombies_held(g, i) {
+            let whole = if i.to_u32() == g.turn { zombies_head(g) } else { sim.ticks(g.own(ZOMBIES_RISE)) }
+            (g.memo[ZOMBIES_UP + i] - g.played).to_f32() / std.num.max(whole, 1).to_f32()
+        } else { 0.0 }
+        things.push(g.mark(i, ZOMBIES_MARK, waits))
+    }
+}
+
+/// So much farther a runner seems to a zombie for each other zombie that is nearer to it.
+const ZOMBIES_SPREAD: f32 = 0.5
+
+/// The runner that this zombie goes for: near, and with few other zombies nearer. `NOBODY` without one.
+fn zombies_prey(g: Game, i: u64) -> u32 {
+    let best: f32 = 99.0
+    let found = NOBODY
+    for k in 1..SLOTS {
+        let j = (i + k) % SLOTS
+        if !g.is_up(j) || zombies_is(g, j) || !(g.balls[j].state is .Playing) { continue }
+        let it = g.bodies[j]
+        let gap = sim.length(it.x - g.bodies[i].x, it.z - g.bodies[i].z)
+        let worth = gap
+        for z in 0..SLOTS {
+            if z != i && g.is_up(z) && zombies_is(g, z) && !zombies_held(g, z) && sim.length(it.x - g.bodies[z].x, it.z - g.bodies[z].z) < gap {
+                worth += ZOMBIES_SPREAD
+            }
+        }
+        if worth < best {
+            best = worth
+            found = j.to_u32()
+        }
+    }
+    found
+}
+
+/// Zombies share the runners between them; runners run from the zombies and stay away from the edge.
+fn zombies_wish(mut g: Game, i: u64) {
+    if zombies_held(g, i) {
+        g.input(i.to_u32(), 0.0, 0.0, 0)
+        return
+    }
+    if g.keeps_off_the_edge(i) { return }
+    if zombies_is(g, i) {
+        let j = zombies_prey(g, i)
+        if j != NOBODY {
+            g.chase(i, j.to_u64(), true)
+            return
+        }
+        g.go_to(i, 0.0, 0.0)
+        return
+    }
+    if g.hops(i) { return }
+    zombies_run(mut g, i)
+}
+
+/// Where to, of sixteen ways: far from where the zombies will be, without going to the edge, and rather not far from the
+/// middle, where there is more than one way on. With one close behind, a dash.
+fn zombies_run(mut g: Game, i: u64) {
+    let skill = g.skill(i)
+    let me = g.bodies[i]
+    let platform = g.platform()
+    let radius = g.radius()
+    let free = platform.hx - radius * 2.5
+    let turn = g.random()
+    let best: f32 = -99.0
+    let bx: f32 = 0.0
+    let bz: f32 = 0.0
+    for k in 0u32..16 {
+        let angle = (turn + k.to_f32() / 16.0) * std.f32.TAU
+        let ux = std.f32.cos(angle)
+        let uz = std.f32.sin(angle)
+        let x = me.x + me.vx * 0.15 + ux * 0.3
+        let z = me.z + me.vz * 0.15 + uz * 0.3
+        let gap: f32 = 1.2
+        for j in 0..SLOTS {
+            if !g.is_up(j) || !zombies_is(g, j) { continue }
+            let it = g.bodies[j]
+            gap = gap.min(sim.length(it.x + it.vx * 0.3 - x, it.z + it.vz * 0.3 - z))
+        }
+        let (ox, oz) = platform.off(x, z)
+        let score = gap - (platform.edge(x, z).out - free).max(0.0) * 3.0 - sim.length(ox, oz) * 0.25
+        if score > best {
+            best = score
+            bx = ux
+            bz = uz
+        }
+    }
+    let who = g.memo[ZOMBIES_WHO]
+    let near = g.nearest(i) { j => (who >> j.to_u32()) & 1 == 1 }
+    let close = near != NOBODY && sim.length(g.bodies[near.to_u64()].x - me.x, g.bodies[near.to_u64()].z - me.z) < radius * 5.0
+    let dash = close && g.balls[i].rest == 0 && platform.edge(me.x + bx * 0.5, me.z + bz * 0.5).out < free && g.random() < 0.3 * skill.alert
+    g.intend(i, skill.react, bx, bz, if dash { 1 } else { 0 })
+}

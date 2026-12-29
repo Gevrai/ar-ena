@@ -1,0 +1,235 @@
+namespace game
+
+// Tag: who is "it" hands that on by touching another. Everybody else collects time while on the arena, and after the
+// round's time the most wins. Nobody goes out. Who is it is faster; with many players two or three are it. A tie goes on
+// until somebody is ahead, for a while at most.
+
+fn tag() -> Mode {
+    let m = plain(4)
+    m.about = tag_about
+    m.ball = tag_ball
+    m.numbers = [
+        // Seconds of a round, and how many more with many players.
+        Tunable { start: 45.0, least: 5.0, most: 200.0 },
+        Tunable { start: 15.0, least: 0.0, most: 60.0 },
+        // "It" is pushed this much harder, and so is its top speed.
+        Tunable { start: 0.35, least: 0.0, most: 0.8 },
+        // So long who just handed it on can't get it back from the same.
+        Tunable { start: 1.0, least: 0.1, most: 5.0 },
+        // For so many players one more is it, three at most.
+        Tunable { start: 5.0, least: 2.0, most: 16.0 },
+        // So long a tie may go on.
+        Tunable { start: 20.0, least: 0.0, most: 40.0 },
+        UNUSED,
+        UNUSED,
+    ]
+    m.memo = 9
+    m.trusts = tag_trusts
+    m.scores = true
+    m.score_unit = 60.0
+    m.goal = tag_length
+    m.begin = tag_begin
+    m.play = tag_play
+    m.won = tag_won
+    m.left = tag_left
+    m.show = tag_show
+    m.wish = tag_wish
+    m
+}
+
+fn tag_about() -> About {
+    About {
+        key: "tag",
+        name: "Tag",
+        help: "Don't be it! Touch somebody to pass it on. You score every second on the arena without being it; most wins.",
+        long: 1.5,
+        corner: 0.6,
+        theme: "garden",
+    }
+}
+
+const TAG_LENGTH: u64 = 0
+const TAG_MORE: u64 = 1
+const TAG_SPEED: u64 = 2
+const TAG_BACK: u64 = 3
+const TAG_PER: u64 = 4
+const TAG_EXTRA: u64 = 5
+
+/// Events: 10 was tagged (`other` did it), 11 is it by chance.
+pub const TAG_TAGGED: u32 = 10
+pub const TAG_NEW: u32 = 11
+
+/// As many as can be it at once. `memo` holds for each of these places who it is, who handed it on to them, and for how
+/// many steps that one is safe from them.
+const TAG_MOST: u64 = 3
+const TAG_HOLDER: u64 = 0
+const TAG_GIVER: u64 = 3
+const TAG_SAFE: u64 = 6
+
+/// The look of the mark: "it".
+const TAG_MARK: u32 = 3
+
+/// Room to run: balls a good third smaller than usual.
+fn tag_ball(players: u32) -> f32 { 0.65 * usual_ball(players) }
+
+fn tag_trusts(memo: [u32]) -> bool {
+    for k in 0..TAG_MOST {
+        if memo[TAG_HOLDER + k] > NOBODY || memo[TAG_GIVER + k] > NOBODY || memo[TAG_SAFE + k] > 300 { return false }
+    }
+    true
+}
+
+fn tag_begin(mut g: Game) {
+    for k in 0..TAG_MOST {
+        g.memo[TAG_HOLDER + k] = NOBODY
+        g.memo[TAG_GIVER + k] = NOBODY
+    }
+}
+
+/// The round's seconds: the full extra time from 12 players on, none up to 4.
+fn tag_length(g: Game) -> f32 {
+    let many = std.num.min(std.num.max(g.seats, 4) - 4, 8).to_f32() / 8.0
+    sim.near(g.own(TAG_LENGTH) + g.own(TAG_MORE) * many, 1.0)
+}
+
+fn tag_end(g: Game) -> u32 { sim.ticks(tag_length(g)) }
+
+fn tag_won(g: Game) -> Option<u32> {
+    if g.played < tag_end(g) { return .None }
+    if g.leader() is .Some(i) { return .Some(i) }
+    if g.played >= tag_end(g) + sim.ticks(g.own(TAG_EXTRA)) { .Some(NOBODY) } else { .None }
+}
+
+/// Time until the round's end, and in a tie until the end of that.
+fn tag_left(g: Game) -> f32 {
+    let end = tag_end(g)
+    let until = if g.played < end { end } else { end + sim.ticks(g.own(TAG_EXTRA)) }
+    until.saturating_sub(g.played).to_f32() / 60.0
+}
+
+/// Is ball `i` it?
+fn tag_is(g: Game, i: u64) -> bool {
+    for k in 0..TAG_MOST {
+        if g.memo[TAG_HOLDER + k] == i.to_u32() { return true }
+    }
+    false
+}
+
+/// May the one at place `k` hand it on to ball `j`? Not to another who is it, nor straight back.
+fn tag_may(g: Game, k: u64, j: u64) -> bool {
+    !tag_is(g, j) && !(j.to_u32() == g.memo[TAG_GIVER + k] && g.memo[TAG_SAFE + k] > 0)
+}
+
+fn tag_play(mut g: Game) {
+    if !(g.phase is .Play) { return }
+    tag_fill(mut g)
+    let moved: u32 = 0
+    for k in 0..TAG_MOST {
+        g.memo[TAG_SAFE + k] = g.memo[TAG_SAFE + k].saturating_sub(1)
+        let h = g.memo[TAG_HOLDER + k]
+        if h == NOBODY { continue }
+        tag_push(mut g, h.to_u64())
+        // Who just got it keeps it for this step at least.
+        if moved & (1u32 << h) == 0 {
+            let j = tag_pass(mut g, k, h.to_u64())
+            if j != NOBODY { moved |= 1u32 << j }
+        }
+    }
+    // Time counts for those who are on the arena and not it.
+    for i in 0..SLOTS {
+        if g.is_up(i) && !tag_is(g, i) { g.award(i, 1) }
+    }
+}
+
+/// As many are it as there should be: who has left isn't, and somebody else becomes it by chance.
+fn tag_fill(mut g: Game) {
+    let n: u32 = 0
+    for i in 0..SLOTS {
+        if g.balls[i].used && g.balls[i].lives > 0 { n += 1 }
+    }
+    let per = std.num.max(g.own(TAG_PER).to_u32(), 2)
+    let want = std.num.min((n + per - 1) / per, TAG_MOST.to_u32()).to_u64()
+    for k in 0..TAG_MOST {
+        let h = g.memo[TAG_HOLDER + k]
+        if k >= want || h < NOBODY && !(g.balls[h.to_u64()].used && g.balls[h.to_u64()].lives > 0) {
+            g.memo[TAG_HOLDER + k] = NOBODY
+        }
+    }
+    for k in 0..want {
+        if g.memo[TAG_HOLDER + k] != NOBODY { continue }
+        let free: [u64; 16] = [0; 16]
+        let many: u64 = 0
+        for i in 0..SLOTS {
+            if g.balls[i].used && g.balls[i].lives > 0 && !tag_is(g, i) {
+                free[many] = i
+                many += 1
+            }
+        }
+        if many == 0 { return }
+        let i = free[std.num.min((g.random() * many.to_f32()).to_u32().to_u64(), many - 1)]
+        g.memo[TAG_HOLDER + k] = i.to_u32()
+        g.memo[TAG_GIVER + k] = NOBODY
+        g.memo[TAG_SAFE + k] = 0
+        g.tell(TAG_NEW, i.to_u32(), NOBODY, 1.0)
+    }
+}
+
+/// The joystick pushes "it" harder than others.
+fn tag_push(mut g: Game, h: u64) {
+    let o = g.bodies[h]
+    if !g.is_up(h) || o.flying || o.coast > 0 { return }
+    let push = g.feel[ACCEL] * g.own(TAG_SPEED) / 60.0
+    o.vx += o.sx * push
+    o.vz += o.sz * push
+    o.settle()
+    g.bodies[h] = o
+}
+
+/// Hands it on to a ball that the one at place `k` touches, one of them by chance. Who got it, or `NOBODY`.
+fn tag_pass(mut g: Game, k: u64, h: u64) -> u32 {
+    let to: [u64; 16] = [0; 16]
+    let n: u64 = 0
+    for t in g.touches {
+        let j = if t.one == h { t.other } else if t.other == h { t.one } else { continue }
+        if j >= SLOTS || !g.is_up(h) || !g.is_up(j) || !tag_may(g, k, j) { continue }
+        if n < SLOTS {
+            to[n] = j
+            n += 1
+        }
+    }
+    if n == 0 { return NOBODY }
+    let j = to[std.num.min((g.random() * n.to_f32()).to_u32().to_u64(), n - 1)].to_u32()
+    g.memo[TAG_HOLDER + k] = j
+    g.memo[TAG_GIVER + k] = h.to_u32()
+    g.memo[TAG_SAFE + k] = sim.ticks(g.own(TAG_BACK))
+    g.tell(TAG_TAGGED, j, h.to_u32(), 1.0)
+    j
+}
+
+fn tag_show(g: Game, mut things: Vec<Thing>) {
+    for k in 0..TAG_MOST {
+        let h = g.memo[TAG_HOLDER + k]
+        if h < NOBODY && g.balls[h.to_u64()].used { things.push(g.mark(h.to_u64(), TAG_MARK, 0.0)) }
+    }
+}
+
+/// "It" goes for the nearest it may tag, the others run from whoever is it.
+fn tag_wish(mut g: Game, i: u64) {
+    if g.keeps_off_the_edge(i) { return }
+    for k in 0..TAG_MOST {
+        if g.memo[TAG_HOLDER + k] != i.to_u32() { continue }
+        let j = g.nearest(i) { j => tag_may(g, k, j) }
+        if j == NOBODY {
+            g.go_to(i, 0.0, 0.0)
+        } else {
+            g.chase(i, j.to_u64(), true)
+        }
+        return
+    }
+    if g.hops(i) { return }
+    let its: u32 = 0
+    for j in 0..SLOTS {
+        if tag_is(g, j) { its |= 1u32 << j.to_u32() }
+    }
+    g.flee(i) { j => its & (1u32 << j.to_u32()) != 0 }
+}
