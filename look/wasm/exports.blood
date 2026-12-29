@@ -1,0 +1,160 @@
+namespace look_wasm
+
+// What JavaScript calls; `look/README.md` describes it. A trap would kill the page, so everything is checked first.
+
+@export("lk_themes")
+pub fn lk_themes(mut out: [u32]) -> u32 {
+    let list = themes.all()
+    let n = std.num.min(list.len(), out.len())
+    for i in 0..n {
+        out[i] = list[i].number
+    }
+    n.to_u32()
+}
+
+/// Text of a theme: 0 its key, 1 its name, 2 its piece of shader. Returns the length, also when it doesn't fit.
+@export("lk_text")
+pub fn lk_text(theme: u32, what: u32, mut out: [u8]) -> u32 {
+    let .Some(t) = themes.find(theme) else { return 0 }
+    let text: view str = match what { 0 => t.key, 1 => t.name, 2 => t.shader, _ => "" }
+    let bytes: [u8] = text
+    if bytes.len() <= out.len() {
+        for i in 0..bytes.len() {
+            out[i] = bytes[i]
+        }
+    }
+    bytes.len().to_u32()
+}
+
+const NUMBERS: u64 = 36
+
+/// Numbers of a theme: 0 height above the table, 1 mirroring, 2 height of the wall, 3 to 5 where the sun is, then
+/// colours: 6 sun, 9 sky, 12 ground in a bright room, 15 to 23 the same in a dark one, 24 from below onto balls, 27 plain
+/// things, 30 their trim, 33 their glow.
+@export("lk_numbers")
+pub fn lk_numbers(theme: u32, mut out: [f32]) -> u32 {
+    let .Some(t) = themes.find(theme) else { return 0 }
+    if out.len() < NUMBERS { return 0 }
+    out[0] = t.high
+    out[1] = t.mirror
+    out[2] = t.wall
+    out[3] = t.sun.x
+    out[4] = t.sun.y
+    out[5] = t.sun.z
+    let colors = [
+        t.bright.sun, t.bright.sky, t.bright.ground, t.dark.sun, t.dark.sky, t.dark.ground, t.bounce, t.main, t.trim, t.glow,
+    ]
+    let i: u64 = 6
+    for c in colors {
+        out[i] = c.r
+        out[i + 1] = c.g
+        out[i + 2] = c.b
+        i += 3
+    }
+    NUMBERS.to_u32()
+}
+
+priv fn keep(move m: shape.Mesh) -> u64 { std.hot.try_box_new(move m).ok() ?? 0 }
+
+/// The arena of a theme with all around it, or 0 for a theme or a shape that doesn't exist.
+@export("lk_build")
+pub fn lk_build(theme: u32, long: f32, corner: f32, detail: u32) -> u64 { arena(theme, long, corner, detail, themes.ROOM) }
+
+/// The same with so much free table around the arena, in half widths.
+@export("lk_build_in")
+pub fn lk_build_in(theme: u32, long: f32, corner: f32, detail: u32, room: f32) -> u64 {
+    arena(theme, long, corner, detail, room)
+}
+
+priv fn arena(theme: u32, long: f32, corner: f32, detail: u32, room: f32) -> u64 {
+    let .Some(t) = themes.find(theme) else { return 0 }
+    let .Some(a) = themes.arena(long, corner, room) else { return 0 }
+    keep(t.build(a, detail))
+}
+
+/// A thing of a kind, for every size.
+@export("lk_thing")
+pub fn lk_thing(theme: u32, kind: u32, detail: u32) -> u64 {
+    let .Some(t) = themes.find(theme) else { return 0 }
+    keep(t.thing_of(kind, detail))
+}
+
+@export("lk_close")
+pub fn lk_close(h: u64) {
+    let _ = std.hot.try_box_drop<shape.Mesh>(h)
+}
+
+/// Bytes of the corners, then the number of indices in each of the three parts, then the number of effects.
+@export("lk_sizes")
+pub fn lk_sizes(h: u64, mut out: [u32]) -> u32 {
+    let .Some(m) = std.hot.try_box_take<shape.Mesh>(h) else { return 0 }
+    let n: u32 = 0
+    if out.len() >= 5 {
+        out[0] = m.corners.len().to_u32()
+        for i in 0u64..3 {
+            out[i + 1] = m.parts[i].len().to_u32()
+        }
+        out[4] = m.effects.len().to_u32()
+        n = 5
+    }
+    let _ = std.hot.try_box_put(h, move m)
+    n
+}
+
+@export("lk_corners")
+pub fn lk_corners(h: u64, mut out: [u8]) -> u32 {
+    let .Some(m) = std.hot.try_box_take<shape.Mesh>(h) else { return 0 }
+    let n = m.corners.len()
+    if out.len() < n { n = 0 }
+    let from: [u8] = m.corners.view_of()
+    for i in 0..n {
+        out[i] = from[i]
+    }
+    let _ = std.hot.try_box_put(h, move m)
+    n.to_u32()
+}
+
+/// All three parts, one after the other.
+@export("lk_indices")
+pub fn lk_indices(h: u64, mut out: [u16]) -> u32 {
+    let .Some(m) = std.hot.try_box_take<shape.Mesh>(h) else { return 0 }
+    let n: u64 = 0
+    if out.len() >= m.parts[0].len() + m.parts[1].len() + m.parts[2].len() {
+        for k in 0u64..3 {
+            for i in m.parts[k] {
+                out[n] = i
+                n += 1
+            }
+        }
+    }
+    let _ = std.hot.try_box_put(h, move m)
+    n.to_u32()
+}
+
+const EFFECT: u64 = 11
+
+/// 11 values each: kind, x, y, z, colour, size, rise, time, strength.
+@export("lk_effects")
+pub fn lk_effects(h: u64, mut out: [f32]) -> u32 {
+    let .Some(m) = std.hot.try_box_take<shape.Mesh>(h) else { return 0 }
+    let n = std.num.min(m.effects.len(), out.len() / EFFECT)
+    for i in 0..n {
+        let e = m.effects[i]
+        let values: [f32; 11] = [
+            e.kind.to_f32(), e.place.x, e.place.y, e.place.z, e.color.r, e.color.g, e.color.b, e.size, e.rise, e.time, e.strength,
+        ]
+        for k in 0..EFFECT {
+            out[i * EFFECT + k] = values[k]
+        }
+    }
+    let _ = std.hot.try_box_put(h, move m)
+    n.to_u32()
+}
+
+/// Rows of the picture of a theme, or of the bumps that all share (theme 0), 4 bytes a dot. Returns how many were filled.
+@export("lk_picture")
+pub fn lk_picture(theme: u32, size: u32, from: u32, mut out: [u8]) -> u32 {
+    if theme == 0 { return shape.paint(shape.bumps, size, from, mut out) }
+    let .Some(t) = themes.find(theme) else { return 0 }
+    shape.paint(t.tile, size, from, mut out)
+}

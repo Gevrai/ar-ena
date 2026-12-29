@@ -1,0 +1,87 @@
+namespace shape
+
+@derive(Copy)
+pub struct Point {
+    pub x: f32
+    pub y: f32
+    pub z: f32
+}
+
+pub fn at(x: f32, y: f32, z: f32) -> Point { Point { x, y, z } }
+
+pub fn Point.plus(a: Point, b: Point) -> Point { at(a.x + b.x, a.y + b.y, a.z + b.z) }
+
+pub fn Point.minus(a: Point, b: Point) -> Point { at(a.x - b.x, a.y - b.y, a.z - b.z) }
+
+pub fn Point.times(a: Point, k: f32) -> Point { at(a.x * k, a.y * k, a.z * k) }
+
+pub fn Point.dot(a: Point, b: Point) -> f32 { a.x * b.x + a.y * b.y + a.z * b.z }
+
+pub fn Point.cross(a: Point, b: Point) -> Point {
+    at(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
+}
+
+/// The same direction with length 1; upwards for one without a length.
+pub fn Point.unit(a: Point) -> Point {
+    let far = std.f32.sqrt(a.dot(a))
+    if far > 0.000_001 { a.times(1.0 / far) } else { at(0.0, 1.0, 0.0) }
+}
+
+/// Moving, turning about the upright axis, leaning and scaling, in the order lean, turn, scale, move.
+@derive(Copy)
+pub struct Frame {
+    pub move_by: Point = Point { x: 0.0, y: 0.0, z: 0.0 }
+    pub turn: f32 = 0.0
+    pub lean: f32 = 0.0
+    pub scale: f32 = 1.0
+}
+
+/// A frame with its sines worked out.
+@derive(Copy)
+struct Placed {
+    x: Point
+    y: Point
+    z: Point
+    origin: Point
+    scale: f32
+}
+
+fn Frame.worked_out(f: Frame) -> Placed {
+    let (st, ct) = std.f32.sin_cos(f.turn)
+    let (sl, cl) = std.f32.sin_cos(f.lean)
+    // Leaning turns about x: y goes towards z.
+    Placed {
+        x: at(ct, 0.0, -st),
+        y: at(st * sl, cl, ct * sl),
+        z: at(st * cl, -sl, ct * cl),
+        origin: f.move_by,
+        scale: f.scale,
+    }
+}
+
+fn Placed.turned(f: Placed, p: Point) -> Point { f.x.times(p.x).plus(f.y.times(p.y)).plus(f.z.times(p.z)) }
+
+fn Placed.placed(f: Placed, p: Point) -> Point { f.turned(p).times(f.scale).plus(f.origin) }
+
+/// A colour as on the screen, each part 0 to 1.
+@derive(Copy)
+pub struct Color {
+    pub r: f32
+    pub g: f32
+    pub b: f32
+}
+
+/// From 0xRRGGBB.
+pub fn color(hex: u32) -> Color {
+    Color {
+        r: ((hex >> 16) & 255).to_f32() / 255.0,
+        g: ((hex >> 8) & 255).to_f32() / 255.0,
+        b: (hex & 255).to_f32() / 255.0,
+    }
+}
+
+pub fn Color.mix(a: Color, b: Color, k: f32) -> Color {
+    Color { r: a.r + (b.r - a.r) * k, g: a.g + (b.g - a.g) * k, b: a.b + (b.b - a.b) * k }
+}
+
+pub const WHITE: Color = Color { r: 1.0, g: 1.0, b: 1.0 }

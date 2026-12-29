@@ -1,0 +1,166 @@
+namespace shape
+
+// Shapes that follow the edge of a box with rounded corners: the arena, or a thing standing on it.
+
+/// The arena at the start of a round: half its width is 1.
+@derive(Copy)
+pub struct Arena {
+    /// Half its length, 1 to 3.
+    pub long: f32
+    /// Radius of its corners, 0.1 to 1. With `long` 1 and `corner` 1 it is a disc.
+    pub corner: f32
+    /// Free table around it that decoration may use.
+    pub room: f32
+}
+
+/// From the edge of the arena to a place: less than 0 inside.
+pub fn Arena.beyond(a: Arena, x: f32, z: f32) -> f32 {
+    let dx = x.abs() - (1.0 - a.corner)
+    let dz = z.abs() - (a.long - a.corner)
+    if dx > 0.0 && dz > 0.0 { std.f32.hypot(dx, dz) - a.corner } else { dx.max(dz) - a.corner }
+}
+
+/// The way around the arena, in steps no longer than `step`. An arena with other sides, such as a polygon, would only
+/// need another way around here, and another `edge` in the shader.
+pub fn Arena.around(a: Arena, step: f32) -> Vec<Station> {
+    let bend = std.num.max(steps(a.corner * std.f32.HALF_PI, step), 4)
+    stations(bend, steps((a.long - a.corner) * 2.0, step), steps((1.0 - a.corner) * 2.0, step))
+}
+
+fn steps(far: f32, step: f32) -> u32 { std.num.max(std.f32.ceil(far / step.max(0.005)).to_u32(), 1) }
+
+/// The steps of a smooth edge: a disc keeps within 0.5 % of its radius.
+pub fn Arena.edge(_a: Arena, m: Mesh) -> Vec<Station> { m.edge() }
+
+/// One place on the way around the edge.
+@derive(Copy)
+pub struct Station {
+    pub fx: f32
+    pub fz: f32
+    pub ux: f32
+    pub uz: f32
+}
+
+/// So many steps in each corner, and on the sides along z and across. The last place is the first again.
+pub fn stations(bend: u32, along: u32, across: u32) -> Vec<Station> {
+    let out: Vec<Station> = Vec.with_capacity(((bend + along + across) * 4).to_u64())
+    for q in 0u32..4 {
+        let sx: f32 = if q == 0 || q == 3 { 1.0 } else { -1.0 }
+        let sz: f32 = if q < 2 { 1.0 } else { -1.0 }
+        for i in 0..=bend {
+            let (s, c) = std.f32.sin_cos((q.to_f32() + i.to_f32() / std.num.max(bend, 1).to_f32()) * std.f32.HALF_PI)
+            out.push(Station { fx: sx, fz: sz, ux: c, uz: s })
+        }
+        // Then the side to the next corner.
+        let steps = if q % 2 == 0 { across } else { along }
+        let (s, c) = std.f32.sin_cos((q + 1).to_f32() * std.f32.HALF_PI)
+        for i in 1..steps {
+            let k = 1.0 - 2.0 * i.to_f32() / steps.to_f32()
+            out.push(if q % 2 == 0 { Station { fx: sx * k, fz: sz, ux: c, uz: s } } else {
+                Station { fx: sx, fz: sz * k, ux: c, uz: s }
+            })
+        }
+    }
+    let first = out[0]
+    out.push(first)
+    out
+}
+
+/// Steps fine enough that a disc as wide as the arena is round to the eye.
+pub fn Mesh.edge(m: Mesh) -> Vec<Station> { stations(m.pick(10, 14, 20), 1, 1) }
+
+/// A step of a profile that is led around the edge: how far beyond it, how high, and which share of the half height is
+/// added to that.
+@derive(Copy)
+pub struct Step {
+    pub out: f32
+    pub y: f32
+    pub share: f32 = 0.0
+}
+
+pub fn step(out: f32, y: f32) -> Step { Step { out, y } }
+
+/// On a thing: `share` 1 is its top, -1 its foot.
+pub fn high_step(out: f32, y: f32, share: f32) -> Step { Step { out, y, share } }
+
+/// How high a thing really is isn't known here: a share of the height counts as much.
+fn step_slope(p: Vec<Step>, i: u64) -> Flat {
+    let a = p[i]
+    let b = p[i + 1]
+    slope(b.out - a.out, b.y - a.y + b.share - a.share)
+}
+
+/// Leads a profile around the edge. Its steps go upwards on the outside, then inwards. When `counts`, the extra number
+/// runs from 0 to 1 in every step around.
+pub fn Mesh.sweep(mut m: Mesh, edge: Vec<Station>, profile: Vec<Step>, counts: bool) {
+    let extra = m.extra
+    let last = profile.len()
+    for i in 1..last {
+        let own = step_slope(profile, i - 1)
+        let na = if i > 1 { blend(own, step_slope(profile, i - 2)) } else { own }
+        let nb = if i + 1 < last { blend(own, step_slope(profile, i)) } else { own }
+        let a = profile[i - 1]
+        let b = profile[i]
+        let p0: u16 = 0
+        let p1: u16 = 0
+        for k in 0..edge.len() {
+            let s = edge[k]
+            if counts { m.extra = 1.0 }
+            let q0 = m.on(s, a, na)
+            let q1 = m.on(s, b, nb)
+            if k > 0 { m.face4(p0, p1, q1, q0) }
+            p0 = q0
+            p1 = q1
+            if counts {
+                m.extra = 0.0
+                p0 = m.on(s, a, na)
+                p1 = m.on(s, b, nb)
+            }
+        }
+    }
+    m.extra = extra
+}
+
+fn Mesh.on(mut m: Mesh, s: Station, p: Step, n: Flat) -> u16 {
+    let off = at(s.ux * p.out, p.y, s.uz * p.out)
+    let old = m.material
+    m.material = old | FOLLOWS
+    let i = m.spot(Spot { fx: s.fx, fz: s.fz, ux: s.ux, uz: s.uz, off, share: p.share }, at(s.ux * n.x, n.y, s.uz * n.x))
+    m.material = old
+    i
+}
+
+/// The flat top inside the edge, facing up.
+pub fn Mesh.cap(mut m: Mesh, edge: Vec<Station>, p: Step) {
+    let up = flat(0.0, 1.0)
+    let far = Step { out: 0.0, ..p }
+    let hub = m.on(Station { fx: 0.0, fz: 0.0, ux: 0.0, uz: 0.0 }, far, up)
+    let in0: u16 = 0
+    let out0: u16 = 0
+    for k in 0..edge.len() {
+        let s = edge[k]
+        let in1 = m.on(Station { ux: 0.0, uz: 0.0, ..s }, far, up)
+        let out1 = m.on(s, p, up)
+        if k > 0 {
+            let old = edge[k - 1]
+            if old.fx != s.fx || old.fz != s.fz {
+                // Along a side, also the piece from there to the middle.
+                m.face(hub, in1, in0)
+                m.face(in0, in1, out1)
+            }
+            m.face(in0, out1, out0)
+        }
+        in0 = in1
+        out0 = out1
+    }
+}
+
+/// A round bar around the edge, given by its middle. `counts` as for `sweep`.
+pub fn Mesh.bar(mut m: Mesh, edge: Vec<Station>, middle: Step, thick: f32, sides: u32, counts: bool) {
+    let profile: Vec<Step> = []
+    for i in 0..=sides {
+        let (s, c) = std.f32.sin_cos((i % sides).to_f32() / sides.to_f32() * std.f32.TAU)
+        profile.push(Step { out: middle.out + c * thick, y: middle.y + s * thick, share: middle.share })
+    }
+    m.sweep(edge, profile, counts)
+}
