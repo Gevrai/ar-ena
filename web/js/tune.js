@@ -21,9 +21,9 @@ export const TUNES = [
   [15, 'SHRINK_SPEED', 'Speed of shrinking', 0.02, 0.005, 0.1, 0.005],
   [16, 'OVER', 'Time after a round (s)', 5, 1, 15, 0.5],
   [17, 'START_RING', 'Starting places from the middle', 0.62, 0.3, 0.8, 0.02],
-  [18, 'JUMP_SPEED', 'Speed of a jump', 2.6, 1, 5, 0.1],
-  [19, 'AIR', 'Steering in the air', 0.25, 0, 1, 0.05],
-  [20, 'JUMP_REST', 'Rest after landing (s)', 0.2, 0, 2, 0.05],
+  [18, 'JUMP_SPEED', 'Speed of a jump', 2.5, 1, 5, 0.1],
+  [19, 'AIR_CONTROL', 'Steering in the air', 0.25, 0, 1, 0.05],
+  [20, 'JUMP_REST', 'Rest after landing (s)', 0.15, 0.05, 1, 0.05],
   [21, 'HEAVY', 'Weight after coming back', 6, 1, 20, 0.5],
 ];
 

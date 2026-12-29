@@ -189,8 +189,8 @@ export class GameScreen {
   act(c) {
     const play = this.phase === PLAY, { now } = this;
     if (c.pressed[0] && play) this.wish = now + EARLY;
-    // Pressed a little too early: it waits here until the dash is ready.
-    const dash = this.wish > now && this.ready === 1;
+    // Pressed a little too early, before it is ready or just before landing: it waits here.
+    const dash = this.wish > now && this.ready === 1 && !this.air;
     if (dash) { this.wish = 0; this.aimed = now + EARLY; }
     // The core looks at the joystick at the moment of the dash, and takes a small push for none: then the ball would
     // dash along its movement and not where the thumb points. So the direction counts in full for that moment.
@@ -212,8 +212,10 @@ export class GameScreen {
     const { me } = this.source, { now, phase } = this, round = phase === COUNTDOWN || phase === PLAY || phase === OVER;
     const own = HEAD + me * EACH, there = g[own + 3] === PLAYING || g[own + 3] === PROTECTED;
     const air = !there || g[own + 5] > g[5] + 0.03, ready = Math.floor(g[own + 14] * 40) / 40;
-    if (air !== this.air) { this.air = air; $('jumpButton').classList.toggle('ready', !air); }
-    if (ready !== this.ready) { this.ready = ready; $('dashButton').style.setProperty('--k', ready * 360 + 'deg'); $('dashButton').classList.toggle('ready', ready === 1); }
+    if (air !== this.air) { this.air = air; $('jumpButton').classList.toggle('ready', !air); } // neither works in the air
+    const can = ready === 1 && !air;
+    if (can !== this.can) { this.can = can; $('dashButton').classList.toggle('ready', can); }
+    if (ready !== this.ready) { this.ready = ready; $('dashButton').style.setProperty('--k', ready * 360 + 'deg'); }
 
     let big = '', small = '';
     if (this.paused) {
