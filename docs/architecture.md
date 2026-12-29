@@ -43,3 +43,14 @@ The user adds, deletes and changes them in fast iterations. So:
 4. A short guide: how to begin a new game.
 
 Not now: a repository or package of its own, promises about stable interfaces, options nobody uses yet.
+
+## State of the split, 2026-12-29
+Free of game words: `web/js/{connection,link,rtc,invite,guest,host,meet,ticker}.js`, `room/wasm/`, `track/`.
+`room/room.blood` reaches the game only through `room/core.blood`.
+
+Still mixed, to be sorted when the files move:
+- `room/wire.blood`, `room/room.blood`: colour, pattern, bots, their level, lives, the counters of dash and jump in an
+  input; who owns a colour, filling up with bots, presses of buttons; `Room` holds a `game.Game`.
+- `web/js/remote.js`: counting dash and jump, which events are forecast and how they are matched, lives, states of balls
+  and phases of a round, the layout of the numbers from `gm_view`, name, colour and pattern in wishes.
+- `web/js/main.js`, `play.js`, `lobby.js`, `index.html`, `style.css`: not looked at yet.

@@ -174,3 +174,8 @@ decided. Never delete an entry; write a new one that replaces it.
 - **Sound**: every theme brings its own, played on every phone, with a mute button.
 - Each minigame says which controls it needs; a picture and a sentence explain it before it starts; phones share their
   places around the table; bots wherever they make sense, so that one can play alone.
+
+## 2026-12-29 — Whole screen (user)
+- "i wasnt able to go into fullscreen in safari. and the top bar ui in android clashes with the phone top bar (is it
+  possible to remove the elements, i still see the time, the batterry, notifs, etc)". Wanted: nothing but the game on the
+  screen where the phone allows it, and never an own button under the phone's bar.

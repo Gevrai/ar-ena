@@ -100,7 +100,7 @@ export class Meeting {
     text($('meetTitle'), title); text($('meetText'), words);
     PARTS.forEach(p => { $(p).hidden = !on.has(p); });
     text($('meetScan'), view === 'answer' ? 'Scan the next guest' : this.room ? 'Scan the guest’s phone' : '2. Scan the host’s phone');
-    text($('meetClose'), view === 'scan' || view === 'wifi' || view === 'byHand' ? 'Back' : game || this.released ? 'Back to the arena' : 'Back');
+    text($('meetClose'), view === 'scan' || view === 'wifi' || view === 'byHand' ? 'Back' : game || this.released ? 'Back to the game' : 'Back');
     if (view === 'invite' && on.has('qr')) { text($('meetCode'), game.code); this.draw(game.link); }
     if (view === 'byHand') { $('meetIn').value = $('meetOut').value = ''; $('meetOutBox').hidden = true; $('meetInBox').hidden = false; }
     if (view === 'offer') { $('meetInBox').hidden = !this.offer; if (this.offer) this.draw(this.offer); }

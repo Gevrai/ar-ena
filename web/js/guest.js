@@ -1,5 +1,5 @@
-// The way to a host's phone, for RemoteGame (link.js): links over one wire (rtc.js). The wire outlives them: when it was
-// silent for a while, RemoteGame dials again and says hello with its token, as over the server. When the wire itself is
+// The way to a host's phone, for a connection (connection.js, link.js): links over one wire (rtc.js). The wire outlives them: when it was
+// silent for a while, it dials again and says hello with its token, as over the server. When the wire itself is
 // gone, or stays silent, another one is begun through the host's code, if that is known.
 //
 // Words between the two pages, as texts on the sure channel next to the messages of the room:
