@@ -223,7 +223,7 @@ await test('lost', 'connection cut, silent, gone for long; screen off and on; pa
   // Too long: plain words and a way back.
   bad.closed = true; bad.cut();
   await until('given up', () => b.shown('note'), 25000);
-  assert.match(await b.text('noteText'), /connection is lost/);
+  assert.match(await b.text('noteText'), /connection was gone/);
   await shot(b, 'connection-gone');
   bad.closed = false;
   await b.eval(`document.querySelector('#noteButtons button').click()`);

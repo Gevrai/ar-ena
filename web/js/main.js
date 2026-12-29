@@ -94,7 +94,7 @@ const together = {
     parted(text, code => (text === REFUSED.version() ? [['Load the page again', () => location.reload()]] : code ? [['Try again', () => playWith(code, what)]] : [['Try again', () => playWith('', what)]]));
   },
   gone(before) {
-    parted(before ? `The connection is lost for ${HOLD / 1000} seconds, so your place is free again. The game may still be running.` : 'The game server can’t be reached. Playing together needs it; playing against bots does not.', code => [['Try again', () => playWith(code, what)]]);
+    parted(before ? `The connection was gone for ${HOLD / 1000} seconds, so your place is free again. The game may still be running.` : 'The game server can’t be reached. Playing together needs it; playing against bots does not.', code => [['Try again', () => playWith(code, what)]]);
   },
   room() { sized(); if ($('panel').hidden) showSettings(); else showRules(); },
 };

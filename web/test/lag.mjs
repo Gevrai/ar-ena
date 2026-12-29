@@ -52,13 +52,14 @@ export const measure = async (delay, late) => {
   await sleep(1500);
   phones[0].g.wish({ start: true });
   await until('play', () => phones.every(p => p.g.truth[1] === PLAY), 10000);
+  phones.forEach(p => { p.hits = p.told = 0; const h = p.g.hear; p.g.hear = b => { h.call(p.g, b); if (new Uint8Array(b)[0] === 20) { const v = new Float32Array(b.slice(1)); for (let i = 0; i < v.length; i += 8) if (v[i] === HIT) p.told++; } }; });
   phones.forEach(p => { p.g.wrong = []; p.g.wrongOwn = []; p.g.trips = []; p.steps = []; p.lates = []; const m = p.g.measure; p.g.measure = b => { m.call(p.g, b); const d = new DataView(b), n = d.getUint32(1, true); p.lates.push(d.getUint32(9, true) - p.g.at[n & 255]); }; });
   const all = [], own = [];
   for (let i = 0; i < seconds * 2; i++) { await sleep(500); for (const p of phones) { all.push(...p.g.wrong.splice(0)); own.push(...p.g.wrongOwn.splice(0)); } }
   clearInterval(timer);
   const ms = phones.flatMap(p => p.ms), lates = phones.flatMap(p => p.lates), g = phones[0].g;
   const r = { delay, late, ping: at(g.trips, 0.5), ahead: g.lead / 60 * 1000, own50: at(own, 0.5) * MM, own95: at(own, 0.95) * MM, all50: at(all, 0.5) * MM, all95: at(all, 0.95) * MM, all99: at(all, 0.99) * MM,
-    late50: at(phones.flatMap(p => p.old), 0.5) * MM, late95: at(phones.flatMap(p => p.old), 0.95) * MM, uneven95: at(phones.flatMap(p => p.steps), 0.95) * MM, intime: lates.filter(x => Math.abs(x) <= 1).length / lates.length, ms95: at(ms, 0.95), hits: phones.reduce((n, p) => n + p.hits, 0), reconnects: g.reconnects, phase: g.truth[1] };
+    late50: at(phones.flatMap(p => p.old), 0.5) * MM, late95: at(phones.flatMap(p => p.old), 0.95) * MM, uneven95: at(phones.flatMap(p => p.steps), 0.95) * MM, intime: lates.filter(x => Math.abs(x) <= 1).length / lates.length, ms95: at(ms, 0.95), hits_shown: phones.reduce((n, p) => n + p.hits, 0), hits_true: phones.reduce((n, p) => n + p.told, 0), reconnects: g.reconnects, phase: g.truth[1] };
   phones.forEach(p => p.g.end());
   l.close();
   return r;
