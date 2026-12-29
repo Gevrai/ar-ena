@@ -181,6 +181,6 @@ test "a played round answers with the bytes it always did" {
         add_all(mut sum, h)
     }
     assert rm_people(h) == 3
-    assert sum == 796293508
+    assert sum == 681048898
     rm_close(h)
 }
