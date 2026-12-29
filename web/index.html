@@ -12,12 +12,17 @@
 <main id="start">
   <h1>ar-ena</h1>
   <p class="quiet">Ball sumo on your table: push the others off the platform.</p>
-  <label>Name of this device
-    <input id="name" type="text" maxlength="24" autocomplete="off" placeholder="for example: red phone"></label>
-  <button id="playGame" class="big main" disabled>Play</button>
+  <label>Your name
+    <input id="name" type="text" maxlength="16" autocomplete="off" spellcheck="false" placeholder="shown over your ball"></label>
+  <button id="together" class="big main" disabled>Play together</button>
+  <form id="joinBox" class="row">
+    <input id="joinCode" type="text" maxlength="8" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="Code" aria-label="Code of a game, 4 characters">
+    <button id="join" disabled>Join</button>
+  </form>
+  <button id="playGame" class="big" disabled>Play against bots</button>
   <button id="flat">Try without AR</button>
   <label>Way of tracking
-    <select id="way"><option value="auto">Best for this phone</option><option value="camera">Camera only (to compare)</option></select></label>
+    <select id="way"><option value="auto">Best for this phone</option><option value="camera">Camera only (to compare)</option><option value="flat">None: play without AR</option></select></label>
   <a class="button big" href="tracker.html">Use this phone as the tracker</a>
   <!-- "play" is the tracking test: the tests know it by this name. -->
   <button id="play" disabled>Tracking test</button>
@@ -40,11 +45,36 @@
       <div id="others" hidden></div>
     </div>
     <div id="words" role="status"><b id="big"></b><span id="small"></span></div>
+    <div id="lobby" hidden>
+      <div id="bar">
+        <div id="room"><small>Code</small><b id="roomCode"></b></div>
+        <button id="copy">Copy link</button>
+        <button id="share" hidden>Share</button>
+        <span id="tabs">
+          <button data-tab="people" aria-expanded="false">Players <b id="peopleCount"></b></button>
+          <button data-tab="skin" aria-expanded="false">Skin</button>
+          <button data-tab="round" aria-expanded="false" hidden>Round</button>
+        </span>
+        <button id="startRound" class="main" hidden>Start</button>
+        <span id="waiting"></span>
+      </div>
+      <div id="sheet" hidden>
+        <div data-sheet="people"><div id="people"></div><p class="quiet" id="facts"></p></div>
+        <div data-sheet="skin"><div id="colors" class="cells" role="group" aria-label="Colour"></div><div id="patterns" class="cells" role="group" aria-label="Pattern"></div></div>
+        <div data-sheet="round">
+          <div class="row"><button id="roomFewer" aria-label="Fewer bots">−</button><span id="roomBots"></span><button id="roomMore" aria-label="More bots">+</button></div>
+          <div class="row" id="roomLevels" role="group" aria-label="How good the bots are"><button></button><button></button><button></button></div>
+          <div class="row"><button id="livesFewer" aria-label="Fewer lives">−</button><span id="roomLives"></span><button id="livesMore" aria-label="More lives">+</button></div>
+          <label>Size of the arena <b id="roomSizeText"></b><input id="roomSize" type="range" min="12" max="80" step="1"></label>
+        </div>
+      </div>
+    </div>
     <div id="card" hidden>
       <b id="title"></b><span id="place"></span>
-      <div class="row"><button id="fewer" aria-label="Fewer bots">−</button><span id="botCount"></span><button id="more" aria-label="More bots">+</button></div>
-      <div class="row" id="levels" role="group" aria-label="How good the bots are"><button></button><button></button><button></button></div>
+      <div class="row soloOnly"><button id="fewer" aria-label="Fewer bots">−</button><span id="botCount"></span><button id="more" aria-label="More bots">+</button></div>
+      <div class="row soloOnly" id="levels" role="group" aria-label="How good the bots are"><button></button><button></button><button></button></div>
       <button id="go" class="main"></button>
+      <button id="toLobby" class="roomOnly">Back to the lobby</button>
     </div>
   </div>
   <pre id="stats"></pre>
@@ -62,7 +92,7 @@
     <p></p>
     <div class="gameOnly">
       <label class="check"><input id="left" type="checkbox"> Left-handed: joystick on the right</label>
-      <button id="tuneOpen">Tune the game</button>
+      <button id="tuneOpen" class="soloOnly">Tune the game</button>
       <p></p>
     </div>
     <div class="arOnly">
@@ -70,7 +100,8 @@
       <input id="tag" type="number" inputmode="decimal" min="10" max="400" step="0.1"></label>
     <p class="quiet" id="tagFrom"></p>
     </div>
-    <label>Arena diameter <b id="sizeText"></b><input id="size" type="range" min="12" max="60" step="1"></label>
+    <p class="quiet roomOnly" id="ruled"></p>
+    <label>Arena diameter <b id="sizeText"></b><input id="size" type="range" min="12" max="80" step="1"></label>
     <div class="arOnly">
     <div id="lensBox">
       <label>Camera's angle of view <b id="lensText"></b><input id="lens" type="range" min="40" max="95" step="0.5"></label>

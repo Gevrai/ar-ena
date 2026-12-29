@@ -1,0 +1,128 @@
+// The panels for playing together: code and link, players, skins, and for the host the round. All of it lies at the
+// top edge, over the running arena. Names are other people's text: only ever set as textContent.
+import { COLOR_NAMES, PATTERN_NAMES, css } from './skins.js';
+
+const $ = id => document.getElementById(id);
+const text = (e, t) => { if (e.textContent !== t) e.textContent = t; };
+const LEVELS = ['easy', 'medium', 'hard'];
+const PICTURE = 76; // pixels of a picture
+
+export class Lobby {
+  // act: {wish(what), skin(color, pattern), pictures(color, size)}
+  constructor(act) {
+    this.act = act;
+    this.tab = '';
+    this.strips = {};
+    document.querySelectorAll('#tabs button').forEach(b => { b.onclick = () => this.open(this.tab === b.dataset.tab ? '' : b.dataset.tab); });
+    const cells = (box, names, what, inside) => names.map((name, i) => {
+      const b = document.createElement('button');
+      b.append(inside(i));
+      b.onclick = () => act.skin(...(what === 'color' ? [i, this.pattern] : [this.color, i]));
+      box.append(b);
+      return b;
+    });
+    this.colorCells = cells($('colors'), COLOR_NAMES, 'color', i => { const e = document.createElement('i'); e.style.background = css(i); return e; });
+    this.patternCells = cells($('patterns'), PATTERN_NAMES, 'pattern', () => { const c = document.createElement('canvas'); c.width = c.height = PICTURE; return c; });
+    this.patternCells.forEach((b, i) => b.setAttribute('aria-label', PATTERN_NAMES[i]));
+    $('startRound').onclick = () => act.wish({ start: true });
+    $('roomFewer').onclick = () => this.change({ bots: this.bots - 1 });
+    $('roomMore').onclick = () => this.change({ bots: this.bots + 1 });
+    [...$('roomLevels').children].forEach((b, i) => { text(b, LEVELS[i]); b.onclick = () => this.change({ bot_level: i + 1 }); });
+    $('livesFewer').onclick = () => this.change({ lives: this.lives - 1 });
+    $('livesMore').onclick = () => this.change({ lives: this.lives + 1 });
+    $('roomSize').oninput = () => act.wish({ diameter_cm: +$('roomSize').value });
+    $('copy').onclick = () => this.copy();
+    $('share').hidden = !navigator.share;
+    $('share').onclick = () => navigator.share({ title: 'ar-ena', text: `Join my game ${this.code}`, url: this.link() }).catch(() => {});
+  }
+
+  link() { const u = new URL(location.href); u.search = '?room=' + this.code; u.hash = ''; return u.href; }
+
+  async copy() {
+    let done = false;
+    try { await navigator.clipboard.writeText(this.link()); done = true; } catch (e) {
+      const t = document.createElement('textarea'); // older browsers, or no permission
+      t.value = this.link();
+      $('lobby').append(t);
+      t.select();
+      done = document.execCommand('copy');
+      t.remove();
+    }
+    text($('copy'), done ? 'Copied' : 'Not copied');
+    clearTimeout(this.said);
+    this.said = setTimeout(() => text($('copy'), 'Copy link'), 1500);
+  }
+
+  open(tab) {
+    this.tab = tab;
+    $('sheet').hidden = !tab;
+    document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-expanded', String(b.dataset.tab === tab)));
+    document.querySelectorAll('#sheet > div').forEach(d => { d.hidden = d.dataset.sheet !== tab; });
+    if (tab && this.game) this.draw();
+  }
+
+  // Shown at once; the next word from the server puts it right if it can't be.
+  change(what) { Object.assign(this, what); this.act.wish(what); this.numbers(); }
+
+  // Anything about the room changed. game: a RemoteGame.
+  show(game) {
+    const { room } = game, me = room && room.players.find(p => p.slot === game.me);
+    if (!me) return;
+    this.game = game;
+    this.code = game.code;
+    this.color = me.color; this.pattern = me.pattern;
+    const bots = room.players.filter(p => p.bot), host = room.players.find(p => p.slot === room.host);
+    this.bots = bots.length; this.bot_level = room.bot_level; this.lives = game.lives;
+    text($('roomCode'), game.code);
+    text($('peopleCount'), String(room.players.length));
+    document.querySelector('#tabs [data-tab=round]').hidden = $('startRound').hidden = !game.isHost;
+    if (!game.isHost && this.tab === 'round') this.open('');
+    $('startRound').disabled = room.players.length < 2;
+    text($('waiting'), game.isHost ? (room.players.length < 2 ? 'Waiting for others. Or add bots.' : '') : host ? `Waiting for ${host.name}` : 'Waiting for the others');
+    if (this.tab) this.draw();
+  }
+
+  draw() {
+    const { game } = this, { room } = game;
+    this.numbers();
+    if (this.tab === 'people') {
+      $('people').textContent = '';
+      for (const p of room.players) {
+        const row = document.createElement('div'), name = document.createElement('span'), more = document.createElement('small'), c = document.createElement('canvas');
+        c.width = c.height = PICTURE;
+        this.picture(c, p.color, p.pattern);
+        name.textContent = p.name; // never as HTML
+        name.dir = 'auto';
+        more.textContent = [p.slot === game.me ? 'you' : '', p.slot === room.host ? 'host' : '', p.bot ? LEVELS[p.bot - 1] : '', p.here ? '' : 'away'].filter(Boolean).join(', ');
+        row.classList.toggle('away', !p.here);
+        row.append(c, name, more);
+        $('people').append(row);
+      }
+      text($('facts'), `Arena ${Math.round(room.diameter_cm)} cm, ${this.lives === 1 ? '1 life' : this.lives + ' lives'}`);
+    }
+    if (this.tab === 'skin') {
+      const taken = new Map(room.players.filter(p => !p.bot && p.slot !== game.me).map(p => [p.color, p.name])); // bots step back
+      this.colorCells.forEach((b, i) => { b.disabled = taken.has(i); b.setAttribute('aria-pressed', String(i === this.color)); b.setAttribute('aria-label', COLOR_NAMES[i] + (taken.has(i) ? ', taken by ' + taken.get(i) : '')); });
+      this.patternCells.forEach((b, i) => { b.setAttribute('aria-pressed', String(i === this.pattern)); });
+      if (this.painted !== this.color) { this.painted = this.color; this.patternCells.forEach((b, i) => this.picture(b.firstChild, this.color, i)); }
+    }
+  }
+
+  numbers() {
+    text($('roomBots'), this.bots === 1 ? '1 bot' : `${this.bots} bots`);
+    text($('roomLives'), this.lives === 1 ? '1 life' : `${this.lives} lives`);
+    [...$('roomLevels').children].forEach((b, i) => b.setAttribute('aria-pressed', String(i + 1 === this.bot_level)));
+    $('roomFewer').disabled = this.bots <= 0; $('roomMore').disabled = this.game.room.players.length >= 16;
+    $('livesFewer').disabled = this.lives <= 1; $('livesMore').disabled = this.lives >= 9;
+    const cm = Math.round(this.game.room.diameter_cm);
+    text($('roomSizeText'), cm + ' cm');
+    if (+$('roomSize').value !== cm) $('roomSize').value = cm;
+  }
+
+  // The skin as the arena draws it.
+  picture(canvas, color, pattern) {
+    const strip = this.strips[color] = this.strips[color] || this.act.pictures(color, PICTURE), c = canvas.getContext('2d');
+    c.clearRect(0, 0, PICTURE, PICTURE);
+    c.putImageData(strip, -pattern * PICTURE, 0);
+  }
+}

@@ -88,8 +88,55 @@ h1 { margin: 0; font-size: 44px; line-height: 1.1; letter-spacing: 1px; color: #
 #card #levels { margin-top: 0; }
 #levels button[aria-pressed=true] { background: #dffaff; color: #001016; }
 #card #go { min-height: 60px; font-size: 21px; font-weight: 600; }
+/* Playing together. The panels keep to the top edge: the balls stay in sight and the thumbs free. */
+#ar:not(.together) .roomOnly, #ar.together .soloOnly { display: none; }
+#ar.together #levels { display: none; }
+#joinBox input { flex: 1; width: auto; min-width: 0; font-size: 22px; letter-spacing: 4px; text-transform: uppercase; }
+#joinBox input::placeholder { letter-spacing: 0; text-transform: none; }
+#joinBox button { width: 45%; }
+#lobby { position: absolute; left: calc(8px + env(safe-area-inset-left)); right: calc(8px + env(safe-area-inset-right)); top: calc(8px + env(safe-area-inset-top)); pointer-events: none; }
+#bar { display: flex; flex-wrap: wrap; align-items: center; margin: 0 72px 0 0; }
+#bar > * { margin: 0 8px 8px 0; pointer-events: auto; }
+#bar button { width: auto; min-height: 44px; padding: 6px 13px; font-size: 16px; background: rgba(9, 20, 40, .86); }
+#bar b { font-weight: 700; }
+#room { display: flex; align-items: baseline; padding: 0 12px; border-radius: 12px; background: rgba(4, 6, 20, .8); line-height: 44px; }
+#room small { margin-right: 8px; color: #9fb3cc; }
+#roomCode { font: 700 30px/44px ui-monospace, Menlo, "Droid Sans Mono", monospace; letter-spacing: 4px; color: #ffe14d; }
+#tabs { display: flex; }
+#tabs button + button { margin-left: 8px; }
+#bar button[aria-expanded=true] { background: #dffaff; color: #001016; }
+#bar #startRound { min-width: 120px; background: #0aa4bd; font-size: 19px; font-weight: 700; }
+#waiting { padding: 0 12px; border-radius: 12px; background: rgba(4, 6, 20, .8); font-size: 15px; line-height: 34px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#waiting:empty { display: none; }
+#sheet { width: min(100%, 408px); max-height: 44vh; padding: 10px 12px; overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; border-radius: 14px; background: rgba(7, 8, 24, .88); pointer-events: auto; }
+#sheet .row { align-items: center; margin-bottom: 8px; }
+#sheet .row > span { flex: 1; text-align: center; }
+#sheet .row button { width: 64px; min-height: 44px; padding: 4px; font-size: 22px; }
+#sheet #roomLevels button { width: 33.4%; font-size: 17px; text-transform: capitalize; }
+#sheet label { margin: 0; }
+#people { display: flex; flex-wrap: wrap; }
+#people > div { display: flex; align-items: center; width: 50%; min-height: 36px; padding-right: 8px; }
+#people canvas { flex: none; width: 28px; height: 28px; margin-right: 8px; }
+#people span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#people small { flex: none; margin-left: 6px; color: #9fb3cc; }
+#people .away { opacity: .45; }
+.cells { display: flex; flex-wrap: wrap; }
+.cells + .cells { margin-top: 8px; padding-top: 8px; border-top: 1px solid #2a3a5c; }
+#sheet .cells button { position: relative; width: 12.5%; height: 46px; min-height: 0; padding: 0; border: 0; border-radius: 10px; background: none; }
+.cells i { width: 36px; height: 36px; border-radius: 50%; }
+.cells canvas { width: 38px; height: 38px; }
+#sheet .cells button[aria-pressed=true] { box-shadow: inset 0 0 0 3px #fff; }
+#sheet .cells button:disabled { opacity: 1; }
+/* Taken by somebody else: small, with a stroke through it. */
+.cells button:disabled i { width: 22px; height: 22px; opacity: .6; }
+.cells button:disabled::after { content: ''; position: absolute; left: 50%; top: 50%; width: 36px; height: 3px; margin: -1px 0 0 -18px; background: #eaf6ff; transform: rotate(-45deg); }
+/* Above the joystick's half a hand can still turn the arena, or tap to place it. */
+#ar.lobby #pad { -webkit-clip-path: inset(45% 0 0 0); clip-path: inset(45% 0 0 0); }
+#ar.lobby #words { top: 40%; }
+#card #toLobby { margin-top: 10px; }
 /* Hints move out of the way of the thumbs while the arena stands. */
 #ar[data-what=game].arena #foot, #ar[data-what=flat] #foot { bottom: auto; top: calc(80px + env(safe-area-inset-top)); pointer-events: none; }
+#ar.lobby #foot, #ar.lobby.arena #foot { bottom: auto; top: 52%; }
 #ar:not([data-what=track]) #stats { top: calc(80px + env(safe-area-inset-top)); font-size: 11px; opacity: .85; }
 .check { display: flex; align-items: center; min-height: 48px; }
 .check input { width: 24px; height: 24px; margin: 0 10px 0 0; accent-color: #2be8ff; }
@@ -98,5 +145,8 @@ h1 { margin: 0; font-size: 44px; line-height: 1.1; letter-spacing: 1px; color: #
 @media (max-height: 480px) {
   #words { top: 12%; }
   #mine b { font-size: 44px; }
+  #ar.lobby #words { top: 45%; }
+  #sheet { max-height: calc(100vh - 130px); }
   #card { left: auto; right: calc(16px + env(safe-area-inset-right)); width: 270px; transform: none; }
 }
+#ar.lobby #stats { top: auto; bottom: calc(230px + env(safe-area-inset-bottom)); }

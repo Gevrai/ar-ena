@@ -1,5 +1,6 @@
 // Test tools without packages: static server with pretend API, Chromium over its debugging pipe (no ports), PNG reading.
 import http from 'node:http';
+import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { readFile, writeFile, mkdtemp, rm } from 'node:fs/promises';
 import { inflateSync } from 'node:zlib';
@@ -163,3 +164,36 @@ export const readPng = b => {
   }
   return { w, h, at: (x, y) => { const o = Math.floor(y) * row + Math.floor(x) * n; return [px[o], px[o + 1], px[o + 2]]; } };
 };
+
+// A bad line to a server on this machine: every piece of data comes `delay` ms later in each direction, and a share of
+// them `lateBy` ms later still. As with TCP, nothing overtakes a late piece. All can be changed while running; cut()
+// breaks all connections, and while `closed` new ones are refused; while `mute` nothing gets through.
+export const line = (port, to, { delay = 0, late = 0, lateBy = 150 } = {}) => new Promise((done, fail) => {
+  const open = new Set(), l = { delay, late, lateBy, closed: false, mute: false };
+  const pipe = (a, b) => {
+    const waiting = []; // [time, data], in order
+    let free = 0, timer = null;
+    const out = () => {
+      timer = null;
+      for (; waiting.length && waiting[0][0] <= performance.now(); waiting.shift()) if (!l.mute && !b.destroyed) b.write(waiting[0][1]);
+      if (waiting.length) timer = setTimeout(out, Math.max(1, waiting[0][0] - performance.now()));
+    };
+    a.on('data', d => {
+      free = Math.max(free, performance.now() + l.delay + (Math.random() < l.late ? l.lateBy : 0));
+      waiting.push([free, d]);
+      if (!timer) out();
+    });
+    a.on('close', () => b.destroy()); a.on('error', () => {});
+  };
+  const server = net.createServer(a => {
+    if (l.closed) { a.destroy(); return; }
+    const b = net.connect(to, '127.0.0.1');
+    a.setNoDelay(true); b.setNoDelay(true);
+    open.add(a); a.on('close', () => open.delete(a));
+    pipe(a, b); pipe(b, a);
+  });
+  l.cut = () => open.forEach(a => a.destroy());
+  l.close = () => { l.cut(); server.close(); };
+  server.on('error', fail);
+  server.listen(port, '127.0.0.1', () => done(l));
+});

@@ -9,6 +9,7 @@ import { Stats, Recorder } from './stats.js';
 import { askMotion, listenMotion, screenAngle } from './motion.js';
 import { Sizer } from './sizer.js';
 import { median } from './mat.js';
+import { HOLD } from './remote.js';
 import * as net from './net.js';
 
 const $ = id => document.getElementById(id);
@@ -19,6 +20,10 @@ const keep = (k, v) => { set[k] = v; net.save(k, v); };
 let gl, scene, core, view, stats, stopMotion, timer, recorder, xrOk = false, handMode = false, faults = 0, tagFrom = '', motion = 'none', guesses = [];
 // what: 'track' (tracking test), 'game', or 'flat' (the game without AR). game: the game's screen while it is in use.
 let what = 'track', goOn = false, screen = null, game = null;
+// seat: the place in a game with others, or null; room(): that game's word on the sizes, null when playing alone.
+let seat = null;
+const room = () => (game && game.remote && game.remote.room) || null;
+const rules = () => !!room() && !game.remote.isHost; // somebody else decides here
 const statsKey = () => (what === 'track' ? 'stats' : 'statsGame');
 
 // ---- Start screen
@@ -31,7 +36,7 @@ const about = () => {
     : xrOk && $('way').value === 'auto' ? 'This phone supports WebXR: the arena stays put even when the tracker is out of sight.'
       : 'Uses the camera and the motion sensors. Keep the tracker in the picture.';
 };
-XRView.supported().then(ok => { xrOk = ok; about(); $('play').disabled = $('playGame').disabled = false; });
+XRView.supported().then(ok => { xrOk = ok; about(); $('play').disabled = $('playGame').disabled = $('together').disabled = false; joinable(); });
 
 net.server.onChange = up => { $('dash').hidden = !up; recordButton(); };
 // The tracker phone tells its size through the test server.
@@ -43,12 +48,63 @@ net.server.onBatch = b => {
   if (b.m.tag_mm === tagHeard) return;
   tagHeard = b.m.tag_mm;
   tagFrom = `From the tracker phone “${b.name}”.`;
-  if (b.m.tag_mm !== set.tag) { keep('tag', b.m.tag_mm); showSettings(); }
+  if (b.m.tag_mm !== set.tag) newTag(b.m.tag_mm);
   $('tagFrom').textContent = tagFrom;
 };
 
-// again: go on with the round that was open.
-const go = (which, again) => {
+// ---- Playing with others. A place taken is remembered in this tab, so that a page loaded again gets it back.
+const SIGNS = /[^ABCDEFGHJKMNPQRSTUVWXYZ23456789]/g;
+const codeOf = t => t.toUpperCase().replace(SIGNS, '').slice(0, 4);
+const kept = () => { try { return JSON.parse(sessionStorage.getItem('ar-ena.seat')) || {}; } catch (e) { return {}; } };
+const address = code => { const u = new URL(location.href); if (code) u.searchParams.set('room', code); else u.searchParams.delete('room'); try { history.replaceState(null, '', u); } catch (e) { /* only the address line */ } };
+const joinable = () => { const ok = codeOf($('joinCode').value).length === 4; $('join').disabled = !ok || $('together').disabled; $('join').classList.toggle('main', ok); $('together').classList.toggle('main', !ok); };
+$('joinCode').oninput = joinable;
+const limit = (v, least, most) => Math.min(most, Math.max(least, v));
+// code: '' for a new game.
+const playWith = (code, which = $('way').value === 'flat' ? 'flat' : 'game') => {
+  const url = new URL('api/play', location.href), old = kept();
+  url.protocol = url.protocol === 'http:' ? 'ws:' : 'wss:';
+  url.search = url.hash = '';
+  seat = { url: url.href, code, token: code && old.code === code ? old.token : '', name: $('name').value.trim(),
+    first: { diameter_cm: limit(set.size, 12, 80), tag_mm: limit(set.tag, 20, 200), bots: 0, bot_level: limit(net.load('level', 1), 1, 3), lives: 3 } };
+  go(which, false, true);
+};
+$('together').onclick = () => playWith('');
+$('joinBox').onsubmit = e => { e.preventDefault(); const code = codeOf($('joinCode').value); if (code.length === 4 && !$('join').disabled) { $('joinCode').blur(); playWith(code); } };
+$('joinCode').value = codeOf(new URLSearchParams(location.search).get('room') || '');
+
+const REFUSED = {
+  full: () => 'This game is full: 16 people are playing.',
+  room: () => `There is no game with the code ${seat.code}. It may have ended, or the code is wrong.`,
+  busy: () => 'The server has too many games or messages right now. Wait a little, then try again.',
+  version: () => 'This page is older or newer than the game server. Load it again.',
+};
+// The game with others ended or never began.
+const parted = (text, buttons) => {
+  if (!seat) return;
+  const { code } = seat;
+  leave();
+  $('ar').hidden = false;
+  note(text, ...buttons(code), ['Back to the start', leave]);
+};
+const together = {
+  seat(code, token) { seat.code = code; try { sessionStorage.setItem('ar-ena.seat', JSON.stringify({ code, token })); } catch (e) { /* private mode */ } address(code); },
+  refused(code) {
+    const text = (REFUSED[code] || REFUSED.busy)();
+    parted(text, code => (text === REFUSED.version() ? [['Load the page again', () => location.reload()]] : code ? [['Try again', () => playWith(code, what)]] : [['Try again', () => playWith('', what)]]));
+  },
+  gone(before) {
+    parted(before ? `The connection is lost for ${HOLD / 1000} seconds, so your place is free again. The game may still be running.` : 'The game server can’t be reached. Playing together needs it; playing against bots does not.', code => [['Try again', () => playWith(code, what)]]);
+  },
+  room() { sized(); if ($('panel').hidden) showSettings(); else showRules(); },
+};
+// The tracker's size counts for the tracking: when it changes, the view is told.
+let tagUsed = 0;
+const sized = () => { const t = host.tag(); if (tagUsed && t !== tagUsed && view && view.resized) view.resized(); tagUsed = t; };
+
+// again: go on with the round that was open. others: with the place in `seat`.
+const go = (which, again, others) => {
+  if (!again && !others) seat = null;
   what = which;
   goOn = !!again;
   const xr = what !== 'flat' && xrOk && $('way').value === 'auto';
@@ -57,7 +113,7 @@ const go = (which, again) => {
   begin(xr, asked);
 };
 $('play').onclick = () => go('track');
-$('playGame').onclick = () => go('game');
+$('playGame').onclick = () => go($('way').value === 'flat' ? 'flat' : 'game');
 $('flat').onclick = () => go('flat');
 
 // ---- The AR view
@@ -98,10 +154,10 @@ const host = {
   root: $('ar'), canvas, video: $('video'),
   get gl() { return gl; },
   get core() { return core; },
-  tag: () => set.tag / 1000,
+  tag: () => (room() ? room().tag_mm : set.tag) / 1000,
   lens: () => set.lens,
   sizer: new Sizer(),
-  size: () => set.size / 100, // the arena's diameter in metres
+  size: () => (room() ? room().diameter_cm : set.size) / 100, // the arena's diameter in metres
 
   // camera: its pose in XR space, only with WebXR.
   onDetect(found, out, ms, read, t, w, h, k, camera) {
@@ -116,13 +172,13 @@ const host = {
 
   onFrame(f) {
     if (view.mode !== 'webxr') resize();
-    if (game) game.frame(f, host.size()); else if (f.view) { scene.setSize(set.size / 100, set.tag / 1000); scene.draw(f.projection, f.view, f.strength); }
+    if (game) game.frame(f, host.size()); else if (f.view) { scene.setSize(host.size(), host.tag()); scene.draw(f.projection, f.view, f.strength); }
     stats.drawn(f.t, f.state, f.state ? f.view : null);
     stats.preview = !!f.preview;
   },
 
   onTrouble: text => say(text),
-  onEnd() { if (view) { leave(); $('ar').hidden = false; note('The AR view was closed, for example because the screen was locked. Continue, then look at the tracker.', ['Continue', () => { $('ar').hidden = true; go(what, true); }], ['Back to the start', leave]); } },
+  onEnd() { if (view) { closeView(); $('ar').hidden = false; note('The AR view was closed, for example because the screen was locked. Continue, then look at the tracker.', ['Continue', () => { $('ar').hidden = true; go(what, true); }], ['Back to the start', leave]); } },
 
   // The tracking part failed: load it afresh, a few times.
   onFault(e) {
@@ -166,10 +222,11 @@ const begin = async (xr, asked) => {
   let first = null;
   try {
     graphics();
-    game = what === 'track' ? null : screen = screen || new GameScreen(gl, $('ar'));
+    game = what === 'track' ? null : screen = screen || new GameScreen(gl, $('ar'), together);
     first = view = what === 'flat' ? new FlatView(host, /[?&]circle/.test(location.search)) : xr ? new XRView(host) : new CameraView(host);
     // WebXR must be asked for within the tap, so its start isn't delayed by the loading.
-    const loaded = Promise.all([what === 'flat' ? null : Core.load().then(c => { core = c; }), game && game.open(goOn)]);
+    const loaded = Promise.all([what === 'flat' ? null : Core.load().then(c => { core = c; }), game && game.open(goOn, seat)]);
+    tagUsed = 0;
     if (!xr) { resize(); await loaded; }
     await Promise.all([loaded, view.start()]);
     if (view !== first) return; // left meanwhile
@@ -198,7 +255,8 @@ const begin = async (xr, asked) => {
 };
 let lock = null;
 
-const leave = () => {
+// The AR view goes, a game with others stays.
+const closeView = () => {
   const old = view;
   view = null;
   if (old) old.stop();
@@ -219,6 +277,12 @@ const leave = () => {
   $('start').hidden = false;
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
 };
+const leave = () => {
+  closeView();
+  if (screen) screen.leaveRoom();
+  if (seat) { address(''); $('joinCode').value = seat.code || ''; joinable(); }
+  seat = null;
+};
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && view && navigator.wakeLock) navigator.wakeLock.request('screen').then(l => { lock = l; }).catch(() => {});
   if (!document.hidden && stats) { stats.clear(); stats.lastFound = performance.now(); }
@@ -237,7 +301,7 @@ const STATES = ['no arena', 'on the tracker', 'from the sensors'];
 const show = (v, digits, unit) => (v === undefined ? '–' : v.toFixed(digits) + unit);
 const second = () => {
   if (!view || document.hidden) return;
-  const m = stats.take({ screen_angle: screenAngle(), tag_mm: set.tag, exposure_ev: light() ? view.exposureNow(set.exposure) : undefined, lens: view.mode === 'camera' ? set.lens : undefined,
+  const m = stats.take({ screen_angle: screenAngle(), tag_mm: host.tag() * 1000, exposure_ev: light() ? view.exposureNow(set.exposure) : undefined, lens: view.mode === 'camera' ? set.lens : undefined,
     xr_camera: view.mode === 'webxr' ? (stats.out ? 1 : 0) : undefined, ...(view.metrics ? view.metrics() : {}) });
   stats.rate = m.fps;
   if (game) Object.assign(m, game.metrics());
@@ -304,11 +368,24 @@ $('ar').addEventListener('pointercancel', () => { drag = null; });
 
 // ---- Settings
 const angleOf = f => 2 * Math.atan(0.5 / f) * 180 / Math.PI;
+const showRules = () => {
+  const cm = Math.round(host.size() * 100), other = rules(), r = room(), h = r && r.players.find(p => p.slot === r.host);
+  if (+$('size').value !== cm) $('size').value = cm;
+  $('sizeText').textContent = cm + ' cm';
+  $('size').disabled = $('tag').disabled = other;
+  $('ruled').textContent = other ? `${h ? h.name : 'The host'} sets the sizes, for everybody.` : 'You set the sizes, for everybody.';
+};
+// A new size of the tracker, entered or heard from the tracker's phone. In a game with others the host's counts.
+const newTag = mm => {
+  keep('tag', mm);
+  if (room() && !rules()) game.remote.wish({ tag_mm: limit(mm, 20, 200) });
+  sized();
+  showSettings();
+};
 const showSettings = () => {
-  $('tag').value = set.tag;
+  $('tag').value = Math.round(host.tag() * 10000) / 10;
   $('tagFrom').textContent = tagFrom;
-  $('size').value = set.size;
-  $('sizeText').textContent = set.size + ' cm';
+  showRules();
   $('lens').value = angleOf(set.lens);
   $('lensText').textContent = `${angleOf(set.lens).toFixed(1)}° (${{ guess: 'a guess', hand: 'by hand', auto: 'measured' }[set.lensFrom]})`;
   $('lensBox').hidden = !!view && view.mode === 'webxr';
@@ -326,10 +403,9 @@ $('menu').onclick = () => { showSettings(); $('panel').hidden = false; };
 $('close').onclick = () => { $('panel').hidden = true; };
 $('tag').onchange = () => {
   const v = parseFloat($('tag').value);
-  if (v >= 10 && v <= 400) { keep('tag', v); tagFrom = 'Entered by hand.'; }
-  showSettings();
+  if (v >= 10 && v <= 400) { tagFrom = 'Entered by hand.'; newTag(v); } else showSettings();
 };
-$('size').oninput = () => { keep('size', +$('size').value); showSettings(); };
+$('size').oninput = () => { const cm = +$('size').value; if (room()) game.remote.wish({ diameter_cm: cm }); else keep('size', cm); $('sizeText').textContent = cm + ' cm'; };
 $('lens').oninput = () => { keep('lens', 0.5 / Math.tan($('lens').value * Math.PI / 360)); keep('lensFrom', 'hand'); showSettings(); };
 $('lensAuto').onclick = () => { keep('lensFrom', 'guess'); guesses = []; showSettings(); };
 $('grey').onchange = () => { keep('grey', +$('grey').value); host.sizer.fixed = set.grey; };
@@ -349,7 +425,7 @@ const sendRecording = async () => {
   const r = recorder;
   recorder = null;
   host.sizer.keep(false);
-  const blob = r.blob({ ...r.k, tag_m: set.tag / 1000, lens_from: set.lensFrom, mode: view.mode, screen_angle: screenAngle(), user_agent: navigator.userAgent });
+  const blob = r.blob({ ...r.k, tag_m: host.tag(), lens_from: set.lensFrom, mode: view.mode, screen_angle: screenAngle(), user_agent: navigator.userAgent });
   say('Sending the recording…');
   try {
     const q = `device=${encodeURIComponent(net.device)}&name=${encodeURIComponent(net.deviceName())}`;
@@ -364,4 +440,4 @@ const sendRecording = async () => {
 };
 recordButton();
 net.connect();
-if (/[?&]try/.test(location.search)) go('flat'); // index.html?try, and ?try&circle for a camera that circles
+if (/[?&]try/.test(location.search)) { const code = codeOf($('joinCode').value); if (code.length === 4) playWith(code, 'flat'); else go('flat'); } // index.html?try, and ?try&circle for a camera that circles

@@ -36,14 +36,19 @@ export class TableFinder {
     const worth = o => o.weight * Math.exp((o.t - t) / FADE);
     this.list.push(s);
     if (this.list.length > KEEP) this.list.splice(this.list.reduce((b, o, i, l) => (worth(o) < worth(l[b]) ? i : b), 0), 1);
-    if (this.table) this.checkMoved();
+    if (this.table && !this.stale) this.checkMoved();
     if (this.list.length < ENOUGH) return;
     const { pose, used, share } = averagePoses(this.list.map(o => o.m), this.list.map(worth));
-    if (used < ENOUGH || share <= 0.5 || (!this.table && !agree(this.list, pose))) return;
+    if (used < ENOUGH || share <= 0.5 || ((!this.table || this.stale) && !agree(this.list, pose))) return;
     // Few old sightings can be outvoted before the tracker counts as moved: the same thing, seen earlier.
-    if (this.table && this.isOff(pose, dist)) this.restart(this.list.filter(o => !this.isOff(o.m, dist, pose)));
+    if (this.table && !this.stale && this.isOff(pose, dist)) this.restart(this.list.filter(o => !this.isOff(o.m, dist, pose)));
     this.table = pose;
+    this.stale = false;
   }
+
+  // The tracker has another size than believed: what was seen so far stood at a wrong distance. The table stays until
+  // it is found anew.
+  resized() { this.list = []; this.recent = []; this.doubt = false; this.stale = !!this.table; }
 
   // A tracker that was moved: the newest calm sightings all disagree with the table, but agree with each other. Noise
   // doesn't do that. Far away, sightings are less exact, so more is allowed.
@@ -305,6 +310,9 @@ export class XRView {
 
   // The space is no longer the one the table was found in.
   recover() { if (this.table) this.restarts++; this.search(); }
+
+  // The tracker's size was changed. The arena stays while the new size is taken in.
+  resized() { this.way.finders.forEach(f => f.resized()); }
 
   // The player wants a new start: nothing is kept.
   reset() { this.way = new Direction(); this.search(); }

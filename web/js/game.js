@@ -7,7 +7,8 @@
 //   input(x, z, bits)   what the player wants, in table axes, length up to 1; bits: DASH_BIT, JUMP_BIT, on the press
 //   view(t)             what to draw at the moment t (ms, any even clock): 272 numbers as gm_view gives them. Reused.
 //   events()            [{kind, slot, other, strength, x, y, z, tick}] since the last call
-//   start(bots, level), pause(on), tune(what, value), knows(what, value): has this core that number for gm_tune?
+//   knows(what, value): has this core that number for gm_tune?
+// Only from the one on this phone: start(bots, level), pause(on), tune(what, value). For the others see remote.js.
 
 export const HEAD = 16, EACH = 16, SLOTS = 16, SIZE = HEAD + SLOTS * EACH;
 export const LOBBY = 0, COUNTDOWN = 1, PLAY = 2, OVER = 3;
@@ -16,7 +17,7 @@ export const HIT = 1, DASH = 2, FALL = 3, BACK = 4, GONE = 5, WON = 6, START = 7
 export const DASH_BIT = 1, JUMP_BIT = 2, JUMP_SPEED = 18; // the last one is a number for gm_tune
 
 const URL_WASM = new URL('../wasm/game.wasm', import.meta.url);
-const STEP = 1 / 60;
+export const STEP = 1 / 60;
 const LONGEST = 0.25; // seconds made up for at most; after a longer gap the game simply goes on from where it was
 const MOST_EVENTS = 128;
 
@@ -35,11 +36,12 @@ export const blend = (a, b, k, out) => {
   return out;
 };
 
-export class LocalGame {
+// A copy of the core and the places in its memory where it writes.
+export class CoreGame {
   static async load() {
     const r = await fetch(URL_WASM);
     if (!r.ok) throw new Error('The game part (game.wasm) is missing on this server.');
-    return new LocalGame((await WebAssembly.instantiate(await r.arrayBuffer(), {})).instance.exports);
+    return new this((await WebAssembly.instantiate(await r.arrayBuffer(), {})).instance.exports);
   }
 
   constructor(x) {
@@ -49,9 +51,37 @@ export class LocalGame {
     this.eventPtr = x.blood_alloc(MOST_EVENTS * 32, 16) >>> 0;
     if (!this.viewPtr || !this.eventPtr) throw new Error('Out of memory in the game part.');
     [this.old, this.new, this.out] = [0, 0, 0].map(() => new Float32Array(SIZE));
+    this.h = 0n;
+  }
+
+  knows(what, value) {
+    const h = this.x.gm_open(1), yes = this.x.gm_tune(h, what, value) === 1;
+    this.x.gm_close(h);
+    return yes;
+  }
+
+  // Views of the memory are made anew each time: it may have grown.
+  read(into, h = this.h) {
+    if (this.x.gm_view(h, this.viewPtr, SIZE) !== SIZE) throw new Error('The game part gives no view.');
+    into.set(new Float32Array(this.x.memory.buffer, this.viewPtr, SIZE));
+  }
+
+  // What happened in the core since the last call; `list` gets it.
+  drain(list) {
+    const n = this.x.gm_events(this.h, this.eventPtr, MOST_EVENTS * 8);
+    if (n && list) readEvents(new Float32Array(this.x.memory.buffer, this.eventPtr, n * 8), list);
+  }
+}
+
+export const readEvents = (v, list) => {
+  for (let i = 0; i + 8 <= v.length; i += 8) list.push({ kind: v[i], slot: v[i + 1], other: v[i + 2], strength: v[i + 3], x: v[i + 4], y: v[i + 5], z: v[i + 6], tick: v[i + 7] });
+};
+
+export class LocalGame extends CoreGame {
+  constructor(x) {
+    super(x);
     this.canPause = true;
     this.tunes = new Map();
-    this.h = 0n;
     this.open(0);
   }
 
@@ -74,22 +104,10 @@ export class LocalGame {
   pause(on) { this.paused = on; }
   input(x, z, bits) { this.x.gm_input(this.h, this.me, x, z, bits); }
 
-  knows(what, value) {
-    const h = this.x.gm_open(1), yes = this.x.gm_tune(h, what, value) === 1;
-    this.x.gm_close(h);
-    return yes;
-  }
-
   // null: back to the normal number, from the next start on.
   tune(what, value) {
     if (value === null) this.tunes.delete(what);
     else if (this.x.gm_tune(this.h, what, value)) this.tunes.set(what, value);
-  }
-
-  // Views of the memory are made anew each time: it may have grown.
-  read(into) {
-    if (this.x.gm_view(this.h, this.viewPtr, SIZE) !== SIZE) throw new Error('The game part gives no view.');
-    into.set(new Float32Array(this.x.memory.buffer, this.viewPtr, SIZE));
   }
 
   view(t) {
@@ -109,14 +127,5 @@ export class LocalGame {
     return blend(this.old, this.new, Math.min(1, this.rest / STEP), this.out);
   }
 
-  events() {
-    const n = this.x.gm_events(this.h, this.eventPtr, MOST_EVENTS * 8), list = [];
-    if (!n) return list;
-    const v = new Float32Array(this.x.memory.buffer, this.eventPtr, n * 8);
-    for (let i = 0; i < n; i++) {
-      const [kind, slot, other, strength, x, y, z, tick] = v.subarray(i * 8, i * 8 + 8);
-      list.push({ kind, slot, other, strength, x, y, z, tick });
-    }
-    return list;
-  }
+  events() { const list = []; this.drain(list); return list; }
 }
