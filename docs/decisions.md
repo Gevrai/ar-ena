@@ -278,3 +278,13 @@ decided. Never delete an entry; write a new one that replaces it.
   phone to phone, every minigame opens in its theme. The user judges how minigames play and feel. No whole rounds in the
   browser as a routine; a browser suite only for work on the very thing it covers.
 - Marbles, sizes, decoration and Ringer go live as each is ready, not all at once.
+
+## 2026-12-29 — After playing Ringer, Hoops and the new arenas (user)
+- Throwing speed and the Hit button: good. Length of a round of Ringer: good.
+- Ringer is "a bit too easy with the dotted lines": the line becomes an option there, off by default. In Hoops it is fine.
+- Hoops: "hard to see the distance". One hoop for everyone, and no arena under it.
+- Do the arenas feel like part of the table: "meh kinda". Try a theme without an arena, "Real world": balls directly on the
+  table, only obstacles and ornaments around. Something hides the middle where the marker is: a scoreboard, "having the score in
+  the middle would be cool".
+- Orchestrator, open to change: the scoreboard lies flat, so balls roll over it and every minigame stays as it is; it turns its
+  writing to whoever looks. The edge is a thin line on the table, and who crosses it rolls on over the table and fades.
