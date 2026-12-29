@@ -160,6 +160,61 @@ test "seven points end the game, and a saved end goes on the same" {
     assert events_of(mut g).contains(WON)
 }
 
+/// Three balls of each of two, side by side: `slot`'s nearest is `far[slot]` from the target along x.
+fn petanque_lay_all(mut g: Game, far: [f32; 2]) {
+    for slot in 0u32..2 {
+        for k in 0..3 {
+            petanque_lay(mut g, slot, far[slot.to_u64()], 0.2 * k.to_f32())
+        }
+    }
+}
+
+test "a shared lead after the last end brings one more end" {
+    let g = petanque_end(2, [0, 0, 0, 0])
+    g.round = 6
+    g.balls[0].score = 3
+    g.balls[1].score = 3
+    // Both equally near: nobody scores.
+    petanque_lay_all(mut g, [0.5, -0.5])
+    run(mut g, 1)
+    assert g.phase is .Over && events_of(mut g).contains(ROUND) && g.balls[0].tie == 0
+    run(mut g, 500)
+    assert g.phase is .Play && g.round == 7 && g.rounds() == 7
+}
+
+test "after the last possible end the nearer ball decides a shared lead" {
+    let g = petanque_end(2, [0, 0, 0, 0])
+    g.round = 8
+    // Slot 0 gets two points and draws level.
+    g.balls[1].score = 2
+    petanque_lay_all(mut g, [0.3, -0.45])
+    run(mut g, 1)
+    let points = g.balls[0].score
+    assert g.phase is .Over && events_of(mut g).contains(WON) && g.winner == 0
+    assert points == g.balls[1].score && g.balls[0].tie > g.balls[1].tie
+    let copy = Game.new(1)
+    assert copy.load(bytes_of(g)) && copy.balls[0].tie == g.balls[0].tie
+}
+
+test "every player opens about as many ends" {
+    for people in 2u32..=4 {
+        let opens: [u32; 4] = [0; 4]
+        for seed in 1u32..=400 {
+            let g = Game.new(seed)
+            assert g.choose(7, 0)
+            for _ in 0..people {
+                let _ = g.join(0)
+            }
+            assert g.start()
+            run(mut g, 181)
+            opens[g.turn.to_u64()] += 1
+        }
+        for i in 0..people.to_u64() {
+            assert opens[i] * people > 320 && opens[i] * people < 480
+        }
+    }
+}
+
 test "bots play whole games, the better ones score more, and they shoot and hit" {
     let total: [u32; 3] = [0; 3]
     let lost: u64 = 0
@@ -188,6 +243,6 @@ test "bots play whole games, the better ones score more, and they shoot and hit"
 }
 
 test "native play of petanque gives the recorded numbers" {
-    check_long_play(LongPlay { mode: 7, option: 0, long: 3.0, corner: 0.1, people: 2, bots: 3, sum: 1871390531 })
-    check_long_play(LongPlay { mode: 7, option: 0, long: 1.0, corner: 0.1, people: 3, bots: 2, sum: 3925018973 })
+    check_long_play(LongPlay { mode: 7, option: 0, long: 3.0, corner: 0.1, people: 2, bots: 3, sum: 3101956192 })
+    check_long_play(LongPlay { mode: 7, option: 0, long: 1.0, corner: 0.1, people: 3, bots: 2, sum: 385013706 })
 }

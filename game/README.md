@@ -156,11 +156,14 @@ What happens in several phases at once, or a round that never ends, is the usual
 | Things | `Thing` in `show`: `kind` is what the page draws; `solid` ones are walls and platforms with `bounce` |
 | Boards around, a dome | `m.walled`, `m.dome` |
 | Throwing | `m.controls = USES_THROW` and `m.throw`: balls in hand, throws in a round, speed, lift, closed ring, bounce, rolling (`core/throw.blood`) |
+| Standing over the arena | the closed ring of `clear: 0.0` already refuses a phone above the platform; `clear: -1.0` refuses none |
 | Loose balls | `g.loose[k]` with the body `g.bodies[SLOTS + k]`; `g.add_ball(..)`, `state` for a mark of your own, `g.is_still()`. After `play` places in the list change, `id` doesn't. A state from another phone can hold any loose balls, or none: look before `g.loose[0]` |
 | A ring in the air | `Thing { kind: RING, ring: true, y: .., high: tube, .. }`; `for p in g.passes`: ball `p.ball` fell through `things[p.ring]` |
 | Turns | `g.give_turn(slot, seconds)`, `g.turn`, `g.turn_left`; with a turn given only that one can throw |
 | Teams | `m.teams = true`; `g.side(i) == g.side(j)` |
-| Several rounds | `m.rounds = 3`, or 0: as many as players, and `g.turn` is somebody else at the start of each. Points stay, the most win in the end |
+| Several rounds | `m.rounds = 3`, or 0: as many as players, and `g.turn` is somebody else at the start of each. Points stay, the most win in the end. `m.enough` ends a series early, `m.extra` adds rounds while the lead is shared |
+| Loose balls of another size | `m.loose_size`: a ball's radius as a share of the others', from what the ball itself holds |
+| Where one throws from | `m.may_stand(g, i)`: false counts as too near, for a line of your own; show it yourself as a thing |
 | Chance | `g.random()`, `g.any_place(margin)`; nothing else, or phones disagree |
 | Events | `g.tell(kind, slot, other, strength)`, `g.tell_at(..)`; 10 to 29 are the mode's own |
 | Is it in play? | `g.is_up(i)` |
@@ -181,7 +184,8 @@ modes for touching, throwing, turns with teams, and the dome: good to copy from.
 | `won` | `fn(Game) -> Option<u32>` |
 | `goal`, `left`, `shrink` | `fn(Game) -> f32` |
 | `ball`, `trusts`, `starts`, `throw` | `fn(u32) -> f32`, `fn([u32]) -> bool`, `fn(Game) -> sim.Shape`, `fn(Game) -> Throw` |
-| Plain values | `least`, `most`, `controls`, `teams`, `rounds`, `walled`, `dome`, `options`, `numbers: [Tunable; 8]` (`UNUSED` fills), `memo`, `scores`, `score_unit`, `longest` |
+| `may_stand`, `loose_size`, `enough` | `fn(Game, u64) -> bool`, `fn(Loose) -> f32`, `fn(Game) -> bool` |
+| Plain values | `least`, `most`, `controls`, `teams`, `rounds`, `extra`, `walled`, `dome`, `options`, `numbers: [Tunable; 8]` (`UNUSED` fills), `memo`, `scores`, `score_unit`, `longest` |
 | `Thing` | `{ kind, state, shape, x, z, high, y, owner, progress, solid, ring, bounce }`; shapes: `sim.disc(r)`, `sim.Shape { hx, hz, corner }` |
 | `g.mark` | `(i, state: u32, progress: f32) -> Thing` |
 | `g.tell` | `(kind: u32, slot: u32, other: u32, strength: f32)`; `g.tell_at(.., x, y, z)` |
@@ -240,6 +244,8 @@ What `docs/plan.md` leaves to the core:
 - **`gm_start`** gives 0 with fewer or more players than `least` and `most`, and with teams when all are on one side.
   Without a team one is a side of one's own.
 - **`gm_team`** is taken in every mode and stays until the ball leaves; it counts where `teams` is true.
+- A bot's phone older than a second is put back around the platform: a mode that wants it elsewhere renews it more often.
+  The phones of a `LongPlay` stand at x 3, z within 1, which a line across a long arena may keep from ever throwing.
 - **`gm_phone`** takes only people's slots, places up to 15.9 and any direction that isn't 0. Bots stand around the platform
   in modes with `throw`; `gm_phones` shows them too.
 - **Saves** are version 6.

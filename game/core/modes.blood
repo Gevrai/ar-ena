@@ -40,6 +40,8 @@ pub struct Mode {
     pub loose_size: fn(Loose) -> f32
     /// May the player throw from where their phone is, beyond the closed ring?
     pub may_stand: fn(Game, u64) -> bool
+    /// So many more rounds, at most, while the lead is shared after the last one.
+    pub extra: u32
     /// Is a series of rounds over before its last one?
     pub enough: fn(Game) -> bool
     /// Boards around the platform that no ball gets over.
@@ -145,6 +147,7 @@ fn plain(id: u32) -> Mode {
         ball: usual_ball,
         loose_size: same_size,
         may_stand: anywhere,
+        extra: 0,
         enough: never,
         walled: false,
         dome: 0.0,

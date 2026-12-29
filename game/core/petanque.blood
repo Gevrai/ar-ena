@@ -12,6 +12,9 @@ fn petanque() -> Mode {
     m.controls = USES_THROW
     m.teams = true
     m.rounds = 6
+    // A shared lead brings one or two more ends; then the nearest ball of the last one decides.
+    m.extra = PETANQUE_EXTRA
+    m.ties = true
     m.ball = petanque_ball
     m.loose_size = petanque_size
     m.walled = true
@@ -39,6 +42,8 @@ fn petanque() -> Mode {
     m.wish = petanque_wish
     m
 }
+
+const PETANQUE_EXTRA: u32 = 2
 
 const PETANQUE_GOAL: u64 = 0
 const PETANQUE_TURN: u64 = 1
@@ -75,6 +80,8 @@ const PETANQUE_TARGET: f32 = 0.6
 const PETANQUE_BACK: f32 = 0.4
 const PETANQUE_NEAR: f32 = 0.4
 const PETANQUE_FAR: f32 = 0.7
+/// The draw for who opens an end: every number of players up to 8 divides it.
+const PETANQUE_DRAWS: u32 = 840
 /// Longest wait for balls to lie still, in steps.
 const PETANQUE_PATIENCE: u32 = 600
 /// Distance of a side without a ball in the court.
@@ -135,7 +142,7 @@ fn petanque_throw(g: Game) -> Throw {
 }
 
 fn petanque_trusts(memo: [u32]) -> bool {
-    memo[PETANQUE_OPENS] < 16 && memo[PETANQUE_ROLL] <= PETANQUE_PATIENCE && memo[PETANQUE_DONE] <= 1
+    memo[PETANQUE_OPENS] < PETANQUE_DRAWS && memo[PETANQUE_ROLL] <= PETANQUE_PATIENCE && memo[PETANQUE_DONE] <= 1
         && memo[PETANQUE_SCORER] <= NOBODY && memo[PETANQUE_NEAREST] <= NOBODY
 }
 
@@ -169,7 +176,7 @@ fn petanque_begin(mut g: Game) {
     let x: f32 = 0.0
     let z: f32 = 0.5
     if g.phase is .Countdown {
-        g.memo[PETANQUE_OPENS] = g.draw() >> 28
+        g.memo[PETANQUE_OPENS] = g.draw() % PETANQUE_DRAWS
         x = g.random() - 0.5
         z = PETANQUE_NEAR + (PETANQUE_FAR - PETANQUE_NEAR) * g.random()
     }
@@ -212,9 +219,15 @@ fn petanque_next(g: Game) -> u32 {
     let quota = petanque_quota(g)
     let next = NOBODY
     let least: f32 = 0.0
+    let players = std.num.max(g.count(), 1)
+    let seat: u32 = 0
     for i in 0..SLOTS {
         let b = g.balls[i]
-        if !b.used || b.lives == 0 { continue }
+        if !b.used { continue }
+        // Whose turn it is among equals goes round from the one drawn for this end.
+        let turns = (seat + g.memo[PETANQUE_OPENS]) % players
+        seat += 1
+        if b.lives == 0 { continue }
         let side = g.side(i)
         let used: u32 = 0
         for k in 0..SLOTS {
@@ -222,7 +235,7 @@ fn petanque_next(g: Game) -> u32 {
         }
         if used >= quota || b.throws >= quota { continue }
         // The smallest goes: first throws before all others, then by distance, then by throws, then by turns.
-        let rank = (used * 4096 + b.throws * 64 + (i.to_u32() + g.memo[PETANQUE_OPENS]) % 16).to_f32()
+        let rank = (used * 4096 + b.throws * 64 + turns).to_f32()
         if b.throws > 0 {
             let gap = if petanque_best(g, side, false) is .Some(k) { petanque_gap(g, k) } else { PETANQUE_NONE }
             rank += (100.0 - gap) * 1000000.0
@@ -255,7 +268,20 @@ fn petanque_score(mut g: Game) {
             g.award(i, points)
         }
     }
+    if g.round >= g.rules().rounds + PETANQUE_EXTRA { petanque_break_ties(mut g) }
     g.tell(PETANQUE_POINTS, g.memo[PETANQUE_SCORER], NOBODY, points.to_f32())
+}
+
+/// After the last end there can be: of sides with equal points the one with the nearer ball wins.
+fn petanque_break_ties(mut g: Game) {
+    for i in 0..SLOTS {
+        if !g.balls[i].used { continue }
+        let side = g.side(i)
+        let .Some(k) = petanque_best(g, side, false) else { continue }
+        // Once for the side: with the one whose ball it is. The nearer, the higher.
+        if g.loose[k].owner != i.to_u32() { continue }
+        g.balls[i].tie = 65535 - std.num.min((petanque_gap(g, k) * 1000.0).to_u32(), 65534)
+    }
 }
 
 /// Bots stand behind the line, side by side, and look at the target.

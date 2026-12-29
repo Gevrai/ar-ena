@@ -91,13 +91,17 @@ fn Game.is_unserved(g: Game, slot: u32) -> bool { g.balls[slot.to_u64()].used &&
 /// How many rounds the series has. It follows who comes and goes when everybody has a turn.
 pub fn Game.rounds(g: Game) -> u32 {
     let rounds = g.rules().rounds
-    if rounds > 0 { return rounds }
+    // More than planned after a tie.
+    if rounds > 0 { return std.num.max(rounds, g.round) }
     g.round + g.unserved()
 }
 
 fn Game.is_last(g: Game) -> bool {
-    let enough = g.rules().enough
-    !g.is_series() || g.round >= g.rounds() || enough(g)
+    let mode = g.rules()
+    let enough = mode.enough
+    if !g.is_series() || enough(g) { return true }
+    let planned = if mode.rounds > 0 { mode.rounds } else { g.rounds() }
+    g.round >= planned && (g.round >= planned + mode.extra || g.leader() is .Some(_))
 }
 
 /// A round goes on with this many sides: two, or one in a minigame that one can play alone.
