@@ -1,0 +1,87 @@
+namespace game
+
+/// A round with `n` people at rest, slot 0 it.
+priv fn with_it(n: u32) -> Game {
+    let g = Game.new(5)
+    for _ in 0..n {
+        let _ = g.join(0)
+    }
+    assert g.choose(4, 0) && g.start()
+    run(mut g, 181)
+    assert how_many(events_of(mut g), TAG_NEW) == (n + 4) / 5
+    g.memo[TAG_HOLDER] = 0
+    for i in 0..n.to_u64() {
+        let angle = i.to_f32() / n.to_f32() * std.f32.TAU
+        put_ball(mut g, i, std.f32.cos(angle) * 0.7, std.f32.sin(angle) * 0.7, 0.0, 0.0)
+    }
+    g
+}
+
+priv fn together(mut g: Game, steps: u32) {
+    for _ in 0..steps {
+        put_ball(mut g, 0, 0.0, 0.0, 0.0, 0.0)
+        put_ball(mut g, 1, g.radius() * 1.9, 0.0, 0.0, 0.0)
+        g.step()
+    }
+}
+
+test "a touch hands it on, and not straight back" {
+    let g = with_it(3)
+    together(mut g, 1)
+    assert tag_is(g, 1) && !tag_is(g, 0) && events_of(mut g).contains(TAG_TAGGED)
+    assert g.things[0].owner == 1 && g.things[0].state == 3
+    together(mut g, 55)
+    assert tag_is(g, 1) && how_many(events_of(mut g), TAG_TAGGED) == 0
+    together(mut g, 10)
+    assert how_many(events_of(mut g), TAG_TAGGED) == 1
+}
+
+test "time counts only for who is on the arena and not it; falling keeps it" {
+    let g = with_it(3)
+    let before = [g.balls[0].score, g.balls[1].score, g.balls[2].score]
+    put_ball(mut g, 2, 3.0, 0.0, 0.0, 0.0)
+    run(mut g, 60)
+    assert g.balls[0].score == before[0] && g.balls[1].score == before[1] + 60 && g.balls[2].score < before[2] + 10
+    put_ball(mut g, 0, 3.0, 0.0, 0.0, 0.0)
+    run(mut g, 30)
+    assert tag_is(g, 0) && g.balls[0].lives > 0 && g.balls[0].score == before[0]
+}
+
+test "many players have several who are it; who leaves is replaced" {
+    let g = with_it(12)
+    assert g.things.len() == 3
+    g.leave(0)
+    run(mut g, 1)
+    assert !tag_is(g, 0) && g.things.len() == 3 && events_of(mut g).contains(TAG_NEW)
+}
+
+test "the round ends after its time; most points win, and a tie goes on" {
+    let g = with_it(3)
+    g.balls[1].score = 100
+    g.balls[2].score = 100
+    g.played = tag_end(g)
+    put_ball(mut g, 0, 0.0, 0.0, 0.0, 0.0)
+    put_ball(mut g, 1, 0.4, 0.4, 0.0, 0.0)
+    put_ball(mut g, 2, -0.4, -0.4, 0.0, 0.0)
+    run(mut g, 5)
+    assert g.phase is .Play && tag_left(g) > 0.0
+    g.balls[1].score += 1
+    run(mut g, 1)
+    assert g.phase is .Over && g.winner == 1
+}
+
+test "a tie that nothing breaks ends without a winner" {
+    let g = with_it(3)
+    g.balls[1].score = 100
+    g.balls[2].score = 100
+    g.played = tag_end(g) + sim.ticks(20.0) - 3
+    put_ball(mut g, 0, 0.0, 0.0, 0.0, 0.0)
+    put_ball(mut g, 1, 0.4, 0.4, 0.0, 0.0)
+    put_ball(mut g, 2, -0.4, -0.4, 0.0, 0.0)
+    run(mut g, 5)
+    assert g.phase is .Over && g.winner == NOBODY
+}
+
+test "native play of tag gives the recorded numbers" {
+    check_long_play(LongPlay { mode: 4, option: 0, long: 1.5, corner: 0.6, people: 3, bots: 5, sum: 3303267687 })
+}

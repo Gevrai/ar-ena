@@ -5,7 +5,7 @@ what is needed to add a minigame ("mode" in the code).
 
 ## Add a minigame
 1. **Number and key**: the next free number up to 25, never one that was used before; 26 to 31 are for trials. Given so
-   far: 0 sumo, 1 hill, 2 bomb. Add yours here. The key is a short word and names the files.
+   far: 0 sumo, 1 hill, 2 bomb, 4 tag. Add yours here. The key is a short word and names the files.
 2. **`core/<key>.blood`** with `fn <key>() -> Mode`: begin with `plain(number)` and replace what differs. `Mode` in
    `core/modes.blood` explains every place. All names in the file begin with the key: there is one namespace.
 3. **One line** in `mode_of` (`core/modes.blood`): `2 => .Some(coins())`.
