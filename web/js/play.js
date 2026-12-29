@@ -8,6 +8,7 @@ import { USUAL, ownSize, shapeOf, withLength } from './sides.js';
 import { pageOf, optionOf } from './modes/list.js';
 import { RemoteGame } from './remote.js';
 import { Lobby } from './lobby.js';
+import { Picker, Pictures } from './picker.js';
 import { Night } from './night.js';
 import { TeamRow } from './teams.js';
 import { wordCss } from './skins.js';
@@ -86,7 +87,11 @@ export class GameScreen {
     $('figures').checked = load('figures', true);
     $('figures').onchange = () => save('figures', $('figures').checked);
     this.night = new Night({ wish: w => this.remote.wish(w), build: () => this.lobby.open('night'), close: () => this.lobby.open(''), still: () => this.still });
-    this.lobby = new Lobby({ wish: w => this.remote.wish(w), set, skin: w => this.dress(w), pictures: (c, size) => this.drawing.pictures(c, size), night: this.night });
+    this.pictures = new Pictures((c, size) => this.drawing.pictures(c, size));
+    this.lobby = new Lobby({ wish: w => this.remote.wish(w), set, skin: w => this.dress(w), pictures: this.pictures, night: this.night });
+    this.soloSkin = new Picker($('soloColors'), $('soloPatterns'), this.pictures, w => this.dress(w));
+    this.drawing.marbles().then(names => { for (const p of [this.lobby.picker, this.soloSkin]) p.named(names); }).catch(() => {});
+    this.drawing.onmarbles = () => { this.pictures.forget(); if (this.remote && this.remote.room && this.lobby.tab) this.lobby.draw(); else if (!$('soloSheet').hidden) this.soloSkin.show(this.skin.color, this.skin.pattern); };
     this.soloTeam = new TeamRow($('soloTeams'), team => { this.local.join(team); save('team', team); this.shown = ''; });
     document.addEventListener('visibilitychange', () => { if (this.remote) { if (document.hidden) this.remote.sleep(); else this.remote.wake(); } });
     $('left').onchange = () => { save('left', $('left').checked); this.hand($('left').checked); };
@@ -199,7 +204,7 @@ export class GameScreen {
     this.soloSizes.show(choice);
   }
 
-  choosing(on) { $('soloSheet').hidden = !on; $('choose').setAttribute('aria-expanded', String(on)); $('card').classList.toggle('choosing', on); if (on) this.panels(); }
+  choosing(on) { $('soloSheet').hidden = !on; $('choose').setAttribute('aria-expanded', String(on)); $('card').classList.toggle('choosing', on); if (on) { this.panels(); this.soloSkin.show(this.skin.color, this.skin.pattern); } }
 
   // Without AR: from where this player looks, in radians around the table.
   get side() { const { page, source } = this; return page && page.heading && source && this.g ? page.heading(this.g, source.me) : 0; }
@@ -263,7 +268,7 @@ export class GameScreen {
   }
 
   // Remembered as wished; if somebody else was faster, the list of players tells the colour it became.
-  dress(what) { Object.assign(this.skin, what); for (const k in what) save(k, what[k]); this.remote.wish(what); }
+  dress(what) { Object.assign(this.skin, what); for (const k in what) save(k, what[k]); if (this.remote) this.remote.wish(what); else { this.dressBots(); this.soloSkin.show(this.skin.color, this.skin.pattern); this.shown = ''; } }
 
   hand(left) { $('left').checked = this.controls.left = left; $('game').classList.toggle('left', left); }
 

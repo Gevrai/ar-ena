@@ -1,0 +1,5 @@
+Package {
+    name: "marbles"
+    caps: []
+    deps: [Dep { name: "shape" }]
+}

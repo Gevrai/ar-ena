@@ -114,7 +114,7 @@ const loop = now => {
     gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); // waits for the chip
     const N = look.now, wanted = [...new Set(look.standing.map(s => s.mesh))];
     window.stats = { calls: look.calls, triangles: look.triangles, level: look.level };
-    if (N && form.theme.value && N.theme.key === form.theme.value && (!value('level') || N.level === +value('level')) && N.made && N.made.long === value('long') && N.made.corner === value('corner') && !wanted.includes(null) && (window.shown = (window.shown || 0) + 1) > 2) { window.done = true; return; }
+    if (N && look.painted && form.theme.value && N.theme.key === form.theme.value && (!value('level') || N.level === +value('level')) && N.made && N.made.long === value('long') && N.made.corner === value('corner') && !wanted.includes(null) && (window.shown = (window.shown || 0) + 1) > 2) { window.done = true; return; }
     requestAnimationFrame(loop);
     return;
   }

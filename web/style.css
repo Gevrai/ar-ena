@@ -131,11 +131,13 @@ h1 { margin: 0; font-size: 44px; line-height: 1.1; letter-spacing: 1px; color: #
 #people .away { opacity: .45; }
 .cells { display: flex; flex-wrap: wrap; }
 .cells + .cells { margin-top: 8px; padding-top: 8px; border-top: 1px solid #2a3a5c; }
-#sheet .cells button { position: relative; width: 12.5%; height: 46px; min-height: 0; padding: 0; border: 0; border-radius: 10px; background: none; }
+#sheet .cells button, #soloSheet .cells button { position: relative; width: 12.5%; height: 46px; min-height: 0; padding: 0; border: 0; border-radius: 10px; background: none; }
 .cells i { width: 36px; height: 36px; border-radius: 50%; }
-.cells canvas { width: 38px; height: 38px; }
-#sheet .cells button[aria-pressed=true] { box-shadow: inset 0 0 0 3px #fff; }
-#sheet .cells button:disabled { opacity: 1; }
+.cells canvas { width: 50px; height: 50px; }
+#sheet .marbles button, #soloSheet .marbles button { width: 16.66%; height: 56px; }
+#soloSkin { margin: 4px 0 12px; } #soloSkin p { margin: 0 0 4px; }
+#sheet .cells button[aria-pressed=true], #soloSheet .cells button[aria-pressed=true] { box-shadow: inset 0 0 0 3px #fff; }
+#sheet .cells button:disabled, #soloSheet .cells button:disabled { opacity: 1; }
 /* Taken by somebody else: small, with a stroke through it. */
 .cells button:disabled i { width: 22px; height: 22px; opacity: .6; }
 .cells button:disabled::after { content: ''; position: absolute; left: 50%; top: 50%; width: 36px; height: 3px; margin: -1px 0 0 -18px; background: #eaf6ff; transform: rotate(-45deg); }

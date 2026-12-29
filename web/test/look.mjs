@@ -105,6 +105,12 @@ for (const t of process.argv.includes('--drawn') ? [] : themes) {
   check('junk gives nothing and no trap', no && junk && small && !x.lk_sizes(h, p, 5) && !x.lk_text(99, 0, p, 9) && !x.lk_numbers(1, p, 3) && !x.lk_picture(1, 5000, 0, p, 64) && !x.lk_picture(1, 4, 9, p, 64) && models.arena(1, 1, 1, 1, NaN) === null);
 }
 
+{
+  const { names, numbers } = models.marbles(), x = models.x, p = x.blood_alloc(256, 16) >>> 0;
+  check('16 kinds of marble with names and numbers', names.length === 16 && new Set(names).size === 16 && numbers.length === 256 && numbers.every(Number.isFinite), names.join());
+  check('junk marbles give nothing', !x.lk_marble_name(16, p, 64) && !x.lk_marble_numbers(99, p, 64) && !x.lk_marble_numbers(1, p, 15) && !x.lk_marble(16, 8, p, 256) && !x.lk_marble(1, 128, p, 256) && !x.lk_marble(1, 4, p, 256) && x.lk_marble(1, 8, p, 256) === 8);
+}
+
 if (!process.argv.includes('--models')) {
   const { Browser, serve, until, sleep } = await import('./tools.mjs'), port = +process.env.PORT || 20038;
   const site = await serve(here('../'), port), b = await Browser.open([]);
@@ -124,7 +130,7 @@ if (!process.argv.includes('--models')) {
     }
     // Boards of the core are the wall: with `walls` and in the lobby they still stand once, where the core has them.
     await run('theme=garden&level=1&long=3&corner=0.1&size=0.06&things=boules&walls=1&shrink=0&strength=1&dark=0');
-    const once = await p.eval('[look.standing.map(s => [s.kind, s.hy]), look.loose.length, look.balls.n]');
+    const once = await p.eval('[look.standing.map(s => [s.kind, s.hy]), look.loose.length, look.balls.n + look.bladed.n]');
     check('boards are drawn once, a wall of state 1 as a line, loose balls like the others', once[0].length === 2 && once[0][0][0] === 81 && once[0][1][0] === 6 && Math.abs(once[0][1][1] - 0.045) < 1e-6 && once[1] === 10 && once[2] === 16, JSON.stringify(once));
     const rolled = await p.eval(`(() => { const q0 = [...look.roll(99, 0, 0, 0, 0.1)], q1 = [...look.roll(99, 0.1 * 2 * Math.PI, 0, 0, 0.1)], half = [...look.roll(99, 0.3 * Math.PI, 0, 0, 0.1)], dot = (a, b) => Math.abs(a.reduce((s, v, i) => s + v * b[i], 0)); return [dot(q0, q1), dot(q0, half)]; })()`);
     check('a loose ball is turned by its way: once around after its girth', rolled[0] > 0.9999 && rolled[1] < 0.5, JSON.stringify(rolled));
@@ -136,6 +142,8 @@ if (!process.argv.includes('--models')) {
     check('sharp corners stay sharp', await p.eval('look.values.arena[2] === 0 && look.values.arena[0] === 0.75'));
     const strip = await p.eval('(() => { const i = look.pictures(3, 32); let n = 0; for (let k = 3; k < i.data.length; k += 4) n += i.data[k] > 0; return [i.width, i.height, n / (i.width * i.height), look.gl.getError()]; })()');
     check('pictures of the skins', strip[0] === 512 && strip[1] === 32 && strip[2] > 0.5 && strip[2] < 0.75 && !strip[3], JSON.stringify(strip));
+    const kinds = await p.eval("(() => { const n = new Set(), i = look.pictures(3, 32), sum = k => { let s = 0; for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) s = (s * 31 + i.data[(y * 512 + k * 32 + x) * 4 + 1]) % 1000003; return s; }; for (let k = 0; k < 16; k++) n.add(sum(k)); return n.size; })()");
+    check('16 marbles that differ', kinds === 16, String(kinds));
     const alone = await p.eval("(async () => { const { Builder } = await import('./js/look-build.js'), W = window.Worker; window.Worker = undefined; try { const b = new Builder(); return [!b.worker, (await b.ask('themes')).length, (await b.ask('arena', 1, 1, 1, 0, 0.2)).parts[1] > 0]; } finally { window.Worker = W; } })()");
     check('works without a worker too', alone[0] && alone[1] === themes.length && alone[2], JSON.stringify(alone));
     check('nothing in the browser\'s log', !p.errors.length, p.errors.join('\n').slice(0, 800));

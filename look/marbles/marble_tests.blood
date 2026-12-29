@@ -1,0 +1,33 @@
+namespace marbles
+
+test "a picture unfolds and folds back, also beyond its edge" {
+    for i in 0u32..441 {
+        let u = (i % 21).to_f32() / 10.0 - 1.0
+        let v = (i / 21).to_f32() / 10.0 - 1.0
+        let p = unfolded(u * 0.99, v * 0.99)
+        let (x, z) = folded(p)
+        assert std.f32.abs(x - u * 0.99) < 0.001 && std.f32.abs(z - v * 0.99) < 0.001
+        // A step over the edge is a small step on the ball.
+        let a = unfolded(0.995, v * 0.99)
+        let b = unfolded(1.005, v * 0.99)
+        assert a.dot(b) > 0.998
+    }
+}
+
+test "every kind: a name, 16 numbers, and mostly the player's own colour" {
+    let list = all()
+    assert list.len() == 16
+    let out: Vec<u8> = Vec.filled(64 * 64 * 4, 0u8)
+    for k in 0u32..16 {
+        let m = list[k.to_u64()]
+        assert m.name.len() > 2 && m.deep >= 0.7 && m.deep <= 1.0 && m.vanes <= 4
+        assert paint(k, 64, mut out) == 64
+        let own: u64 = 0
+        for i in 0u64..64 * 64 {
+            let covered = std.num.max(out[i * 4], out[i * 4 + 1]).to_u64() * out[i * 4 + 3].to_u64() / 255
+            own += 255 - covered
+        }
+        assert own / (64 * 64) > 255 * 55 / 100
+    }
+    assert paint(16, 64, mut out) == 0 && paint(0, 128, mut out) == 0 && paint(0, 0, mut out) == 0
+}
