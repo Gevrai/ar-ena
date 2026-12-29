@@ -193,3 +193,12 @@ decided. Never delete an entry; write a new one that replaces it.
 - "any reason why these models arent written in blood ?" No good one: the pictures were a quick trial in JavaScript. When
   the themes are built for the game, shapes and calculated surfaces are written in Blood; JavaScript only hands them to
   WebGL, and shaders stay GLSL.
+
+## 2026-12-29 — Codes, installing, whole screen: as built
+- Codes go through PeerJS's free service, in its own message format and without its library. It sees each phone's internet
+  address, the code and the addresses in the wifi; no names. No STUN: both phones must be in the same wifi or hotspot.
+- In AR on Android the phone's bar can't be hidden (Chrome keeps it while a page uses the AR camera), so the page keeps
+  clear of it. On the iPhone, "Add to Home Screen" is the way to a whole screen.
+- The start page shows a version. An installed page takes a new version only as a whole, never during a game.
+- GitHub Pages: the workflow is there and starts only by hand. On the free plan it needs a public repository; the user
+  hasn't decided.
