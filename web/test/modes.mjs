@@ -616,8 +616,8 @@ const endOf = async (pages, name) => {
 };
 
 if (PETANQUE) {
-  for (const name of ['camera', 'xr']) await test(name === 'xr' ? 'xr-petanque' : 'near-petanque', `Petanque in ${name === 'xr' ? 'WebXR' : 'the camera view'}: turns, the board, and which end to throw from`, async () => {
-    const inject = await XR(), other = await XR(Math.PI), spies = name === 'xr' ? inject.xr : inject.cam;
+  for (const name of ['camera', 'xr']) await test(name === 'xr' ? 'xr-petanque' : 'near-petanque', `Petanque in ${name === 'xr' ? 'WebXR' : 'the camera view'}: turns, the board, and which side to throw from`, async () => {
+    const inject = await XR(), other = await XR(Math.PI), spies = name === 'xr' ? inject.xr : other.cam;
     {
       const p = await open(FILES + 'v/', { ...camera, mode: PETANQUE.mode, bots: 1, level: 2 }, { inject: [faster(3), ...spies], width: 360, height: 640 });
       await p.eval(`document.getElementById('playGame').click()`);
@@ -626,21 +626,20 @@ if (PETANQUE) {
       await p.click('go'); await is(p, 2);
       await until('the board', () => p.shown('board'));
       assert.equal(await p.shown('mine'), false);
-      // The first end is thrown from the side where this phone isn't: said at once, and nothing charges in front of the line.
       const go = async (views, i) => { const v = JSON.parse(/window.__xr = (.*);$/m.exec(views)[1]).views[0]; await p.eval(`(() => { __xr.views.push(${JSON.stringify(v)}); __xr.phase = ${i}; })()`); };
       await until('my turn', () => myTurn(p), 60000);
-      await until('the warning', async () => /walk to the other end/i.test(await p.text('small')));
-      await press(p, 'throwButton', 'down'); await sleep(700);
-      assert.equal((await own(p))[14], 0, 'no charge in front of the line');
-      await press(p, 'throwButton', 'up');
-      await sleep(200); await shot(p, `${name}-petanque-front`);
-      if (name === 'xr') {
+      if (name === 'xr') { // stands on the wrong side: said at once, and nothing charges in front of the line
+        await until('the warning', async () => /walk to the other side/i.test(await p.text('small')));
+        await press(p, 'throwButton', 'down'); await sleep(700);
+        assert.equal((await own(p))[14], 0, 'no charge in front of the line');
+        await press(p, 'throwButton', 'up');
+        await sleep(200); await shot(p, `${name}-petanque-front`);
         await go(other.xr[2], 1);
         await until('free', async () => /^Your turn/.test(await p.text('small')), 20000);
-        await bowl(p, 'xr-petanque-other-end');
+        await bowl(p, 'xr-petanque-other-side');
         await endOf([p]);
-        await go(inject.xr[2], 2);
-      } else await until('the second end', async () => (await view(p))[13] === 2, 90000); // its throws are lost, one after the other
+        assert.match(await p.text('small'), /^(?!Walk)/); // the next end is thrown from the same place
+      }
       await shot(p, `${name}-petanque-points`);
       await bowl(p, `${name}-petanque-charge`);
       for (let i = 0; i < 3; i++) { await sleep(500); await shot(p, `${name}-petanque-thrown-${i}`); }

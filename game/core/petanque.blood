@@ -3,7 +3,7 @@ namespace game
 // Petanque: a small target ball lies in the far part of a long court. Everybody slings one ball from their phone, from
 // behind a line, then the side that is farther from the target throws next, until all balls are used up. The side with
 // the nearest ball gets a point for each of its balls that is nearer than the best of the others. Each round, an "end",
-// is thrown from the other end of the court.
+// is thrown from the same side of the court.
 
 fn petanque() -> Mode {
     let m = plain(7)
@@ -95,10 +95,7 @@ fn petanque_ball(players: u32) -> f32 { 0.5 * usual_ball(players) }
 
 fn petanque_size(l: Loose) -> f32 { if l.owner == NOBODY { PETANQUE_TARGET } else { 1.0 } }
 
-/// 1 for the first end and every other one, -1 for those thrown from the other end.
-fn petanque_way(g: Game) -> f32 { if g.round > 0 && g.round % 2 == 0 { -1.0 } else { 1.0 } }
-
-fn petanque_may_stand(g: Game, i: u64) -> bool { g.phones[i].z * petanque_way(g) <= -PETANQUE_BACK * g.long }
+fn petanque_may_stand(g: Game, i: u64) -> bool { g.phones[i].z <= -PETANQUE_BACK * g.long }
 
 /// So many balls a side has in an end: 3 with two sides, 2 with three or four, 1 with more, for each member of the biggest
 /// side, but not more than 16 balls in all where that can be.
@@ -181,7 +178,7 @@ fn petanque_begin(mut g: Game) {
         z = PETANQUE_NEAR + (PETANQUE_FAR - PETANQUE_NEAR) * g.random()
     }
     g.memo[PETANQUE_X] = sim.to_word(x * g.wide, sim.PLACE_GRID)
-    g.memo[PETANQUE_Z] = sim.to_word(z * g.long * petanque_way(g), sim.PLACE_GRID)
+    g.memo[PETANQUE_Z] = sim.to_word(z * g.long, sim.PLACE_GRID)
     petanque_put(mut g)
 }
 
@@ -286,7 +283,6 @@ fn petanque_break_ties(mut g: Game) {
 
 /// Bots stand behind the line, side by side, and look at the target.
 fn petanque_place(mut g: Game) {
-    let way = petanque_way(g)
     for i in 0..SLOTS {
         let b = g.balls[i]
         if !b.used || b.level == 0 || b.charging || b.charge > 0 { continue }
@@ -294,8 +290,8 @@ fn petanque_place(mut g: Game) {
         let across = i.to_f32() * 0.618
         // Near together on a wide court, so that none has a much longer way.
         let x = ((across - std.f32.floor(across)) * 2.0 - 1.0) * g.wide.min(1.5)
-        let z = -way * (PETANQUE_BACK * g.long + 0.3 + (i % 3).to_f32() * 0.25)
-        let _ = g.set_phone(i, x, 1.6, z, -x, -1.6, way * g.long * 0.5 - z)
+        let z = -PETANQUE_BACK * g.long - 0.3 - (i % 3).to_f32() * 0.25
+        let _ = g.set_phone(i, x, 1.6, z, -x, -1.6, g.long * 0.5 - z)
     }
 }
 
@@ -360,7 +356,7 @@ fn petanque_left(g: Game) -> f32 { g.turn_left.to_f32() / 60.0 }
 /// The line across the court, flat and no obstacle, and a mark over the nearest ball.
 fn petanque_show(g: Game, mut things: Vec<Thing>) {
     let line = sim.Shape { hx: g.platform().hx, hz: 0.012, corner: 0.0 }
-    things.push(Thing { kind: WALL, state: 1, shape: line, x: 0.0, z: -petanque_way(g) * PETANQUE_BACK * g.long, high: 0.006, solid: false })
+    things.push(Thing { kind: WALL, state: 1, shape: line, x: 0.0, z: -PETANQUE_BACK * g.long, high: 0.006, solid: false })
     if petanque_nearest(g) is .Some(k) { things.push(g.mark(SLOTS + k, 0, 0.0)) }
 }
 
