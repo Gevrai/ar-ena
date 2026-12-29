@@ -1,0 +1,42 @@
+namespace themes
+
+// Birthday cake: soft, plopping, little bells.
+
+fn cake() -> Theme {
+    Theme {
+        key: "cake",
+        ball: synth.Body { tone: [1.0, 2.0, 3.1, 4.3], gain: [1.0, 0.25, 0.1, 0.04], ring: [0.11, 0.06, 0.04, 0.02] },
+        pitch: 540.0,
+        click: 1600.0,
+        snap: 0.25,
+        // A small bell.
+        bell: synth.Body { tone: [1.0, 2.76, 5.4, 2.01], gain: [1.0, 0.4, 0.14, 0.3], ring: [0.42, 0.22, 0.1, 0.25] },
+        tune: 1047.0,
+        air: 1300.0,
+        ground: 300.0,
+        roll: 480.0,
+        narrow: 0.7,
+        own: cake_own,
+    }
+}
+
+/// A plop: the pitch of a bubble, rising fast as it closes.
+fn cake_plop(mut s: Vec<synth.Layer>, at: f32, freq: f32, gain: f32) {
+    s.push(synth.Layer { at, freq, to: freq * 2.3, glide: 0.035, gain, attack: 0.003, decay: 0.11 })
+}
+
+fn cake_own(sound: u32, mut s: Vec<synth.Layer>) -> bool {
+    match sound {
+        1 => {
+            cake_plop(mut s, 0.0, 430.0, 1.0)
+            synth.puff(mut s, 0.0, 0.3, 1500.0, 1.0, 0.015)
+        }
+        2 => {
+            cake_plop(mut s, 0.0, 300.0, 1.0)
+            synth.puff(mut s, 0.0, 0.5, 700.0, 0.8, 0.07)
+        }
+        3 => { cake_plop(mut s, 0.0, 520.0, 1.0) }
+        _ => return false,
+    }
+    true
+}
