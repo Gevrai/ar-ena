@@ -90,3 +90,17 @@ The whole computer vision part, in Blood, as WebAssembly for the phone's browser
 ## 2026-12-28: what is not Blood, and why
 The pages (camera, sensors, WebXR, drawing, touch) are JavaScript: the browser offers these only there. The part that
 calls the Blood module is 69 lines. Shell scripts start things; Node runs the checks in a browser.
+
+## 2026-12-29: first run on real phones
+Android phone (Motorola, WebXR with camera access) looking at a 43.6 mm tracker on an old phone's screen, first 17
+seconds of metrics. The detector is Blood; reading the picture from the graphics chip is the browser's part.
+
+| Measure | Value |
+|---|---|
+| Find the tracker in one 288x640 picture, median | 1.7 ms |
+| Read that picture from the graphics chip, median | 15.9 ms |
+| Tracker found, median second | 100% of the pictures looked at |
+| Drawing | 30 pictures a second |
+| Trembling of the arena, median | 0.8 mm, 0.1 degrees |
+
+- Blood's TLS 1.3 server works with real phones, after the certificate warning.
