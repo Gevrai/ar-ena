@@ -1,4 +1,5 @@
-// A game that runs elsewhere: on the server or in a host's phone, reached through a link (link.js). Same use as LocalGame in game.js; messages as in
+// A game that runs elsewhere: on the server or in a host's phone, reached through a link (link.js).
+// Same use as LocalGame in game.js; messages as in
 // docs/plan.md, "Playing together". Nothing here touches the page, so it also runs in the tests without a browser.
 //
 // The core runs here too, a little ahead of the server: by as much as an input needs to get there. So an input counts

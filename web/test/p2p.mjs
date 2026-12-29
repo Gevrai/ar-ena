@@ -1,19 +1,20 @@
 // Tests of playing phone to phone: pages that talk over real WebRTC, with nothing but static files from a server:
 // `node web/test/p2p.mjs [part ...]`. $CHROMIUM must be set. Ports: PORT (20034) for the files, and four for the bad lines (udp.mjs, UDP_PORT, 20035 on).
 //   --shots DIR   keep the screenshots there
-// Parts, all by default: play, lost, away, bye, busy, wrong, measure (only numbers).
+// Parts, all by default: play, camera, lost, away, bye, busy, wrong, half. Numbers: p2p-lag.mjs.
 import assert from 'node:assert/strict';
 import { writeFile, mkdir } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { serve, Browser, until, sleep } from './tools.mjs';
 import { udpLine } from './udp.mjs';
+import { read, write, OFFER, ANSWER } from '../js/invite.js';
 
 const here = dirname(fileURLToPath(import.meta.url)), at = process.argv.indexOf('--shots'), shotDir = at > 0 ? process.argv[at + 1] : null;
 const parts = process.argv.slice(2).filter((a, i, l) => a !== '--shots' && l[i - 1] !== '--shots'), wanted = p => !parts.length || parts.includes(p);
 const PORT = +process.env.PORT || 20034, UDP = +process.env.UDP_PORT || 20035, ORIGIN = `http://localhost:${PORT}`;
 let failed = 0, browser, lines = [];
-const files = await serve(join(here, '..'), PORT);
+const files = await serve(join(here, '..'), PORT, join(here, '../wasm/track.wasm'));
 const test = async (part, name, f) => {
   if (!wanted(part)) return;
   const t = Date.now();
@@ -68,7 +69,7 @@ const quiet = (...pages) => pages.forEach(p => assert.deepEqual(p.errors.filter(
 const small = p => p.text('small');
 
 if (shotDir) await mkdir(shotDir, { recursive: true });
-browser = await Browser.open([]);
+browser = await Browser.open(['--use-fake-ui-for-media-stream']);
 
 const run = async () => {
 await test('play', 'host and two guests: names, skins, sizes, start, a round, result, back to the lobby, somebody who comes late', async () => {
@@ -121,6 +122,22 @@ await test('play', 'host and two guests: names, skins, sizes, start, a round, re
   await until('away', () => g.eval(`document.querySelectorAll('#people .away').length === 1`), 3000);
   assert.deepEqual(files.site('static').refused.filter(r => r !== 'GET api/live'), [], 'something asked for a server');
   quiet(h, g, c, d);
+});
+
+await test('camera', 'with the camera: opened for the addresses, then for the game; invited from within the AR view; telemetry when a server is there', async () => {
+  const h = await host({ name: 'Ada', way: 'camera' }, { site: 'a' }), g = await open({ name: 'Bo', color: 3, way: 'camera' }, { site: 'a' });
+  await enter(h);
+  const texts = await meet(h, g);
+  assert.ok(texts.every(t => t.length === 96), texts.map(t => t.length).join());
+  assert.ok(await h.eval(`document.getElementById('ar').contains(document.getElementById('meet'))`));
+  await enter(g); await h.click('meetClose');
+  await until('both', async () => (await count(g)) === '2' && (await count(h)) === '2');
+  assert.ok(await g.eval(`document.getElementById('video').videoWidth > 0`));
+  const { batches } = files.site('a');
+  const m = await until('the host’s numbers', () => batches.findLast(b => b.name === 'Ada' && b.m.host_guests === 1 && b.m.host_steps > 40)?.m), o = await until('the guest’s', () => batches.findLast(b => b.name === 'Bo' && b.m.ping_ms !== undefined && b.m.room_players === 2)?.m);
+  for (const n of ['host_step_ms_p95', 'host_turn_ms_p95', 'host_ms', 'host_late_ms_max', 'host_out_bytes', 'host_states_dropped', 'ping_ms', 'room_players']) assert.equal(typeof m[n], 'number', n);
+  assert.equal(o.host_steps, undefined);
+  quiet(h, g);
 });
 
 await test('lost', 'a guest cut off for 4 and for 12 seconds, page loaded again: the same place', async () => {
@@ -187,7 +204,7 @@ await test('away', 'host hidden: the others play on; host’s page frozen: they 
   quiet(h, g);
 });
 
-await test('bye', 'host leaves; host closes the page; host vanishes: all are told', async () => {
+await test('bye', 'host leaves; host closes the page: the guests are told', async () => {
   for (const how of ['leaves', 'closes']) {
     const h = await host({ name: 'Ada' }), g = await open({ name: 'Bo', color: 3 });
     await meet(h, g); await enter(h); await enter(g);
@@ -235,6 +252,17 @@ await test('wrong', 'wrong texts: plain words, and the right one still works', a
   await h.click('meetClose'); // back to the start: the room is gone, and the guest learns it
   await until('told', async () => /is gone/.test(await g.text('meetSays')));
   quiet(h, g);
+});
+
+await test('half', 'the address of one phone is enough, as with a hotspot that doesn’t know its own', async () => {
+  for (const side of ['guest', 'host']) {
+    const h = await host({ name: 'Ada' }), g = await open({ name: 'Bo' });
+    let told = '', given = '';
+    const line = { offer: t => { told = t; given = side === 'guest' ? write({ ...read(t, OFFER), places: [] }) : t; return given; },
+      answer: t => { const d = read(t, ANSWER, given); return write(side === 'host' ? { ...d, places: [] } : d, told); } };
+    await meet(h, g, line);
+    quiet(h, g);
+  }
 });
 };
 try { await run(); } finally { await browser.close(); files.close(); }

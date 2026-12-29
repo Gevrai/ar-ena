@@ -102,8 +102,8 @@ const parted = (text, buttons) => {
 const together = {
   seat(code, token) { const { phone } = seat; seat.code = code; try { sessionStorage.setItem('ar-ena.seat', JSON.stringify({ code, token, phone })); } catch (e) { /* private mode */ } if (!phone) address(code); },
   refused(code) {
-    const text = (REFUSED[code] || REFUSED.busy)();
-    parted(text, code => (text === REFUSED.version() ? [['Load the page again', () => location.reload()]] : code ? [['Try again', () => playWith(code, what)]] : [['Try again', () => playWith('', what)]]));
+    const old = code === 'version';
+    parted((REFUSED[code] || REFUSED.busy)(), code => (old ? [['Load the page again', () => location.reload()]] : code ? [['Try again', () => playWith(code, what)]] : [['Try again', () => playWith('', what)]]));
   },
   gone(before) {
     if (seat && seat.phone) { parted(seat.way.left ? 'The host has ended the game.' : 'The connection to the host’s phone is gone. If the game still runs there, both phones have to exchange their texts again.'); return; }

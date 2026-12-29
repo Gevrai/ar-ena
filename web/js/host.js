@@ -125,9 +125,9 @@ export class HostRoom {
     if (this.over) return;
     const t = now(), due = Math.round((t - this.start) / STEP) - this.steps;
     if (t - this.before > MOST_LATE * STEP) for (const g of this.guests) g.heard = t; // asleep: what they said still waits
+    this.late = Math.max(this.late, t - this.before - STEP);
     this.before = t;
     if (due > 0) {
-      this.late = Math.max(this.late, t - this.start - (this.steps + 1) * STEP);
       if (due > MOST_LATE) { this.start = t; this.steps = 0; } else this.steps += due;
       for (let i = 0; i < Math.min(due, MOST_LATE); i++) {
         const a = now();
