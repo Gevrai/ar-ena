@@ -215,7 +215,7 @@ The same for every minigame that throws; a mode gives only the numbers of `Throw
   moment. At 0 it is a miss: event `MISS`, no throw is used, and only a new press charges again. The same without an event when
   one can no longer throw meanwhile (too near, turn over; a mode does it with `g.call_off(i)`).
 - **The dotted line** (`Game.hand_of`) is the flight itself, computed ahead for `AHEAD` = 0.3 s: at full power about a third of
-  the way, and shorter with less.
+  the way, and shorter with less. It knows things, but no other balls: what the ball hits in that time doesn't bend the line.
 - **Choosing `lift`**: 0.9 keeps the ball in sight. With more it rises over the upper edge of a phone held sideways.
 - **Low and rolling** (`ringer`): `lift` 0.2, `bounce` 0.1, and `slow` more than half of `fast`. The ball starts at the height of
   the phone, so a weak throw comes down short: with `slow` 4 and `fast` 9 half of all throws fell beside the arena. Try heights
