@@ -58,3 +58,10 @@ decided. Never delete an entry; write a new one that replaces it.
   first, made so that the same code runs on the dedicated server and in a host phone.
 - **The platform is solid in the middle** (orchestrator): the drawing lies over the camera picture, so it never hides
   the tracker from the detector.
+
+## 2026-12-29 — Camera mode keeps improving (user)
+- **Camera mode uses the motion sensors as far as they help**: the gyroscope (already does), and the accelerometer for
+  very small corrections. The user also asks for following details of the room, as Google's AR does.
+- Proposed order (orchestrator), after the mirrored-code fix because it touches the same files: 1. the accelerometer
+  and the last speed to bridge short losses, up to about 0.3 s; 2. following details on the table around the tracker,
+  in Blood. A full map of the room as in ARCore is not planned.
