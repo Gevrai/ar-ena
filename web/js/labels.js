@@ -1,9 +1,10 @@
-// Names over the balls, with the lives they have left. The names come from other people: they are only painted on a
+// Names over the balls and over the players' figures, with a number in front: the lives they have left, or their score. The names come from other people: they are only painted on a
 // canvas, never put into the page. One draw call; a label is painted again only when its text changes.
 import { program } from './gpu.js';
-import { HEAD, EACH, SLOTS, OUT, FALLING, WAITING } from './game.js';
+import { SLOTS } from './game.js';
 import { COLORS, css } from './skins.js';
 
+const ALL = SLOTS * 2; // a label for each ball and each figure
 const W = 384, H = 64, COLUMNS = 2, ROWS = SLOTS / COLUMNS; // one label in the texture
 const FONT = 40, LONGEST = 262; // of a name, in texture pixels: about 12 letters
 const LEAST = 17, MOST = 25;    // height on the screen, CSS pixels: readable from everywhere, never larger than needed
@@ -34,7 +35,7 @@ export class Labels {
     buffer(new Float32Array([-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1]), gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, 0);
-    this.data = new Float32Array(SLOTS * 9);
+    this.data = new Float32Array(ALL * 9);
     this.buf = buffer(this.data, gl.DYNAMIC_DRAW);
     [[4, 0], [4, 16], [1, 32]].forEach(([n, at], i) => { gl.enableVertexAttribArray(i + 1); gl.vertexAttribPointer(i + 1, n, gl.FLOAT, false, 36, at); gl.vertexAttribDivisor(i + 1, 1); });
     gl.bindVertexArray(null);
@@ -45,18 +46,17 @@ export class Labels {
     const c = document.createElement('canvas');
     c.width = W; c.height = H;
     this.ctx = c.getContext('2d');
-    this.names = new Array(SLOTS).fill(''); this.lives = new Int32Array(SLOTS).fill(-1); this.colors = new Int32Array(SLOTS);
+    this.names = new Array(SLOTS).fill(''); this.badges = new Array(SLOTS).fill(-1); this.colors = new Int32Array(SLOTS);
     this.wide = new Float32Array(SLOTS);   // width of each label by its height, 0 for one to paint
-    this.lift = new Float32Array(SLOTS);   // how far each one had to move up, in its heights
-    this.order = new Int32Array(SLOTS); this.far = new Float32Array(SLOTS);
-    this.x = new Float32Array(SLOTS); this.y = new Float32Array(SLOTS); this.h = new Float32Array(SLOTS); this.seen = new Float32Array(SLOTS);
+    this.lift = new Float32Array(ALL);    // how far each one had to move up, in its heights
+    this.order = new Int32Array(ALL); this.here = new Uint8Array(ALL);
+    [this.far, this.x, this.y, this.h] = [0, 0, 0, 0].map(() => new Float32Array(ALL));
+    this.pool = Array.from({ length: ALL }, () => ({})); this.items = [];
     this.dirty = false;
   }
 
-  name(slot, name, color) { if (this.names[slot] !== name || this.colors[slot] !== color) { this.names[slot] = name; this.colors[slot] = color; this.wide[slot] = 0; } }
-
   paint(i) {
-    const { gl, ctx } = this, name = this.names[i], lives = this.lives[i], color = this.colors[i], [r, g, b] = COLORS[color];
+    const { gl, ctx } = this, name = this.names[i], number = String(Math.max(0, this.badges[i])), color = this.colors[i], [r, g, b] = COLORS[color];
     ctx.clearRect(0, 0, W, H);
     ctx.font = `600 ${FONT}px system-ui, -apple-system, "Noto Sans", sans-serif`;
     ctx.textBaseline = 'middle';
@@ -67,7 +67,9 @@ export class Labels {
     pill(8, 9, badge, badge, css(color));
     ctx.fillStyle = 0.3 * r + 0.59 * g + 0.11 * b > 0.45 ? '#04061a' : '#fff';
     ctx.textAlign = 'center';
-    ctx.fillText(String(Math.max(0, lives)), 8 + badge / 2, H / 2 + 2);
+    if (number.length > 1) ctx.font = ctx.font.replace(`${FONT}px`, `${number.length > 2 ? 22 : 30}px`);
+    ctx.fillText(number, 8 + badge / 2, H / 2 + 2);
+    ctx.font = `600 ${FONT}px system-ui, -apple-system, "Noto Sans", sans-serif`;
     ctx.fillStyle = '#fff';
     ctx.textAlign = 'left';
     ctx.save(); // some scripts draw outside their measured width
@@ -83,24 +85,31 @@ export class Labels {
     this.dirty = true;
   }
 
+  // What is said this time: names and colours by slot, and the number in front of each name (lives, seconds, points).
+  begin(names, colors, badges) {
+    this.items.length = 0;
+    for (let i = 0; i < SLOTS; i++) if (this.names[i] !== names[i] || this.colors[i] !== colors[i] || this.badges[i] !== badges[i]) { this.names[i] = names[i]; this.colors[i] = colors[i]; this.badges[i] = badges[i]; this.wide[i] = 0; }
+  }
+
+  // A label over a ball at a place. id: 0 to 31, the same one next time; seen: 0 to 1; arrow: height of what stands on top of the ball.
+  add(id, slot, x, y, z, r, seen, arrow) { const e = this.pool[id]; Object.assign(e, { id, slot, x, y, z, r, seen, arrow }); this.items.push(e); }
+
   // v: the view with the game's unit in it; metres: the size of that unit. sw, sh: the screen in CSS pixels.
-  draw(proj, v, metres, strength, g, me, sw, sh) {
-    const { gl, order, far, x, y, h, wide, lift, seen, data } = this, r = g[5];
+  draw(proj, v, metres, strength, sw, sh) {
+    const { gl, order, far, x, y, h, wide, lift, data } = this;
     let n = 0;
-    for (let i = 0; i < SLOTS; i++) {
-      const s = HEAD + i * EACH, state = g[s + 3], lives = g[s + 2];
-      if (!g[s] || state === OUT || state === WAITING || !this.names[i]) { lift[i] = 0; continue; }
-      seen[i] = state === FALLING ? Math.min(1, Math.max(0, 1 + g[s + 5])) : 1;
-      if (this.lives[i] !== lives) { this.lives[i] = lives; wide[i] = 0; }
-      if (!seen[i]) continue;
+    this.here.fill(0);
+    for (const e of this.items) {
+      const { id: i, slot, x: X, y: Y, z: Z, r } = e;
+      if (!this.names[slot] || !e.seen) continue;
+      this.here[i] = 1;
       // The middle of the ball on the screen, and the height of its picture. The own one has the arrow on top.
-      const X = g[s + 4], Y = g[s + 5], Z = g[s + 6];
       const cx = v[0] * X + v[4] * Y + v[8] * Z + v[12], cy = v[1] * X + v[5] * Y + v[9] * Z + v[13], cz = v[2] * X + v[6] * Y + v[10] * Z + v[14];
       if (cz > -0.03) continue; // beside or behind the eye
       const px = proj[5] / -cz * sh / 2, ball = r * metres * px;
       let top = (proj[5] * cy + proj[9] * cz) / -cz * sh / 2 + ball;
-      if (i === me) { const up = r * 3.4, ty = cy + v[5] * up, tz = cz + v[6] * up; if (tz < -0.03) top = Math.max(top, (proj[5] * ty + proj[9] * tz) / -tz * sh / 2 + ball * 0.3); }
-      if (!wide[i]) this.paint(i);
+      if (e.arrow) { const up = e.arrow, ty = cy + v[5] * up, tz = cz + v[6] * up; if (tz < -0.03) top = Math.max(top, (proj[5] * ty + proj[9] * tz) / -tz * sh / 2 + ball * 0.3); }
+      if (!wide[slot]) this.paint(slot);
       h[i] = Math.min(MOST, Math.max(LEAST, ball * 0.9));
       x[i] = (proj[0] * cx + proj[8] * cz) / -cz * sw / 2;
       y[i] = top + GAP + h[i] / 2;
@@ -109,6 +118,7 @@ export class Labels {
       for (; k > 0 && far[order[k - 1]] > far[i]; k--) order[k] = order[k - 1];
       order[k] = i;
     }
+    for (let i = 0; i < ALL; i++) if (!this.here[i]) lift[i] = 0;
     // The near ones stay right over their balls; one behind that would be covered moves up a little.
     for (let a = 1; a < n; a++) {
       const i = order[a];
@@ -117,7 +127,7 @@ export class Labels {
         let hit = false;
         for (let b = 0; b < a; b++) {
           const j = order[b], close = (h[i] + h[j]) / 2, at = y[i] + up - y[j] - lift[j] * h[j];
-          if (Math.abs(x[i] - x[j]) < (h[i] * wide[i] + h[j] * wide[j]) / 2 && Math.abs(at) < close - 0.5) { up += close - at; hit = true; }
+          if (Math.abs(x[i] - x[j]) < (h[i] * wide[i % SLOTS] + h[j] * wide[j % SLOTS]) / 2 && Math.abs(at) < close - 0.5) { up += close - at; hit = true; }
         }
         if (!hit) break;
       }
@@ -127,10 +137,10 @@ export class Labels {
     if (!n) return 0;
     if (this.dirty) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tex); gl.generateMipmap(gl.TEXTURE_2D); this.dirty = false; }
     for (let k = 0; k < n; k++) { // the farthest first
-      const i = order[n - 1 - k], o = k * 9, w = h[i] * wide[i];
+      const i = order[n - 1 - k], slot = i % SLOTS, o = k * 9, w = h[i] * wide[slot];
       data[o] = x[i] * 2 / sw; data[o + 1] = (y[i] + lift[i] * h[i]) * 2 / sh; data[o + 2] = w / sw; data[o + 3] = h[i] / sh;
-      data[o + 4] = (i % COLUMNS) / COLUMNS; data[o + 5] = (i / COLUMNS | 0) / ROWS; data[o + 6] = wide[i] * H / (W * COLUMNS); data[o + 7] = 1 / ROWS;
-      data[o + 8] = seen[i] * strength;
+      data[o + 4] = (slot % COLUMNS) / COLUMNS; data[o + 5] = (slot / COLUMNS | 0) / ROWS; data[o + 6] = wide[slot] * H / (W * COLUMNS); data[o + 7] = 1 / ROWS;
+      data[o + 8] = this.pool[i].seen * strength;
     }
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
     gl.bufferData(gl.ARRAY_BUFFER, data.byteLength, gl.DYNAMIC_DRAW);

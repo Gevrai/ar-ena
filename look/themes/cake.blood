@@ -1,0 +1,293 @@
+namespace themes
+
+// Birthday cake: the arena is the icing on top. Piped cream on the edge, layers of cake at the side, and candles and
+// cherries on a plate around it.
+
+const PINK: shape.Color = shape.Color { r: 1.0, g: 0.77, b: 0.82 }
+const FROSTING: shape.Color = shape.Color { r: 1.0, g: 0.965, b: 0.925 }
+const CHERRY: shape.Color = shape.Color { r: 0.82, g: 0.07, b: 0.22 }
+
+fn cake() -> Theme {
+    Theme {
+        number: 5,
+        key: "cake",
+        name: "Birthday cake",
+        high: 0.2,
+        sun: shape.at(-0.75, 1.1, -0.3),
+        bright: Light {
+            sun: shape.Color { r: 0.88, g: 0.84, b: 0.78 },
+            sky: shape.Color { r: 0.54, g: 0.54, b: 0.58 },
+            ground: shape.Color { r: 0.46, g: 0.4, b: 0.38 },
+        },
+        dark: Light {
+            sun: shape.Color { r: 0.56, g: 0.4, b: 0.29 },
+            sky: shape.Color { r: 0.24, g: 0.21, b: 0.26 },
+            ground: shape.Color { r: 0.2, g: 0.13, b: 0.11 },
+        },
+        main: shape.color(0xe8456f),
+        trim: FROSTING,
+        glow: shape.color(0xffb04a),
+        mirror: 0.16,
+        bounce: shape.Color { r: 0.24, g: 0.16, b: 0.17 },
+        wall: 0.2,
+        shader: CAKE_SHADER,
+        tile: marbled,
+        arena: cake_arena,
+        thing: cake_thing,
+    }
+}
+
+const ICING: u32 = shape.OWN
+const LAYERS: u32 = shape.OWN + 1
+const PIPED: u32 = shape.OWN + 2
+const CANDLE: u32 = shape.OWN + 3
+const PLATE: u32 = shape.OWN + 4
+
+/// Broad swirls of the icing, then the crumb of the sponge.
+fn marbled(u: f32, v: f32) -> shape.Dot {
+    shape.Dot {
+        r: shape.Grain { across: 3, down: 3, layers: 4, seed: 41 }.value(u, v),
+        g: shape.Grain { across: 24, down: 24, layers: 3, seed: 43 }.value(u, v),
+    }
+}
+
+fn cake_arena(a: shape.Arena, mut m: shape.Mesh) {
+    let edge = a.edge(m)
+    m.ink(PINK, ICING, 0.0)
+    m.cap(edge, shape.step(-0.006, 0.0))
+    // The side: what is icing and what is sponge is up to the shader.
+    m.ink(PINK, LAYERS, 0.0)
+    m.sweep(edge, [shape.step(0.0, -0.184), shape.step(0.0, -0.006), shape.step(-0.006, 0.0)], false)
+    let bead: f32 = match m.detail { 0 => 0.036, 1 => 0.03, _ => 0.027 }
+    piped(a, mut m, bead, 0.0, 0.022, m.pick(5, 6, 7))
+    // The string at the foot is seen less.
+    piped(a, mut m, bead * 1.5, -0.17, 0.014, 4)
+    plate(a, mut m)
+    trimmings(a, mut m)
+}
+
+/// Where a station is while the arena is at its full size.
+fn full_size(a: shape.Arena, s: shape.Station) -> shape.Flat {
+    shape.flat(s.fx * (1.0 - a.corner) + s.ux * a.corner, s.fz * (a.long - a.corner) + s.uz * a.corner)
+}
+
+fn apart(p: shape.Flat, q: shape.Flat) -> bool { std.f32.hypot(p.x - q.x, p.y - q.y) > 0.000_1 }
+
+/// A string of cream shells along the edge, thick and thin by turns. Its outside is where the edge is.
+fn piped(a: shape.Arena, mut m: shape.Mesh, step: f32, y: f32, thick: f32, sides: u32) {
+    let way = a.around(step)
+    let before: Vec<u16> = []
+    let n = way.len()
+    // The thickness changes only where the way goes on: on a disc, two quarters meet in one place.
+    let count: u64 = 0
+    let first = full_size(a, way[0])
+    let last = first
+    m.ink(FROSTING, PIPED, 0.0)
+    for i in 0..n {
+        let here = full_size(a, way[i])
+        if apart(here, last) { count += 1 }
+        last = here
+        let r = if count % 3 == 0 || !apart(here, first) { thick * 0.45 } else { thick }
+        let now: Vec<u16> = Vec.with_capacity(sides.to_u64() + 1)
+        for k in 0..=sides {
+            let (s, c) = std.f32.sin_cos((k % sides).to_f32() / sides.to_f32() * std.f32.TAU)
+            now.push(m.on(way[i], shape.step(c * r - thick, y + s * r), shape.flat(c, s)))
+        }
+        if i > 0 {
+            for k in 0..sides.to_u64() {
+                m.face4(before[k], before[k + 1], now[k + 1], now[k])
+            }
+        }
+        before = now
+    }
+}
+
+/// White china with a golden rim. It stays when the cake gets smaller.
+fn plate(a: shape.Arena, mut m: shape.Mesh) {
+    let steps = m.pick(9, 12, 16)
+    let gold = shape.color(0xeab85a)
+    let out = a.room
+    m.ink(gold, shape.GLOSS, 0.0)
+    m.prism(shape.rounded(1.0 + out, a.long + out, a.corner + out, steps), 0.0, 0.0,
+        shape.Block { low: -0.2, high: -0.187, bevel: 0.006, side: gold })
+    let inner = out - 0.02
+    let white = shape.color(0xf7f6f2)
+    m.ink(white, PLATE, 0.0)
+    m.prism(shape.rounded(1.0 + inner, a.long + inner, a.corner + inner, steps), 0.0, 0.0,
+        shape.Block { low: -0.19, high: -0.18, bevel: 0.004, side: white })
+}
+
+/// Candles and cherries by turns, each on a swirl of cream, evenly around the cake.
+fn trimmings(a: shape.Arena, mut m: shape.Mesh) {
+    let wide = ((a.room - 0.035) * 0.5).min(0.085)
+    if wide < 0.02 { return }
+    let far = 0.008 + wide + (a.room - 0.035 - wide * 2.0).max(0.0) * 0.5
+    let way = a.around(0.04)
+    let spots: Vec<shape.Flat> = Vec.with_capacity(way.len())
+    for s in way {
+        spots.push(shape.flat(s.fx * (1.0 - a.corner) + s.ux * (a.corner + far),
+            s.fz * (a.long - a.corner) + s.uz * (a.corner + far)))
+    }
+    let length: f32 = 0.0
+    for i in 1..spots.len() {
+        length += std.f32.hypot(spots[i].x - spots[i - 1].x, spots[i].y - spots[i - 1].y)
+    }
+    let n = std.num.clamp((length / 0.5).to_u32(), 8, 16) / 2 * 2
+    let gone: f32 = 0.0
+    let k: u32 = 0
+    for i in 1..spots.len() {
+        let p = spots[i - 1]
+        let q = spots[i]
+        let piece = std.f32.hypot(q.x - p.x, q.y - p.y)
+        while k < n && gone + piece >= (k.to_f32() + 0.5) / n.to_f32() * length {
+            let t = ((k.to_f32() + 0.5) / n.to_f32() * length - gone) / piece.max(0.000_001)
+            let foot = shape.at(p.x + (q.x - p.x) * t, -0.181, p.y + (q.y - p.y) * t)
+            swirl(mut m, foot, wide, k.to_f32())
+            if k % 2 == 0 { candle(mut m, foot, wide / 0.085, k / 2) } else { cherry(mut m, foot, wide / 0.085) }
+            k += 1
+        }
+        gone += piece
+    }
+}
+
+/// Cream out of a star nozzle: six ridges that turn as they rise.
+fn swirl(mut m: shape.Mesh, foot: shape.Point, wide: f32, turn: f32) {
+    let around = m.pick(12, 18, 24)
+    let rings = m.pick(3, 5, 7)
+    m.ink(FROSTING, PIPED, 0.0)
+    let before: Vec<u16> = []
+    for i in 0..=rings {
+        let t = i.to_f32() / rings.to_f32()
+        let thick = wide * (1.0 - t * t * 0.9) * (1.0 + 0.2 * std.f32.sin(t * 3.1))
+        let now: Vec<u16> = Vec.with_capacity(around.to_u64() + 1)
+        for k in 0..=around {
+            let angle = (k % around).to_f32() / around.to_f32() * std.f32.TAU
+            let (s, c) = std.f32.sin_cos(angle)
+            let (rs, rc) = std.f32.sin_cos(angle * 6.0 + t * 5.0 + turn)
+            let r = thick * (1.0 + 0.16 * rc)
+            let normal = shape.at(c - s * rs * 0.7, 0.35 + t, s + c * rs * 0.7).unit()
+            now.push(m.corner(shape.at(foot.x + c * r, foot.y + t * wide * 1.15, foot.z + s * r), normal))
+        }
+        if i > 0 {
+            for k in 0..around.to_u64() {
+                m.face4(before[k], now[k], now[k + 1], before[k + 1])
+            }
+        }
+        before = now
+    }
+    // The tip is closed.
+    let top = m.corner(shape.at(foot.x, foot.y + wide * 1.3, foot.z), shape.at(0.0, 1.0, 0.0))
+    for k in 0..around.to_u64() {
+        m.face(before[k], top, before[k + 1])
+    }
+}
+
+fn candle(mut m: shape.Mesh, foot: shape.Point, size: f32, which: u32) {
+    let color = match which % 4 { 0 => shape.color(0xff5f8a), 1 => shape.color(0x3fc2a8), 2 => shape.color(0x6b7df0), _ => shape.color(0xffb52e) }
+    let around = m.pick(6, 8, 12)
+    let low = foot.y + 0.07 * size
+    let top = foot.y + 0.19 * size
+    m.place(shape.Frame { move_by: shape.at(foot.x, 0.0, foot.z) })
+    m.ink(color, CANDLE, 0.0)
+    m.lathe([shape.ring(0.019 * size, low), shape.ring(0.019 * size, top), shape.ring(0.0, top + 0.003)], around, 0.0)
+    m.ink(shape.color(0x3a2a22), shape.MATT, 0.0)
+    m.tube([shape.at(0.0, top, 0.0), shape.at(0.002, top + 0.016 * size, 0.0)], 0.0035 * size, 0.003 * size, 4)
+    m.place_back()
+    let fire = shape.at(foot.x, top + 0.035 * size, foot.z)
+    m.effects.push(shape.Effect { kind: shape.FLAME, place: fire, color: shape.color(0xff9a2e), size: 0.034 * size })
+    m.effects.push(shape.Effect { kind: shape.SHINE, place: fire, color: shape.color(0xffb050), size: 0.12 * size, strength: 0.4 })
+}
+
+fn cherry(mut m: shape.Mesh, foot: shape.Point, size: f32) {
+    let middle = shape.at(foot.x, foot.y + 0.115 * size, foot.z)
+    m.ink(CHERRY, shape.GLOSS, 0.0)
+    m.ball(middle, 0.046 * size, m.pick(8, 12, 18), 0.0)
+    m.ink(shape.color(0x5d7a34), shape.MATT, 0.0)
+    m.tube([
+        middle.plus(shape.at(0.0, 0.04 * size, 0.0)), middle.plus(shape.at(0.012 * size, 0.08 * size, 0.0)),
+        middle.plus(shape.at(0.042 * size, 0.1 * size, 0.008 * size)),
+    ], 0.0055 * size, 0.0045 * size, m.pick(3, 4, 5))
+}
+
+fn cake_thing(kind: u32, mut m: shape.Mesh) -> bool {
+    match kind {
+        // A candy cane around the cake.
+        BOARDS => {
+            let edge = m.edge()
+            m.ink(CHERRY, shape.STRIPES, 0.0)
+            m.bar(edge, shape.high_step(0.014, 0.0, 1.0), 0.013, m.pick(5, 6, 8), false)
+            m.part = shape.CLEAR_PART
+            m.ink(FROSTING, shape.CLEAR, 0.12)
+            m.sweep(edge, [shape.high_step(0.014, 0.0, -1.0), shape.high_step(0.014, -0.013, 1.0)], false)
+            true
+        }
+        // The plain bomb, and a red ring at the foot of the ball: on pale icing a glow alone is hardly seen.
+        BOMB => {
+            bomb(mut m)
+            m.ink(shape.color(0xf0142e), shape.GLOW, 1.0)
+            warning(mut m)
+            true
+        }
+        _ => false
+    }
+}
+
+fn warning(mut m: shape.Mesh) {
+    let n = m.pick(16, 24, 32)
+    let up = shape.at(0.0, 1.0, 0.0)
+    let p0: u16 = 0
+    let p1: u16 = 0
+    for k in 0..=n {
+        let (s, c) = std.f32.sin_cos((k % n).to_f32() / n.to_f32() * std.f32.TAU)
+        // As wide as the ball, and a fixed piece more.
+        let q0 = m.spot(shape.Spot { ux: c, uz: s, share: -0.95, off: shape.at(c * 0.018, 0.0, s * 0.018) }, up)
+        let q1 = m.spot(shape.Spot { ux: c, uz: s, share: -0.95, off: shape.at(c * 0.055, 0.0, s * 0.055) }, up)
+        if k > 0 { m.face4(p0, q0, q1, p1) }
+        p0 = q0
+        p1 = q1
+    }
+}
+
+const CAKE_SHADER: str = r#"
+float dice(vec2 q) { return fract(sin(dot(q, vec2(127.1, 311.7))) * 43758.5453); }
+vec3 sprinkles(vec3 k, vec2 x, float keep) {
+  vec2 q = x * 13., g = floor(q); float h = dice(g), j = dice(g + 7.), l = dice(g + 19.); if (h > keep) return k;
+  vec2 o = q - g - .5 - (vec2(j, l) - .5) * .4; float an = l * 40.; o = mat2(cos(an), sin(an), -sin(an), cos(an)) * o;
+  o.x -= clamp(o.x, -.19, .19); float d = length(o), f = fwidth(q.x) + fwidth(q.y);
+  float t = floor(j * 5.); vec3 s = t < 1. ? S(1., .30, .50) : t < 2. ? S(1., .76, .18) : t < 3. ? S(.22, .74, .64) : t < 4. ? S(.42, .50, .94) : S(1., .98, .93);
+  return mix(k, s, smoothstep(.075 + f * .6, .075 - f * .4, d));
+}
+vec3 surface(int m, vec3 N, vec3 v) {
+  float s = sun(p, N), a = open(p); vec3 q = reflect(-v, N);
+  if (m == 8) {
+    vec4 t = tile(p.xz * .55); float d = -edge(p.xz);
+    vec3 k = mix(S(1., .83, .87), S(1., .755, .815), smoothstep(.3, .7, t.r));
+    // a thin line of cream in the middle, sprinkles towards the edge
+    float an = atan(p.z, p.x), r = length(p.xz) - .3 - .02 * cos(an * 12.), f = fwidth(r) + .001;
+    k = mix(k, S(1., .97, .95), smoothstep(.009 + f, .009, abs(r)));
+    k = sprinkles(k, p.xz, .7 * smoothstep(.42, .14, d) * step(.075, d));
+    k *= mix(.86, 1., smoothstep(.03, .09, d));
+    vec3 wave = vec3(tile(p.xz * .4).r - .5, 0., tile(p.xz * .4 + .5).r - .5) * .09;
+    return lit(k, N, s, a) + (window(normalize(q + wave)) * .17 + fres(N, v) * .12) * sunCol * mix(1., .6, dark);
+  }
+  if (m == 9) {
+    vec2 d = abs(p.xz) - (arena.xy - arena.z); float r = max(length(d), 1e-3), w = d.x > 0. && d.y > 0. ? atan(d.y, d.x) * r : d.x > 0. ? d.y : 1.5708 * d.y - d.x;
+    float cell = w / .09, h = dice(vec2(floor(cell), 3.)), x = (fract(cell) - .5) * .09, half_ = .019 + .009 * dice(vec2(floor(cell), 8.));
+    float deep = .034 + .006 * sin(w * 37.), tongue = abs(x) < half_ ? .02 + .085 * h * h + sqrt(half_ * half_ - x * x) : 0.;
+    deep = max(deep, tongue); float below = -p.y - deep, f = fwidth(p.y) + .0005;
+    float wob = .006 * sin(w * 23.) + .004 * sin(w * 61. + 1.), y = p.y + wob; vec4 t = tile(vec2(w * .9, p.y * 3.));
+    vec3 k = mix(S(.98, .80, .50), S(.86, .60, .30), smoothstep(.35, .65, t.g)) * (.82 + .36 * tile(vec2(w * 3., p.y * 9.)).g);
+    k = mix(k, S(1., .97, .90), max(smoothstep(.014 + f, .014, abs(y + .075)), smoothstep(.011 + f, .011, abs(y + .15))));
+    float jam = smoothstep(.015 + f, .015, abs(y + .112)); k = mix(k, S(.80, .08, .22), jam);
+    k *= mix(.62, 1., smoothstep(0., .02, below));
+    float ice = smoothstep(f, -f, below); vec3 side = normalize(vec3(-N.z, 0., N.x) + 1e-4);
+    vec3 n = normalize(N + side * (tongue >= deep ? x / half_ * .55 : 0.) + vec3(0., smoothstep(-.016, 0., below) * -.6, 0.));
+    k = mix(k, S(1., .76, .82), ice); n = normalize(mix(N, n, ice));
+    return lit(k, n, sun(p, n), mix(a, 1., .4)) + window(reflect(-v, n)) * .2 * ice * sunCol + window(q) * .15 * jam;
+  }
+  if (m == 10) return lit(c, N, s, mix(a, 1., .6)) + c * sunCol * .1 + window(q) * .12 * sunCol;
+  if (m == 11) { float t = fract(atan(N.x, N.z) / 6.2832 + p.y * 24.); return lit(mix(c, vec3(.92), smoothstep(.45, .52, t) * smoothstep(1., .93, t)), N, s, mix(a, 1., .5)) + window(q) * .3 * sunCol; }
+  return lit(c, N, s, a) + (window(q) * .3 + fres(N, v) * .2) * sunCol * mix(1., .6, dark);
+}
+vec3 spill(vec2 p) { return S(1., .62, .26) * .16 * dark * exp(-max(0., edge(p) - .25) * 3.5); }
+"#

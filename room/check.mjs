@@ -83,14 +83,16 @@ const take = h => {
   const m = memory().slice(data, data + n);
   return { peer: new DataView(m.buffer).getUint32(0, true), flags: m[4], body: m.subarray(5), all: m };
 };
-const input = (i, a, b, dashes, jumps) => {
-  const v = new DataView(new ArrayBuffer(16));
+// place: of the phone, six numbers, in some of the inputs.
+const input = (i, a, b, dashes, jumps, place = []) => {
+  const v = new DataView(new ArrayBuffer(16 + place.length * 4));
+  place.forEach((p, k) => v.setFloat32(16 + k * 4, p, true));
   v.setUint8(0, 2); v.setUint32(1, i, true); v.setFloat32(5, a, true); v.setFloat32(9, b, true); v.setUint8(14, dashes); v.setUint8(15, jumps);
   return new Uint8Array(v.buffer);
 };
 const codeIn = body => JSON.parse(new TextDecoder().decode(body.subarray(1))).room;
 const TOKEN2 = Buffer.from(chance(2).subarray(0, 16)).toString('hex');
-const hello = (peer, token = '') => json(1, `{"v":1,"name":"P${peer}","color":${peer},"token":"${token}"}`);
+const hello = (peer, token = '') => json(1, `{"v":2,"name":"P${peer}","color":${peer},"token":"${token}"}`);
 
 // ---- same
 if (wanted('same')) {
@@ -106,9 +108,10 @@ if (wanted('same')) {
     for (let peer = 1; peer <= 3; peer++) {
       const r = next();
       if (r % 90 === 0) dashes = (dashes + 1) & 255;
-      receive(h, peer, input(i, ((r >> 8) & 255) / 256 - 0.5, ((r >> 16) & 255) / 256 - 0.5, dashes, dashes >> 1));
+      receive(h, peer, input(i, ((r >> 8) & 255) / 256 - 0.5, ((r >> 16) & 255) / 256 - 0.5, dashes, dashes >> 1, i % 6 === peer ? [0, 1, 2, 3, 4, 5].map(k => ((r >> k) & 255) / 16 - 8) : []));
     }
-    if (i === 10) receive(h, 1, json(3, '{"bots":3,"bot_level":3,"lives":2,"diameter_cm":33.3}'));
+    if (i === 10) receive(h, 1, json(3, '{"bots":3,"bot_level":3,"lives":2,"width_cm":33.3}'));
+    if (i === 20) receive(h, 1, json(3, '{"mode":1,"option":1,"length_cm":51.5,"corners":0.4}'));
     if (i % 400 === 200) receive(h, 1, json(3, '{"start":true}'));
     if (i % 100 === 50) receive(h, 2, json(4, '12345678'));
     if (i % 80 === 0) { const junk = []; for (let n = next() % 40; n > 0; n--) junk.push(next() & 255); receive(h, 3, Uint8Array.from(junk)); }
@@ -126,8 +129,8 @@ if (wanted('same')) {
 
 // ---- fuzz
 if (wanted('fuzz')) {
-  const texts = ['{"v":1}', '{"v":1e999}', '{"v":1,"name":"\\ud800","color":-1,"pattern":1e300,"token":null}', '{"bots":15,"bot_level":3,"lives":9,"start":true}', '{"bots":1e308,"diameter_cm":-0,"lobby":true}',
-    '{"name":"' + 'a\u0301'.repeat(900) + '"}', '['.repeat(2000), '{"start":true}', '{"lobby":true}', '{"bots":0}', '{"v":1,"name":"\\u0000\\u202e<b>"}'];
+  const texts = ['{"v":2}', '{"v":1}', '{"v":1e999}', '{"mode":1,"option":1}', '{"mode":0,"length_cm":150,"width_cm":12,"corners":0.1}', '{"width_cm":150,"own_size":true,"team":2,"mode":4294967296}', '{"v":2,"name":"\\ud800","color":-1,"pattern":1e300,"token":null}', '{"bots":15,"bot_level":3,"lives":9,"start":true}', '{"bots":1e308,"length_cm":-0,"option":-1,"lobby":true}',
+    '{"name":"' + 'a\u0301'.repeat(900) + '"}', '['.repeat(2000), '{"start":true}', '{"lobby":true}', '{"bots":0}', '{"v":2,"name":"\\u0000\\u202e<b>"}'];
   const end = Date.now() + 15000, size = x.memory.buffer.byteLength;
   let sent = 0, taken = 0, rooms = 0, most = 0, id = 1;
   while (Date.now() < end) {
@@ -136,9 +139,9 @@ if (wanted('fuzz')) {
     rooms++;
     for (let k = 0; k < 20000 && Date.now() < end; k++) {
       const what = randomInt(100), peer = [...peers][randomInt(Math.max(1, peers.size))] || 7;
-      if (what < 3 && peers.size < 20) { const p = id++; if (connect(h, p, randomInt(5) ? code : ['', 'ZZZZ', 'é€', '0000000000000000'][randomInt(4)], randomFillSync(new Uint8Array(32)))) peers.add(p); if (randomInt(4)) receive(h, p, json(1, '{"v":1,"name":"x","color":3}')); }
+      if (what < 3 && peers.size < 20) { const p = id++; if (connect(h, p, randomInt(5) ? code : ['', 'ZZZZ', 'é€', '0000000000000000'][randomInt(4)], randomFillSync(new Uint8Array(32)))) peers.add(p); if (randomInt(4)) receive(h, p, json(1, '{"v":2,"name":"x","color":3}')); }
       else if (what < 4) { x.rm_gone(h, peer); peers.delete(peer); }
-      else if (what < 30) { const m = input(randomInt(9) ? k : randomInt(2 ** 32), 0, 0, k >> 5, k >> 6); if (randomInt(2)) randomFillSync(m, 5, 8); receive(h, peer, m); }
+      else if (what < 30) { const m = input(randomInt(9) ? k : randomInt(2 ** 32), 0, 0, k >> 5, k >> 6, randomInt(3) ? [] : [1, 2, 3, 0, -1, 0]); if (randomInt(2)) randomFillSync(m, 5, 8); if (m.length > 16 && !randomInt(4)) randomFillSync(m, 16); receive(h, peer, m); }
       else if (what < 45) { const m = json([1, 3][randomInt(2)], texts[randomInt(texts.length)]); if (!randomInt(3)) for (let n = randomInt(6); n > 0; n--) m[randomInt(m.length)] = randomInt(256); receive(h, peer, m); }
       else if (what < 48) receive(h, peer, randomFillSync(new Uint8Array(randomInt(3000))));
       else if (what < 50) { const m = randomFillSync(new Uint8Array(randomInt(1, 40))); m[0] = randomInt(1, 5); receive(h, peer, m); }

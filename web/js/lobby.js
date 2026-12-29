@@ -1,5 +1,6 @@
 // The panels for playing together: code and link, players, skins, and for the host the round. All of it lies at the
 // top edge, over the running arena. Names are other people's text: only ever set as textContent.
+import { Minigames, Sizes } from './choice.js';
 import { COLOR_NAMES, PATTERN_NAMES, css } from './skins.js';
 
 const $ = id => document.getElementById(id);
@@ -8,7 +9,7 @@ const LEVELS = ['easy', 'medium', 'hard'];
 const PICTURE = 76; // pixels of a picture
 
 export class Lobby {
-  // act: {wish(what), skin({color or pattern}), pictures(color, size)}
+  // act: {wish(what), set(what: of the minigame or the arena, choice.js), skin({color or pattern}), pictures(color, size)}
   constructor(act) {
     this.act = act;
     this.tab = '';
@@ -30,7 +31,8 @@ export class Lobby {
     [...$('roomLevels').children].forEach((b, i) => { text(b, LEVELS[i]); b.onclick = () => this.change({ bot_level: i + 1 }); });
     $('livesFewer').onclick = () => this.change({ lives: this.lives - 1 });
     $('livesMore').onclick = () => this.change({ lives: this.lives + 1 });
-    $('roomSize').oninput = () => { act.wish({ diameter_cm: +$('roomSize').value }); this.numbers(); };
+    this.games = new Minigames($('roomGames'), 'room', act.set);
+    this.sizes = new Sizes($('roomSizes'), 'room', act.set);
     $('copy').onclick = () => this.copy();
     $('share').hidden = !navigator.share;
     $('share').onclick = () => navigator.share({ title: 'ar-ena', text: `Join my game ${this.code}`, url: this.link() }).catch(() => {});
@@ -79,10 +81,14 @@ export class Lobby {
     this.bots = bots.length; this.bot_level = room.bot_level; this.lives = game.lives;
     text($('roomCode'), this.code);
     text($('peopleCount'), String(room.players.length));
-    document.querySelector('#tabs [data-tab=round]').hidden = $('startRound').hidden = !game.isHost;
-    if (!game.isHost && this.tab === 'round') this.open('');
-    $('startRound').disabled = room.players.length < 2;
-    text($('waiting'), game.isHost ? (room.players.length < 2 ? 'Waiting for others. Or add bots.' : '') : host ? `Waiting for ${host.name}` : 'Waiting for the others');
+    this.about = game.modes.find(m => m.mode === room.mode) || game.about;
+    text($('gameName'), this.about.name); text($('gameHelp'), this.about.help);
+    document.querySelectorAll('#tabs .hostOnly').forEach(b => { b.hidden = !game.isHost; });
+    $('startRound').hidden = !game.isHost;
+    if (!game.isHost && ['game', 'arena'].includes(this.tab)) this.open('');
+    const n = room.players.length, { least, most } = this.about, short = n < Math.max(2, least) ? (n < 2 ? 'Waiting for others. Or add bots.' : `${this.about.name} needs ${least} players. Add bots, or wait.`) : n > most ? `${this.about.name} is for ${most} players at most.` : game.oneSided ? 'Everybody is in the same team.' : '';
+    $('startRound').disabled = !!short;
+    text($('waiting'), game.isHost ? short : host ? `Waiting for ${host.name}` : 'Waiting for the others');
     if (this.tab) this.draw();
   }
 
@@ -111,7 +117,7 @@ export class Lobby {
         row.append(c, name, more);
         $('people').append(row);
       }
-      text($('facts'), `Arena ${Math.round(room.diameter_cm)} cm, ${this.lives === 1 ? '1 life' : this.lives + ' lives'}`);
+      text($('facts'), `Arena ${Math.round(room.length_cm)} x ${Math.round(room.width_cm)} cm${this.about.score === 'lives' ? `, ${this.lives === 1 ? '1 life' : this.lives + ' lives'}` : ''}`);
     }
     if (this.tab === 'skin') {
       const taken = new Map(room.players.filter(p => !p.bot && p.slot !== game.me).map(p => [p.color, p.name])); // bots step back
@@ -127,9 +133,9 @@ export class Lobby {
     [...$('roomLevels').children].forEach((b, i) => b.setAttribute('aria-pressed', String(i + 1 === this.bot_level)));
     $('roomFewer').disabled = this.bots <= 0; $('roomMore').disabled = this.game.room.players.length >= 16;
     $('livesFewer').disabled = this.lives <= 1; $('livesMore').disabled = this.lives >= 9;
-    const cm = Math.round(this.game.room.diameter_cm);
-    text($('roomSizeText'), cm + ' cm');
-    if (+$('roomSize').value !== cm) $('roomSize').value = cm;
+    $('livesRow').hidden = this.about.score !== 'lives';
+    this.games.show(this.game.modes, this.game.room);
+    this.sizes.show(this.game.room);
   }
 
   // The skin as the arena draws it.
