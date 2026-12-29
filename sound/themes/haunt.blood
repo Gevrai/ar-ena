@@ -1,0 +1,77 @@
+namespace themes
+
+// Haunted night: balls of stone, wind among the graves, a bell like a wooden organ pipe, and zombies that squeak like a
+// rubber toy. Funny rather than scary.
+
+fn haunt() -> Theme {
+    Theme {
+        key: "haunt",
+        // A stone: dull, short partials close together.
+        ball: synth.Body { tone: [1.0, 1.38, 2.21, 3.4], gain: [1.0, 0.7, 0.4, 0.2], ring: [0.055, 0.04, 0.025, 0.015] },
+        pitch: 860.0,
+        click: 2100.0,
+        snap: 1.0,
+        // Hollow, like a pipe: the odd partials.
+        bell: synth.Body { tone: [1.0, 3.0, 5.0, 1.006], gain: [1.0, 0.25, 0.08, 0.7], ring: [0.34, 0.16, 0.08, 0.34] },
+        tune: 587.0,
+        wave: synth.TRIANGLE,
+        air: 1100.0,
+        ground: 200.0,
+        roll: 750.0,
+        narrow: 1.6,
+        grains: 130.0,
+        own: haunt_own,
+    }
+}
+
+/// A gust: noise around a pitch that swells, rises and falls away.
+fn haunt_wind(mut s: Vec<synth.Layer>, at: f32, from: f32, to: f32, gain: f32, long: f32) {
+    s.push(synth.Layer { wave: synth.NOISE, at, freq: from, to, glide: long * 0.4, q: 6.0, gain, attack: long * 0.35, decay: long, rate: 4.0, wobble: 0.3, bend: 0.06 })
+}
+
+/// A squeeze of a rubber toy: up and, a moment later, down again.
+fn haunt_squeak(mut s: Vec<synth.Layer>, at: f32, freq: f32, long: f32) {
+    s.push(synth.Layer { wave: synth.BUZZ, at, freq: freq, to: freq * 1.7, glide: long * 0.3, gain: 0.45, attack: 0.012, hold: long * 0.4, decay: long * 0.5, rate: 17.0, wobble: 0.25, bend: 0.03 })
+    s.push(synth.Layer { at, freq: freq * 2.02, to: freq * 3.3, glide: long * 0.3, gain: 0.3, attack: 0.012, hold: long * 0.4, decay: long * 0.5 })
+}
+
+fn haunt_own(sound: u32, mut s: Vec<synth.Layer>) -> bool {
+    match sound {
+        // Onto the slab: stone on stone, and a little grit.
+        2 => {
+            synth.strike(mut s, haunt().ball, 420.0, 0.0, 0.8)
+            synth.puff(mut s, 0.0, 0.9, 1500.0, 0.8, 0.03)
+            s.push(synth.Layer { wave: synth.NOISE, at: 0.01, freq: 2600.0, grains: 120.0, gain: 0.3, decay: 0.12 })
+        }
+        // A dash is a gust.
+        4 => {
+            synth.puff(mut s, 0.0, 0.35, 900.0, 1.2, 0.04)
+            haunt_wind(mut s, 0.0, 600.0, 1900.0, 1.0, 0.32)
+        }
+        // Down it goes, with a "wheee" and the wind.
+        5 => {
+            s.push(synth.Layer { wave: synth.TRIANGLE, freq: 1100.0, to: 260.0, glide: 0.3, attack: 0.02, decay: 0.75, rate: 9.0, bend: 0.07 })
+            haunt_wind(mut s, 0.05, 1400.0, 400.0, 0.7, 0.7)
+        }
+        // The bomb goes up, and a skeleton's bones clatter down.
+        12 => {
+            plain(neutral(), sound, mut s)
+            for k in 0..6u32 {
+                synth.strike(mut s, haunt().ball, 900.0 + 130.0 * ((k * 5) % 6).to_f32(), 0.25 + 0.07 * k.to_f32(), 0.3)
+            }
+        }
+        // Caught: two squeezes of a rubber zombie.
+        15 => {
+            haunt_squeak(mut s, 0.0, 520.0, 0.16)
+            haunt_squeak(mut s, 0.2, 430.0, 0.3)
+        }
+        // An owl, politely, when the round is lost.
+        10 => {
+            s.push(synth.Layer { freq: 520.0, to: 460.0, glide: 0.2, attack: 0.05, hold: 0.08, decay: 0.2 })
+            s.push(synth.Layer { at: 0.42, freq: 440.0, to: 340.0, glide: 0.3, attack: 0.05, hold: 0.2, decay: 0.5, rate: 8.0, bend: 0.025 })
+            s.push(synth.Layer { wave: synth.NOISE, freq: 900.0, q: 2.0, gain: 0.08, attack: 0.05, hold: 0.6, decay: 0.3 })
+        }
+        _ => return false,
+    }
+    true
+}

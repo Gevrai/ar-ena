@@ -1,0 +1,79 @@
+namespace themes
+
+// Pop-up book: balls of crumpled paper on card. Flicks, rustles, the flap of a turned page, and a little music box.
+
+fn paper() -> Theme {
+    Theme {
+        key: "paper",
+        // A hollow cardboard box: low partials that hardly ring.
+        ball: synth.Body { tone: [1.0, 1.66, 2.73, 4.1], gain: [1.0, 0.6, 0.35, 0.15], ring: [0.05, 0.035, 0.022, 0.012] },
+        pitch: 480.0,
+        click: 3400.0,
+        snap: 1.2,
+        // The tines of a music box.
+        bell: synth.Body { tone: [1.0, 2.0, 6.27, 3.0], gain: [1.0, 0.2, 0.12, 0.06], ring: [0.36, 0.2, 0.06, 0.12] },
+        tune: 880.0,
+        air: 2600.0,
+        ground: 240.0,
+        roll: 2800.0,
+        narrow: 0.5,
+        grains: 190.0,
+        own: paper_own,
+    }
+}
+
+/// Paper in the hand: many small crackles.
+fn paper_rustle(mut s: Vec<synth.Layer>, at: f32, gain: f32, freq: f32, long: f32) {
+    s.push(synth.Layer { wave: synth.NOISE, at, freq, q: 0.6, gain, grains: 420.0, attack: 0.003, decay: long })
+    s.push(synth.Layer { wave: synth.NOISE, at, freq: freq * 2.1, pass: synth.ABOVE, gain: gain * 0.5, grains: 160.0, attack: 0.003, decay: long * 0.8 })
+}
+
+/// A finger flicks card: a sharp snap and the hollow answer.
+fn paper_flick(mut s: Vec<synth.Layer>, at: f32, freq: f32, gain: f32) {
+    synth.puff(mut s, at, gain * 1.2, 3400.0, 1.4, 0.009)
+    synth.strike(mut s, paper().ball, freq, at + 0.002, gain * 0.7)
+}
+
+fn paper_own(sound: u32, mut s: Vec<synth.Layer>) -> bool {
+    match sound {
+        1 => {
+            paper_flick(mut s, 0.0, 480.0, 1.0)
+            paper_rustle(mut s, 0.004, 0.25, 2600.0, 0.05)
+        }
+        // Onto the page: a slap of card.
+        2 => {
+            synth.puff(mut s, 0.0, 1.0, 1100.0, 0.7, 0.035)
+            synth.strike(mut s, paper().ball, 300.0, 0.0, 0.7)
+            paper_rustle(mut s, 0.015, 0.3, 2200.0, 0.09)
+        }
+        // A page turns: it swishes up, then flaps down.
+        4 => {
+            synth.puff(mut s, 0.0, 0.3, 1800.0, 1.0, 0.03)
+            s.push(synth.Layer { wave: synth.NOISE, freq: 700.0, to: 3800.0, glide: 0.1, q: 1.2, attack: 0.05, decay: 0.2 })
+            paper_rustle(mut s, 0.02, 0.4, 3000.0, 0.2)
+            synth.puff(mut s, 0.2, 0.5, 1300.0, 0.8, 0.05)
+        }
+        // Over the edge: a slide whistle down, and crumpling.
+        5 => {
+            synth.slide(mut s, synth.SINE, 0.0, 1500.0, 300.0, 0.8, 0.6)
+            paper_rustle(mut s, 0.0, 0.45, 2400.0, 0.55)
+        }
+        // A pop-up pops.
+        12 => {
+            synth.puff(mut s, 0.0, 1.0, 1800.0, 0.6, 0.1)
+            synth.strike(mut s, paper().ball, 420.0, 0.0, 1.0)
+            paper_rustle(mut s, 0.03, 0.8, 2600.0, 0.7)
+        }
+        // A toss: a short flutter.
+        16 => {
+            s.push(synth.Layer { wave: synth.NOISE, freq: 1500.0, to: 2800.0, glide: 0.07, q: 1.4, attack: 0.003, decay: 0.22, rate: 28.0, wobble: 0.9 })
+        }
+        // A kick on a paper drum, then the pages applaud.
+        20 => {
+            plain(neutral(), sound, mut s)
+            paper_rustle(mut s, 0.05, 0.6, 2800.0, 1.1)
+        }
+        _ => return false,
+    }
+    true
+}
