@@ -271,3 +271,110 @@ h1 { margin: 0; font-size: 44px; line-height: 1.1; letter-spacing: 1px; color: #
 #small.warn { background: #8a1020; font-weight: 700; }
 /* It only slides to the left and right. */
 #stick.level::before { height: 62px; top: -31px; border-radius: 31px; }
+/* Teams (js/teams.js): a row in the lobby's bar, and before a game alone. */
+.teamRow { display: flex; flex-wrap: wrap; align-items: center; }
+#bar > .teamRow { flex: 0 1 100%; margin: 0; }
+#bar .teamRow > *, #card .teamRow > * { margin: 0 6px 8px 0; }
+.teamRow .word { padding: 0 10px; border-radius: 12px; background: var(--back); font-size: 15px; line-height: 44px; white-space: nowrap; }
+.teamRow button { width: auto; min-width: 48px; min-height: 44px; padding: 4px 12px; }
+.teamRow button[aria-pressed=true], #bar .teamRow button[aria-pressed=true] { background: #dffaff; color: #001016; }
+#card .teamRow { justify-content: center; margin-bottom: 2px; }
+#card .teamRow .word { padding: 0 4px; background: none; }
+#lobby.teamed.open #minigame { display: none; }
+#people .team { margin-left: 6px; }
+#people small.team { padding: 0 6px; border: 1px solid var(--line); border-radius: 8px; white-space: nowrap; }
+#lobby.teamed #people > div { width: 100%; min-height: 42px; }
+#people button.team { flex: none; width: auto; min-width: 76px; min-height: 40px; margin-left: auto; padding: 2px 10px; font-size: 14px; }
+#lobby.teamed #sheet { max-height: max(150px, calc(100vh - 420px - var(--edge-top) - var(--edge-bottom))); }
+@media (orientation: landscape) and (max-height: 480px) {
+  #bar > .teamRow { flex: 0 0 auto; }
+  #lobby.teamed #sheet { max-height: calc(100vh - 184px - var(--edge-top) - var(--edge-bottom)); }
+  /* One row more on the card: it takes the whole height, left of the sound button. */
+  #card.teamed:not(.choosing) { right: calc(90px + var(--edge-right)); width: 304px; padding-left: 12px; padding-right: 12px; max-height: calc(100vh - 12px - var(--edge-top) - var(--edge-bottom)); bottom: calc(6px + var(--edge-bottom)); }
+  #card.teamed #place { display: none; }
+  #card.teamed .row { margin: 4px 0; }
+  #card.teamed #choose { margin-top: 4px; }
+  #card.teamed #go { min-height: 48px; }
+}
+/* Game night (js/night.js). */
+.nightList, .nightDraft { margin: 0 0 8px; padding: 0; list-style: none; counter-reset: game; }
+.nightList li, .nightDraft li { display: flex; align-items: center; counter-increment: game; }
+.nightList li::before, .nightDraft li::before { content: counter(game) '.'; flex: none; min-width: 22px; color: #9fb3cc; font-size: 14px; font-variant-numeric: tabular-nums; }
+.nightList li { min-height: 28px; padding: 1px 6px; border: 2px solid transparent; border-radius: 8px; }
+.nightList li.on { border-color: var(--line); background: rgba(255, 255, 255, .14); font-weight: 700; }
+.nightList li.done span { opacity: .55; }
+.nightList span { flex: 1; min-width: 0; }
+.nightList small { flex: none; margin-left: 8px; color: #9fb3cc; font-weight: 400; }
+.nightDraft li { margin-bottom: 4px; }
+.nightDraft .name { flex: 1; min-width: 0; font-size: 15px; line-height: 1.2; overflow-wrap: anywhere; }
+.nightDraft .name small { display: block; color: #ffe14d; font-size: 12px; }
+#sheet .nightDraft button { flex: none; width: 40px; min-height: 40px; margin-left: 4px; padding: 0; font-size: 20px; }
+#sheet .nightDraft button.option { width: auto; max-width: 92px; padding: 2px 6px; font-size: 12px; line-height: 1.15; }
+.nightKind, .nightCount, .nightButtons { display: flex; align-items: center; }
+.nightKind { margin-bottom: 8px; }
+.nightKind > * + *, .nightCount > * + *, .nightButtons > * + * { margin-left: 8px; }
+#sheet .nightKind button, .nightButtons button { min-height: 44px; padding: 4px 8px; font-size: 16px; }
+#sheet .nightKind button[aria-pressed=true] { background: #dffaff; color: #001016; }
+.nightCount { margin-bottom: 8px; }
+.nightCount span { flex: 1; text-align: center; }
+#sheet .nightCount button { width: 56px; min-height: 44px; padding: 0; font-size: 22px; }
+.nightAdd { display: flex; flex-wrap: wrap; margin: 4px -3px 0; }
+#sheet .nightAdd button { width: auto; flex: 1 1 auto; min-height: 40px; margin: 0 3px 6px; padding: 4px 10px; font-size: 14px; }
+.nightAdd button.unfit { border-style: dashed; opacity: .6; }
+.nightFoot { position: sticky; bottom: -10px; margin: 0 -12px -10px; padding: 6px 12px 10px; background: var(--button); }
+.nightFoot p { margin-bottom: 6px; }
+#sheet .nightFoot #nightStart, .nightButtons .main { font-weight: 700; }
+#lobby.nighting #sheet { max-height: calc(100vh - 215px - var(--edge-top) - var(--edge-bottom)); width: min(100%, 408px); }
+#lobby.nighting #minigame, #lobby.nighting #startRound, #lobby.nighting #waiting, #lobby.nighting .teamRow { display: none; } /* the panel has its own Start */
+/* Five tabs in one row, and clear of the sound button. */
+@media (max-width: 480px) and (orientation: portrait) { #bar > #tabs { padding-right: 48px; } #bar #tabs button { padding: 6px; margin-right: 3px; font-size: 14px; } #peopleCount { margin-left: 4px; } }
+#ar.nighting.lobby #pad { visibility: hidden; }
+@media (orientation: landscape) and (max-height: 480px) {
+  #lobby.nighting #sheet { width: min(calc(100% - 64px), 620px); max-height: calc(100vh - 130px - var(--edge-top) - var(--edge-bottom)); }
+  .nightBuild:not([hidden]) { display: flex; flex-wrap: wrap; align-items: flex-start; }
+  .nightBuild > * { width: 100%; }
+  /* Little height: Start stands beside the choice of kind, the list beside what can be added. */
+  .nightBuild > .nightKind { width: 45%; }
+  .nightBuild > .nightFoot { order: -1; position: static; width: 55%; margin: 0 0 8px; padding: 0 0 0 10px; background: none; }
+  .nightBuild > .nightKind { order: -1; }
+  .nightFoot p { font-size: 13px; margin-bottom: 2px; }
+  .nightBuild > .nightDraft { width: 58%; }
+  .nightBuild > .nightDraft + p { display: none; }
+  .nightBuild > .nightAdd { width: 42%; margin: 0; padding-left: 10px; }
+}
+#menuNight .nightRun { margin-bottom: 14px; }
+#menuNight .nightButtons { flex-wrap: wrap; }
+#menuNight .nightButtons button, #menuNight p { margin-bottom: 0; }
+.nightRun .nightButtons button { flex: 1 1 0; }
+.nightRun > p { margin-bottom: 8px; }
+/* The one small line during play. It takes the top row, and what stands there moves down. */
+#nightLine { position: absolute; left: calc(12px + var(--edge-left)); top: calc(6px + var(--edge-top)); max-width: calc(100% - 110px); padding: 0 10px; border-radius: 8px; background: var(--back); font-size: 13px; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#game.nightline #lives { top: calc(30px + var(--edge-top)); }
+/* Between two minigames and at the end. */
+#nightCard { position: absolute; left: 50%; bottom: calc(10px + var(--edge-bottom)); transform: translateX(-50%); display: flex; flex-direction: column; width: min(calc(100% - 20px), 420px); max-height: calc(100vh - 124px - var(--edge-top) - var(--edge-bottom)); padding: 10px 12px; border-radius: 16px; background: var(--back); text-align: center; pointer-events: auto; }
+#nightCard > * { flex: none; }
+.nightTitle { font-size: 21px; line-height: 1.25; overflow-wrap: anywhere; }
+#nightCard > .nightTable { flex: 0 1 auto; min-height: 66px; margin: 6px 0; overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; text-align: left; }
+.nightTable > div { display: flex; align-items: baseline; padding: 1px 6px; border-radius: 8px; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.nightTable .head { color: #9fb3cc; font-size: 13px; }
+.nightTable .me { background: rgba(255, 255, 255, .1); }
+.nightTable .first { box-shadow: inset 0 0 0 2px var(--line); }
+.nightTable .away { opacity: .55; }
+.nightTable .place { flex: none; width: 28px; color: #9fb3cc; }
+.nightTable .name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+.nightTable .head .name { font-weight: 400; }
+.nightTable .you { flex: none; margin-left: 6px; color: #9fb3cc; }
+.nightTable .last { flex: none; width: 40px; margin-left: auto; text-align: right; }
+.nightTable .wins { flex: none; width: 36px; text-align: right; }
+.nightTable b { flex: none; width: 48px; text-align: right; }
+.nightTable .head b { font-weight: 400; }
+.nightNext b { display: block; font-size: 17px; line-height: 1.3; }
+.nightNext p { line-height: 1.3; margin-bottom: 4px; }
+#nightCard .nightButtons { margin-top: 6px; }
+#nightCard .nightButtons button { flex: 1 1 0; min-height: 46px; }
+#game.nightcard #words, #game.nightcard #lives, #game.nightcard #card { display: none; }
+@media (orientation: landscape) and (max-height: 480px) {
+  #nightCard { max-height: calc(100vh - 16px - var(--edge-top) - var(--edge-bottom)); bottom: calc(8px + var(--edge-bottom)); width: min(calc(100% - 200px), 440px); }
+  .nightNext p { font-size: 13px; }
+  .nightTitle { font-size: 19px; }
+}

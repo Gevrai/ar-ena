@@ -146,6 +146,7 @@ export class LocalGame extends CoreGame {
     super(x);
     this.canPause = true;
     this.tunes = new Map();
+    this.team = 0; // the own one, 1 or 2; a new game forgets it, so it is set again
     this.chosen = { mode: this.modes[0].mode, option: 0, shape: [1, 1] };
     this.open(0);
   }
@@ -189,6 +190,23 @@ export class LocalGame extends CoreGame {
     this.level = level;
     while (this.bots.length > bots) this.x.gm_leave(this.h, this.bots.pop());
     while (this.bots.length < bots) { const slot = this.x.gm_join(this.h, level) - 1; if (slot < 0) break; this.bots.push(slot); }
+    this.side();
+  }
+
+  // As in a room: with a team of one's own the bots fill the smaller side, without one nobody has a team. In the lobby only.
+  side() {
+    const { x, h, team } = this, sides = [0, team === 1 ? 1 : 0, team === 2 ? 1 : 0];
+    x.gm_team(h, this.me, team);
+    for (const slot of this.bots) { const t = !team ? 0 : sides[1] <= sides[2] ? 1 : 2; sides[t]++; x.gm_team(h, slot, t); }
+  }
+
+  // 0 none, 1 or 2; counts in the minigames with teams.
+  join(team) {
+    this.team = team;
+    if (this.new[1] !== LOBBY) return;
+    this.side();
+    this.read(this.new);
+    this.old.set(this.new);
   }
 
   // The new game knows at once where the phone is: a minigame may deal the places by it.

@@ -4,7 +4,7 @@
 //
 // status is 'joining', 'on', 'lost' or 'gone'. For the one who uses it:
 //   onstatus(status), onwelcome({slot, room, token}), onrefused(code), onping(ms)
-//   onmessage(kind, buffer)   a room, state or events message; only after the welcome
+//   onmessage(kind, buffer)   a room, night, state or events message; only after the welcome
 import { HELLO, PING, WELCOME, PONG, REFUSED } from './link.js';
 
 const VERSION = 2;

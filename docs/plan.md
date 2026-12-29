@@ -368,7 +368,7 @@ Differences from version 1; another version is refused with `version`, and the p
 - Input: 16 bytes, or 40 with the phone's place (six f32: place and direction in the arena's unit), about 10 times a second.
   The one that lets go of a throw always has it. The others' places come in the states (`gm_save`).
 
-## Game night and teams (room built 2026-12-29, page to do)
+## Game night and teams (built 2026-12-29)
 In `room/night.blood` and `room/teams.blood`; the server and the host's phone have it through `room/`.
 
 **Night.** The host sets a list of 2 to 10 minigames (repeats allowed, each with its option) or lets the room draw n: none
@@ -416,7 +416,7 @@ one side mixes them.
   sorted; `slot` is -1 for who is gone; `last` is from the minigame just played. It is empty before the first start.
   Without a night nothing is sent: a page forgets the night at every welcome.
 
-**The page needs**
+**On the page** (`web/js/night.js`, `teams.js`; tests in `web/test/night.mjs`)
 1. Host, lobby: "Game night" panel: list to build (minigames from `gm_about`, with options, reorder or remove) or "random,
    n of them"; start; discard.
 2. Everybody: the night's list with the one that is on; for the host "skip", "end night", and in a pause "start now". The

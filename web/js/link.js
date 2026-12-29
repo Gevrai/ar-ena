@@ -7,7 +7,7 @@
 //   link.send(data), link.close(), and what the user of it sets: link.onopen, onmessage(ArrayBuffer), onclose
 // Here the one to a server. guest.js has the one to a host's phone, host.js the one within that phone.
 // Kinds of messages, their first byte (docs/plan.md).
-export const HELLO = 1, INPUT = 2, WISH = 3, PING = 4, WELCOME = 17, ROOM = 18, STATE = 19, EVENTS = 20, PONG = 21, REFUSED = 22;
+export const HELLO = 1, INPUT = 2, WISH = 3, PING = 4, WELCOME = 17, ROOM = 18, STATE = 19, EVENTS = 20, PONG = 21, REFUSED = 22, NIGHT = 23;
 // Those that are out of date soon: they may be lost or overtaken where a link can do that.
 export const QUICK = new Set([INPUT, PING, STATE, EVENTS, PONG]);
 export const HOLD = 20000; // ms a lost place is kept

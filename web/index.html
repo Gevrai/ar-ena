@@ -77,7 +77,9 @@
           <button data-tab="skin" aria-expanded="false">Skin</button>
           <button data-tab="game" class="hostOnly" aria-expanded="false" hidden>Game</button>
           <button data-tab="arena" class="hostOnly" aria-expanded="false" hidden>Arena</button>
+          <button data-tab="night" aria-expanded="false" hidden>Night</button>
         </span>
+        <div id="teamRow" class="teamRow" role="group" aria-label="Teams" hidden></div>
         <button id="startRound" class="main" hidden>Start</button>
         <span id="waiting"></span>
         <b id="lastResult"></b>
@@ -93,6 +95,7 @@
           <div class="row" id="livesRow"><button id="livesFewer" aria-label="Fewer lives">−</button><span id="roomLives"></span><button id="livesMore" aria-label="More lives">+</button></div></div>
         </div>
         <div data-sheet="arena" id="roomSizes"></div>
+        <div data-sheet="night" id="nightSheet"></div>
       </div>
     </div>
     <div id="soloSheet" hidden><div id="soloGames"></div><div id="soloSizes"></div></div>
@@ -102,9 +105,12 @@
       <button id="choose" class="soloOnly" aria-expanded="false"></button>
       <div class="row soloOnly"><button id="fewer" aria-label="Fewer bots">−</button><span id="botCount"></span><button id="more" aria-label="More bots">+</button></div>
       <div class="row soloOnly" id="levels" role="group" aria-label="How good the bots are"><button></button><button></button><button></button></div>
+      <div id="soloTeams" class="teamRow soloOnly" role="group" aria-label="Teams" hidden></div>
       <button id="go" class="main"></button>
       <button id="toLobby" class="roomOnly">Back to the lobby</button>
     </div>
+    <div id="nightLine" class="roomOnly" role="status" hidden></div>
+    <div id="nightCard" class="roomOnly" role="status" hidden></div>
   </div>
   <pre id="stats"></pre>
   <button id="menu">Menu</button>
@@ -121,6 +127,7 @@
     <button id="close" class="main">Back to the arena</button>
     <p></p>
     <button id="inviteMore" class="roomOnly">Invite</button>
+    <div id="menuNight" class="gameOnly roomOnly"></div>
     <div class="gameOnly">
       <label class="check"><input id="left" type="checkbox"> Left-handed: joystick on the right</label>
       <label class="check"><input id="figures" type="checkbox"> Show the other players at their phones</label>
