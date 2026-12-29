@@ -225,3 +225,6 @@ decided. Never delete an entry; write a new one that replaces it.
 - Hoops: 60 s, three moving rings worth 1, 3 and 5 points; one can play alone.
 - Goals begins with 2 players and the phone as paddle, with the thumb as the other option; 3 to 5 sides follow after the
   user has tried it.
+- Goals, for 2 so far: 5 lives, a second ball after 15 s and a third after 30 s, balls get faster; from 40 s on the paddles
+  get shorter, so that a round ends after about 1 to 1.5 minutes.
+- The live version gets petanque and goals only once the page can draw and steer them.
