@@ -4,6 +4,8 @@ namespace sim
 
 /// Grids: positions reach to 4, speeds to 8, both in 16 bits.
 pub const PLACE_GRID: f32 = 8192.0
+/// Loose balls come from further away: up to 8.
+pub const LOOSE_GRID: f32 = 4096.0
 pub const SPEED_GRID: f32 = 4096.0
 pub const TURN_GRID: f32 = 32767.0
 pub const STICK_GRID: f32 = 127.0

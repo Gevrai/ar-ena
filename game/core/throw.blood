@@ -1,0 +1,309 @@
+namespace game
+
+// Where the phones are, throwing from there, and loose balls: those on the arena that are nobody's own ball.
+
+/// Where a phone is and the unit direction it looks in, on the grid of the saves.
+@derive(Copy)
+pub struct Phone {
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+    pub z: f32 = 0.0
+    pub ax: f32 = 0.0
+    pub ay: f32 = 0.0
+    pub az: f32 = 0.0
+    /// Steps since it was told; from `PHONE_OLD` on the place is unknown.
+    pub age: u32 = PHONE_OLD
+}
+
+const PHONE_OLD: u32 = 120
+const PHONE_FAR: f32 = 15.9
+const PHONE_GRID: f32 = 2048.0
+
+/// How a mode throws, and how all its loose balls move. Speeds in arena units a second.
+@derive(Copy)
+pub struct Throw {
+    /// So many balls of one player can be on the arena at once; 0: nobody throws. All together at most `MOST_LOOSE`.
+    pub hands: u32 = 0
+    /// So many throws in a round, 0 for any number.
+    pub throws: u32 = 0
+    /// Speed of a short tap and after charging for `charge` seconds, 1 at most.
+    pub slow: f32 = 2.0
+    pub fast: f32 = 7.0
+    pub charge: f32 = 1.0
+    /// How far above the phone's direction the ball goes: 0 straight, 1 up to 45 degrees more.
+    pub lift: f32 = 0.8
+    /// Nobody throws from nearer to the platform's edge than this.
+    pub clear: f32 = 0.0
+    /// Share of a fall that comes back from the ground and from rings, and how strongly rolling fades.
+    pub bounce: f32 = 0.55
+    pub drag: f32 = 1.2
+    /// After so many seconds a thrown ball is taken away; 0: it stays until the next round.
+    pub stay: f32 = 0.0
+}
+
+/// A loose ball; `bodies[SLOTS + k]` is the body of `loose[k]`. The place in the list changes when others go, `id` stays.
+@derive(Copy)
+pub struct Loose {
+    /// 1 to 255.
+    pub id: u32
+    pub owner: u32
+    /// The mode's own mark, 0 to 255, for example "has scored".
+    pub state: u32 = 0
+    /// Steps on the arena, at most 65535.
+    pub age: u32 = 0
+    /// Has been on the platform; from then on a mode's boards keep it in.
+    pub landed: bool = false
+}
+
+pub const MOST_LOOSE: u64 = 24
+/// In the lobby thrown balls stay for so many seconds.
+const LOBBY_STAY: f32 = 4.0
+/// A loose ball that fell this deep is gone.
+const GONE: f32 = -1.0
+
+/// A player's phone, in arena units. False, and nothing changes, for anything that can't be true.
+pub fn Game.phone(mut g: Game, slot: u32, x: f32, y: f32, z: f32, ax: f32, ay: f32, az: f32) -> bool {
+    if slot >= NOBODY || !g.balls[slot.to_u64()].used || g.balls[slot.to_u64()].level > 0 { return false }
+    g.set_phone(slot.to_u64(), x, y, z, ax, ay, az)
+}
+
+fn Game.set_phone(mut g: Game, i: u64, x: f32, y: f32, z: f32, ax: f32, ay: f32, az: f32) -> bool {
+    // Not a number is never within a limit.
+    for v in [x, y, z] {
+        if !(v.abs() <= PHONE_FAR) { return false }
+    }
+    for v in [ax, ay, az] {
+        if !(v.abs() <= 1000.0) { return false }
+    }
+    let size = std.f32.sqrt(ax * ax + ay * ay + az * az)
+    if size < 0.001 { return false }
+    g.phones[i] = Phone {
+        x: sim.near(x, PHONE_GRID),
+        y: sim.near(y, PHONE_GRID),
+        z: sim.near(z, PHONE_GRID),
+        ax: sim.near(ax / size, sim.STICK_GRID),
+        ay: sim.near(ay / size, sim.STICK_GRID),
+        az: sim.near(az / size, sim.STICK_GRID),
+        age: 0,
+    }
+    true
+}
+
+pub fn Phone.is_known(p: Phone) -> bool { p.age < PHONE_OLD }
+
+/// One step older; what is too old is forgotten.
+fn Phone.grow_old(mut p: Phone) {
+    if !p.is_known() { return }
+    p.age += 1
+    if !p.is_known() { p = Phone {} }
+}
+
+/// Is the player's phone in the closed ring around the platform?
+pub fn Game.is_too_near(g: Game, i: u64) -> bool {
+    let p = g.phones[i]
+    let platform = g.platform()
+    p.is_known() && platform.edge(p.x, p.z).out - platform.hx < g.throwing().clear
+}
+
+fn Game.throwing(g: Game) -> Throw {
+    let throw = g.rules().throw
+    throw(g)
+}
+
+/// Steps from a tap to the strongest throw.
+fn Throw.full(t: Throw) -> u32 { std.num.min(sim.ticks(t.charge), 60) }
+
+/// How many balls of a player are on the arena.
+pub fn Game.thrown(g: Game, slot: u32) -> u32 {
+    let n: u32 = 0
+    for l in g.loose {
+        if l.owner == slot { n += 1 }
+    }
+    n
+}
+
+/// Can the player charge and throw now?
+pub fn Game.may_throw(g: Game, i: u64) -> bool {
+    if !g.uses(USES_THROW) || !g.phones[i].is_known() || g.is_too_near(i) || g.loose.len() >= MOST_LOOSE { return false }
+    let t = g.throwing()
+    if g.thrown(i.to_u32()) >= t.hands { return false }
+    match g.phase {
+        .Lobby => true
+        .Play => g.balls[i].lives > 0 && (t.throws == 0 || g.balls[i].throws < t.throws) && (g.turn == NOBODY || g.turn == i.to_u32())
+        .Countdown | .Over => false
+    }
+}
+
+/// One step of holding or letting go.
+fn Game.charge(mut g: Game, i: u64) {
+    let b = g.balls[i]
+    if !b.charging && b.charge == 0 { return }
+    if !g.may_throw(i) {
+        g.balls[i].charge = 0
+    } else if b.charging {
+        g.balls[i].charge = std.num.min(b.charge + 1, g.throwing().full())
+    } else {
+        g.fling(i)
+    }
+}
+
+fn Game.fling(mut g: Game, i: u64) {
+    let t = g.throwing()
+    let p = g.phones[i]
+    // The limit may have been tuned down meanwhile.
+    let power = (g.balls[i].charge.to_f32() / t.full().to_f32()).min(1.0)
+    let speed = t.slow + (t.fast - t.slow) * power
+    let (ux, uy, uz) = t.direction(p)
+    let before = g.radius() * 2.0
+    g.balls[i].charge = 0
+    let made = g.add_ball(i.to_u32(), p.x + ux * before, p.y + uy * before, p.z + uz * before, ux * speed, uy * speed, uz * speed)
+    let .Some(k) = made else { return }
+    if g.phase is .Play { g.balls[i].throws = std.num.min(g.balls[i].throws + 1, 255) }
+    let o = g.bodies[SLOTS + k]
+    g.tell_at(THROW, i.to_u32(), NOBODY, power, o.x, o.y, o.z)
+}
+
+/// The unit direction in which the ball leaves. Straight against the lift it only drops.
+fn Throw.direction(t: Throw, p: Phone) -> (f32, f32, f32) {
+    let up = p.ay + t.lift
+    let size = std.f32.sqrt(p.ax * p.ax + up * up + p.az * p.az).max(0.01)
+    (p.ax / size, up / size, p.az / size)
+}
+
+/// A new loose ball; `owner` may be `NOBODY`. Gives its place in `loose`, nothing when there are too many.
+pub fn Game.add_ball(mut g: Game, owner: u32, x: f32, y: f32, z: f32, vx: f32, vy: f32, vz: f32) -> Option<u64> {
+    if g.loose.len() >= MOST_LOOSE { return .None }
+    let id: u32 = 1
+    while g.has_id(id) {
+        id += 1
+    }
+    let o = sim.Body { being: .Solid, x, y, z, vx, vy, vz, flying: true, loose: true, fenced: false }
+    o.settle()
+    g.loose.push(Loose { id, owner })
+    g.bodies.push(o)
+    .Some(g.loose.len() - 1)
+}
+
+fn Game.has_id(g: Game, id: u32) -> bool {
+    for l in g.loose {
+        if l.id == id { return true }
+    }
+    false
+}
+
+/// Do all loose balls lie still?
+pub fn Game.is_still(g: Game) -> bool {
+    for k in 0..g.loose.len() {
+        let o = g.bodies[SLOTS + k]
+        if o.flying || sim.length(o.vx, o.vz) > 0.01 { return false }
+    }
+    true
+}
+
+/// The end of a step for the loose balls: rounding to the grid and age.
+fn Game.settle_loose(mut g: Game) {
+    for k in 0..g.loose.len() {
+        let o = g.bodies[SLOTS + k]
+        o.settle()
+        // Nobody sees how it turns, so that isn't kept.
+        o.qx = 0.0
+        o.qy = 0.0
+        o.qz = 0.0
+        o.qw = 1.0
+        o.coast = 0
+        g.bodies[SLOTS + k] = o
+        g.loose[k].age = std.num.min(g.loose[k].age + 1, 65535)
+    }
+}
+
+/// Takes away what fell or has stayed long enough. Last in a step: places in the list change.
+fn Game.clear_loose(mut g: Game) {
+    if g.loose.is_empty() { return }
+    let stay = if g.phase is .Lobby { LOBBY_STAY } else { g.throwing().stay }
+    let most = if stay > 0.0 { sim.ticks(stay) } else { 65536 }
+    let kept: u64 = 0
+    for k in 0..g.loose.len() {
+        let l = g.loose[k]
+        // Only thrown ones run out of time, not the mode's own.
+        if g.bodies[SLOTS + k].y < GONE || l.age >= most && l.owner < NOBODY { continue }
+        g.loose[kept] = l
+        g.bodies[SLOTS + kept] = g.bodies[SLOTS + k]
+        kept += 1
+    }
+    g.loose.truncate(kept)
+    g.bodies.truncate(SLOTS + kept)
+}
+
+/// Takes away one player's balls, or all with `NOBODY`.
+fn Game.drop_loose(mut g: Game, owner: u32) {
+    let kept: u64 = 0
+    for k in 0..g.loose.len() {
+        if owner == NOBODY || g.loose[k].owner == owner { continue }
+        g.loose[kept] = g.loose[k]
+        g.bodies[SLOTS + kept] = g.bodies[SLOTS + k]
+        kept += 1
+    }
+    g.loose.truncate(kept)
+    g.bodies.truncate(SLOTS + kept)
+}
+
+/// Bytes of one phone and of one loose ball in a save.
+const PHONE_SIZE: u64 = 10
+const LOOSE_SIZE: u64 = 17
+
+fn Phone.save(p: Phone, mut out: [u8], mut at: u64) {
+    for v in [p.x, p.y, p.z] {
+        sim.put_grid(mut out, mut at, v, PHONE_GRID)
+    }
+    for v in [p.ax, p.ay, p.az] {
+        sim.put_stick(mut out, mut at, v)
+    }
+    sim.put(mut out, mut at, 1, p.age)
+}
+
+fn Phone.load(data: [u8], mut at: u64) -> Option<Phone> {
+    let p = Phone {}
+    p.x = sim.get_grid(data, mut at, PHONE_GRID)
+    p.y = sim.get_grid(data, mut at, PHONE_GRID)
+    p.z = sim.get_grid(data, mut at, PHONE_GRID)
+    p.ax = sim.get_stick(data, mut at)
+    p.ay = sim.get_stick(data, mut at)
+    p.az = sim.get_stick(data, mut at)
+    p.age = sim.get(data, mut at, 1)
+    let size = p.ax * p.ax + p.ay * p.ay + p.az * p.az
+    let good = p.is_known() && p.x.abs() <= PHONE_FAR + 0.01 && p.y.abs() <= PHONE_FAR + 0.01 && p.z.abs() <= PHONE_FAR + 0.01
+        && size > 0.95 && size < 1.05
+    if good { .Some(p) } else { .None }
+}
+
+fn Loose.save(l: Loose, o: sim.Body, mut out: [u8], mut at: u64) {
+    sim.put(mut out, mut at, 1, l.id)
+    sim.put(mut out, mut at, 1, l.owner | (if l.landed { 32u32 } else { 0 }) | (if o.flying { 64u32 } else { 0 }))
+    sim.put(mut out, mut at, 1, l.state)
+    sim.put(mut out, mut at, 2, l.age)
+    for v in [o.x, o.y, o.z] {
+        sim.put_grid(mut out, mut at, v, sim.LOOSE_GRID)
+    }
+    for v in [o.vx, o.vy, o.vz] {
+        sim.put_grid(mut out, mut at, v, sim.SPEED_GRID)
+    }
+}
+
+fn Loose.load(data: [u8], mut at: u64, mut o: sim.Body) -> Option<Loose> {
+    let id = sim.get(data, mut at, 1)
+    let marks = sim.get(data, mut at, 1)
+    let l = Loose { id, owner: marks & 31, landed: marks & 32 != 0 }
+    l.state = sim.get(data, mut at, 1)
+    l.age = sim.get(data, mut at, 2)
+    o = sim.Body { being: .Solid, loose: true, flying: marks & 64 != 0 }
+    o.x = sim.get_grid(data, mut at, sim.LOOSE_GRID)
+    o.y = sim.get_grid(data, mut at, sim.LOOSE_GRID)
+    o.z = sim.get_grid(data, mut at, sim.LOOSE_GRID)
+    o.vx = sim.get_grid(data, mut at, sim.SPEED_GRID)
+    o.vy = sim.get_grid(data, mut at, sim.SPEED_GRID)
+    o.vz = sim.get_grid(data, mut at, sim.SPEED_GRID)
+    let far = sim.LOOSE_FAR + 0.001
+    let good = id > 0 && marks < 128 && l.owner <= NOBODY && o.x.abs() <= far && o.y.abs() <= far && o.z.abs() <= far && o.vy.abs() <= 7.91
+        && sim.length(o.vx, o.vz) <= sim.LOOSE_FASTEST + 0.01
+    if good { .Some(l) } else { .None }
+}

@@ -1,0 +1,58 @@
+namespace game
+
+test "every mode tells who it is: short, without signs that JSON would have to escape, with limits that make sense" {
+    let ids = mode_numbers()
+    assert !ids.is_empty() && about_text(31 + 1) == "" && about_text(std.u32.MAX) == ""
+    let keys: Vec<str> = []
+    for id in ids {
+        let mode = mode_of(id) ?? plain(id)
+        let tell = mode.about
+        let a = tell()
+        assert mode.id == id && !keys.contains(a.key) && a.key.len() < 16
+        keys.push(a.key.clone())
+        for text in [a.key.clone(), a.name.clone(), a.help.clone(), a.theme.clone()] {
+            assert !text.is_empty() && !text.contains("\"") && !text.contains("\\") && !text.contains("\n")
+        }
+        assert a.help.len() <= 160 && a.options.len().to_u32() == mode.options - 1
+        assert mode.least >= 1 && mode.least <= mode.most && mode.most <= 16 && mode.memo <= MEMO && mode.rounds < 100
+        assert a.long >= 1.0 && a.long <= LONGEST && a.corner >= SHARPEST && a.corner <= 1.0
+        assert mode.controls > 0 && mode.controls < 16
+        for n in [2u32, 5, 16] {
+            let ball = mode.ball
+            assert ball(n) >= 0.2 && ball(n) <= 1.7 && ball(n) <= ball(2)
+        }
+        let text = about_text(id)
+        assert text.starts_with("{\"mode\":$id,\"key\":\"${a.key}\",") && text.ends_with("}") && text.len() < 1024
+    }
+}
+
+test "phones: only possible places, of people who are there; forgotten after two seconds, or when they leave" {
+    let g = Game.new(1)
+    assert !g.phone(0, 1.0, 1.0, 1.0, 0.0, -1.0, 0.0)
+    let _ = g.join(0)
+    let _ = g.join(2)
+    let inf = std.f32.INFINITY
+    for v in [std.f32.NAN, inf, -inf, 1e38, 16.0] {
+        assert !g.phone(0, v, 1.0, 1.0, 0.0, -1.0, 0.0) && !g.phone(0, 1.0, v, 1.0, 0.0, -1.0, 0.0) && !g.phone(0, 1.0, 1.0, v, 0.0, -1.0, 0.0)
+        if v != 16.0 { assert !g.phone(0, 1.0, 1.0, 1.0, v, 0.0, 0.0) && !g.phone(0, 1.0, 1.0, 1.0, 0.0, 0.0, v) }
+    }
+    assert !g.phone(0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0) && !g.phone(1, 1.0, 1.0, 1.0, 0.0, -1.0, 0.0) && !g.phone(16, 1.0, 1.0, 1.0, 0.0, -1.0, 0.0)
+    let out: [f32; 96] = [1.0; 96]
+    assert g.phones_of(mut out) == 96 && g.phones_of(mut out[..95]) == 0
+    for v in out {
+        assert v == 0.0
+    }
+    // The direction comes back with the length 1.
+    assert g.phone(0, 2.5, 1.5, -1.0, 0.0, -3.0, 4.0)
+    run(mut g, 119)
+    assert g.phones_of(mut out) == 96 && out[0] == 2.5 && out[1] == 1.5 && out[2] == -1.0
+    assert out[3] == 0.0 && (out[4] + 0.6).abs() < 0.005 && (out[5] - 0.8).abs() < 0.005 && out[6] == 0.0
+    let copy = Game.new(2)
+    assert copy.load(bytes_of(g)) && bytes_of(copy) == bytes_of(g)
+    run(mut g, 1)
+    assert g.phones_of(mut out) == 96 && out[0] == 0.0 && out[4] == 0.0
+    assert g.phone(0, 2.5, 1.5, -1.0, 0.0, -3.0, 4.0)
+    g.leave(0)
+    let _ = g.join(0)
+    assert g.phones_of(mut out) == 96 && out[0] == 0.0
+}

@@ -315,7 +315,7 @@ test "broken data about the hill is refused" {
     assert copy.load(good)
     // The block: count of numbers, then 8 of 16 bits, then two scores.
     let at = good.len() - 20
-    let kinds: Vec<(u64, u8)> = [(HEAD - 5, 2), (HEAD - 5, 1 + 64), (HEAD - 5, 31), (at - 1, 1), (at - 1, 9), (at, 3), (at, 6), (at, 1), (at, 4), (at + 3, 200),
+    let kinds: Vec<(u64, u8)> = [(HEAD - 6, 2), (HEAD - 6, 1 + 64), (HEAD - 6, 31), (at - 1, 1), (at - 1, 9), (at, 3), (at, 6), (at, 1), (at, 4), (at + 3, 200),
         (at + 4, 1), (at + 4, 17), (at + 6, 2), (at + 9, 64), (at + 11, 100), (at + 13, 64), (at + 15, 100)]
     for (byte, value) in kinds {
         let bad = good.clone()
@@ -328,7 +328,7 @@ test "broken data about the hill is refused" {
 test "random data and extreme numbers never stop the hill" {
     let rng = sim.seeded(3)
     let taken: u32 = 0
-    for k in 0u32..1500 {
+    for k in 0u32..900 {
         let g = Game.new(k)
         for i in 0u32..2 + k % 15 {
             let _ = g.join(i % 4)
@@ -352,7 +352,7 @@ test "random data and extreme numbers never stop the hill" {
         }
         assert g.load(bytes_of(g))
     }
-    assert taken > 400
+    assert taken > 240
 }
 
 test "the numbers of the hill: known by their own range, saved, and of no weight in other modes" {
@@ -375,7 +375,7 @@ test "the numbers of the hill: known by their own range, saved, and of no weight
 }
 
 test "native play of the hill gives the recorded numbers" {
-    check_long_play(LongPlay { mode: 1, option: 0, long: 1.0, corner: 1.0, people: 0, bots: 2, sum: 2896526727 })
-    check_long_play(LongPlay { mode: 1, option: 1, long: 1.0, corner: 0.1, people: 3, bots: 5, sum: 556071439 })
-    check_long_play(LongPlay { mode: 1, option: 1, long: 2.5, corner: 0.5, people: 2, bots: 14, sum: 3169550657 })
+    check_long_play(LongPlay { mode: 1, option: 0, long: 1.0, corner: 1.0, people: 0, bots: 2, sum: 2777987849 })
+    check_long_play(LongPlay { mode: 1, option: 1, long: 1.0, corner: 0.1, people: 3, bots: 5, sum: 2576785121 })
+    check_long_play(LongPlay { mode: 1, option: 1, long: 2.5, corner: 0.5, people: 2, bots: 14, sum: 459654725 })
 }

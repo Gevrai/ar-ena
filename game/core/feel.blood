@@ -84,6 +84,7 @@ pub fn Tunable.allows(t: Tunable, value: f32) -> bool { value >= t.least && valu
 
 /// What the simulation needs of these numbers.
 fn Game.physics(g: Game) -> sim.Feel {
+    let throw = g.throwing()
     sim.Feel {
         radius: g.radius(),
         accel: g.feel[ACCEL],
@@ -96,5 +97,7 @@ fn Game.physics(g: Game) -> sim.Feel {
         wall_bounce: g.feel[WALL_BOUNCE],
         coast_weight: g.feel[DASH_WEIGHT],
         heavy_weight: g.feel[HEAVY],
+        loose_bounce: throw.bounce,
+        loose_drag: throw.drag,
     }
 }

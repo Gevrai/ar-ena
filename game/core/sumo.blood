@@ -5,11 +5,16 @@ namespace game
 
 fn sumo() -> Mode {
     let m = plain(0)
+    m.about = sumo_about
     m.fell = sumo_fell
     m.shrink = sumo_shrink
     m.longest = 0.0
     m.wish = sumo_wish
     m
+}
+
+fn sumo_about() -> About {
+    About { key: "sumo", name: "Sumo", help: "Push the others off the arena. The last one with lives wins.", theme: "wood" }
 }
 
 fn sumo_fell(mut g: Game, i: u64) { g.balls[i].lives = g.balls[i].lives.saturating_sub(1) }

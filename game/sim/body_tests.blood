@@ -2,7 +2,7 @@ namespace sim
 
 priv const FEEL: Feel = Feel {
     radius: 0.1, accel: 2.8, drag: 2.4, brake: 2.0, air: 0.25, climb: 1.0, gravity: 8.0, bounce: 0.85, wall_bounce: 0.5,
-    coast_weight: 2.0, heavy_weight: 6.0
+    coast_weight: 2.0, heavy_weight: 6.0, loose_bounce: 0.5, loose_drag: 1.0
 }
 
 test "a hit keeps the momentum and creates no energy" {

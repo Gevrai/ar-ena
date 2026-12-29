@@ -1,0 +1,105 @@
+namespace game
+
+/// What a mode says about itself, besides what `Mode` holds.
+pub struct About {
+    /// Short, small letters, its own for ever: the page finds the mode's module by it.
+    pub key: str
+    pub name: str
+    /// One or two short sentences for who plays it for the first time.
+    pub help: str
+    /// Names of the options from 1 on, `Mode.options - 1` of them.
+    pub options: Vec<str> = []
+    /// The arena it likes best.
+    pub long: f32 = 1.0
+    pub corner: f32 = 1.0
+    pub theme: str = "neon"
+    /// Still being tried out.
+    pub trial: bool = false
+}
+
+/// The numbers of all modes, in the order of the list.
+pub fn mode_numbers() -> Vec<u32> { [id for id in 0..MOST_MODES if mode_of(id) is .Some(_)] }
+
+/// The text of `gm_about`, empty when there is no such mode.
+pub fn about_text(id: u32) -> str {
+    let .Some(mode) = mode_of(id) else { return "" }
+    mode.card()
+}
+
+/// Written by hand: `std.json` alone would double the size of the WebAssembly file. The texts are our own; a test sees to
+/// it that they need no escapes.
+fn Mode.card(m: Mode) -> str {
+    let tell = m.about
+    let a = tell()
+    let controls: Vec<str> = []
+    if m.uses(USES_STICK) { controls.push("stick") }
+    if m.uses(USES_DASH) { controls.push("dash") }
+    if m.uses(USES_JUMP) { controls.push("jump") }
+    if m.uses(USES_THROW) { controls.push("throw") }
+    let score = if !m.scores { "lives" } else if m.score_unit == 60.0 { "seconds" } else { "points" }
+    let out = "{"
+    put_number(mut out, "mode", m.id)
+    put_text(mut out, "key", a.key)
+    put_text(mut out, "name", a.name)
+    put_text(mut out, "help", a.help)
+    put_number(mut out, "least", m.least)
+    put_number(mut out, "most", m.most)
+    put_list(mut out, "options", a.options)
+    put_list(mut out, "controls", controls)
+    put_text(mut out, "score", score)
+    put_flag(mut out, "teams", m.teams)
+    put_number(mut out, "rounds", m.rounds)
+    put_hundredths(mut out, "long", a.long)
+    put_hundredths(mut out, "corner", a.corner)
+    put_text(mut out, "theme", a.theme)
+    put_flag(mut out, "trial", a.trial)
+    out.push("}")
+    out
+}
+
+fn put_name(mut out: str, name: str) {
+    if out.len() > 1 { out.push(",") }
+    out.push("\"")
+    out.push(name)
+    out.push("\":")
+}
+
+fn put_quoted(mut out: str, text: str) {
+    out.push("\"")
+    out.push(text)
+    out.push("\"")
+}
+
+fn put_text(mut out: str, name: str, text: str) {
+    put_name(mut out, name)
+    put_quoted(mut out, text)
+}
+
+fn put_number(mut out: str, name: str, n: u32) {
+    put_name(mut out, name)
+    std.text.push_u64(mut out, n.to_u64())
+}
+
+fn put_flag(mut out: str, name: str, yes: bool) {
+    put_name(mut out, name)
+    out.push(if yes { "true" } else { "false" })
+}
+
+fn put_hundredths(mut out: str, name: str, v: f32) {
+    let n = (v * 100.0 + 0.5).to_u64()
+    put_name(mut out, name)
+    std.text.push_u64(mut out, n / 100)
+    out.push(".")
+    std.text.push_u64(mut out, n / 10 % 10)
+    std.text.push_u64(mut out, n % 10)
+}
+
+fn put_list(mut out: str, name: str, items: Vec<str>) {
+    put_name(mut out, name)
+    out.push("[")
+    for i in 0..items.len() {
+        if i > 0 { out.push(",") }
+        put_quoted(mut out, items[i])
+    }
+    out.push("]")
+}

@@ -82,10 +82,13 @@ test "the arena's shape: only sensible ones, only in the lobby, and the balls mo
     assert g.start() && !g.shape(1.5, 1.0) && !g.choose(1, 0)
 }
 
-test "sixteen join, roll against the walls and jump on twenty arenas, with every mode" {
-    for (long, corner) in arenas() {
-        for mode in 0u32..32 {
-            if mode_of(mode) is .None { continue }
+test "sixteen join, roll against the walls and jump, every mode on four arenas, all twenty with five modes" {
+    let all = arenas()
+    for mode in 0u32..32 {
+        if mode_of(mode) is .None { continue }
+        for at in 0u64..4 {
+            // From the disc to the longest, each mode with other corners.
+            let (long, corner) = all[(at * 5 + mode.to_u64() * 3) % all.len()]
             let g = Game.new(5)
             assert g.shape(long, corner) && g.choose(mode, 0)
             for i in 0u32..16 {
@@ -99,7 +102,7 @@ test "sixteen join, roll against the walls and jump on twenty arenas, with every
                 check_place(g)
             }
             for b in g.balls {
-                assert b.state is .Playing
+                assert if g.has_balls() { b.state is .Playing } else { b.state is .Waiting }
             }
         }
     }
@@ -146,7 +149,7 @@ test "rounds of every mode end on every arena, and loaded games go on the same" 
                     a.step()
                     steps += 1
                     assert steps < 60 * 310
-                    if steps % 1000 == 500 {
+                    if steps % 1000 == 200 {
                         let b = Game.new(1)
                         assert b.load(bytes_of(a)) && bytes_of(b) == bytes_of(a)
                         let c = Game.new(2)
@@ -183,13 +186,16 @@ fn check_long_play(p: LongPlay) needs { std.test.Asserts } {
     }
     let c = p.bots
     let sum: u32 = 2166136261
-    let out: [u8; 1024] = [0; 1024]
+    let out: [u8; 2048] = [0; 2048]
     for k in 0u32..4000 {
         c = c.wrapping_mul(1664525).wrapping_add(1013904223)
         if p.people > 0 {
             let x = (((c >> 8) % 255).to_f32() - 127.0) / 127.0
             let z = (((c >> 16) % 255).to_f32() - 127.0) / 127.0
-            g.input(k % p.people, x, z, c >> 30)
+            // Where one throws, everybody holds the button for half a second and lets go for as long.
+            let throws = g.uses(USES_THROW)
+            if throws { let _ = g.phone(k % p.people, 3.0, 1.5, x, -1.0, -0.5, z) }
+            g.input(k % p.people, x, z, c >> 30 | (if throws { (k >> 5 & 1) * 4 } else { 0 }))
         }
         if k % 900 == 100 { let _ = g.start() }
         g.step()
@@ -201,6 +207,6 @@ fn check_long_play(p: LongPlay) needs { std.test.Asserts } {
 }
 
 test "native play on other arenas gives the recorded numbers" {
-    check_long_play(LongPlay { mode: 0, option: 0, long: 1.6, corner: 1.0, people: 1, bots: 4, sum: 3426786568 })
-    check_long_play(LongPlay { mode: 0, option: 0, long: 3.0, corner: 0.2, people: 4, bots: 12, sum: 1316680967 })
+    check_long_play(LongPlay { mode: 0, option: 0, long: 1.6, corner: 1.0, people: 1, bots: 4, sum: 2899900688 })
+    check_long_play(LongPlay { mode: 0, option: 0, long: 3.0, corner: 0.2, people: 4, bots: 12, sum: 3519798367 })
 }

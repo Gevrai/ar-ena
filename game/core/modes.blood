@@ -17,6 +17,25 @@ const FIRST_MODE: u32 = 0
 @derive(Copy)
 pub struct Mode {
     pub id: u32
+    /// Its name, its help and what else the page and the room show.
+    pub about: fn() -> About
+    /// So many can play.
+    pub least: u32
+    pub most: u32
+    /// What a player does, `USES_STICK` and so on added up. Without the stick nobody has a ball of their own.
+    pub controls: u32
+    /// Do the teams of the lobby count?
+    pub teams: bool
+    /// Rounds in a row, with the scores kept; 0: as many as players, and in each `turn` is somebody else.
+    pub rounds: u32
+    /// The balls' radius for so many players, as a share of `BALL`.
+    pub ball: fn(u32) -> f32
+    /// Boards around the platform that no ball gets over.
+    pub walled: bool
+    /// The platform curves up to this height in its middle, and balls run down to the edge.
+    pub dome: f32
+    /// Throwing, and how loose balls move.
+    pub throw: fn(Game) -> Throw
     /// How many options the host can choose from, 0 included.
     pub options: u32
     /// Its numbers for `gm_tune`, from `100 * id` on; unused ones have the limits 0.
@@ -50,22 +69,48 @@ pub struct Mode {
     pub wish: fn(mut Game, u64) -> ()
 }
 
-/// Something on the arena that isn't a ball.
+/// Something on the arena that isn't a player's own ball.
 @derive(Copy)
 pub struct Thing {
+    /// One of the kinds below: the page and the themes draw it by this.
     pub kind: u32
     pub state: u32
     pub shape: sim.Shape
     pub x: f32
     pub z: f32
-    /// It stands on the platform and is so high.
+    /// It is so high and begins at `y`: 0 stands on the platform.
     pub high: f32
+    pub y: f32 = 0.0
     pub owner: u32 = NOBODY
     pub progress: f32 = 0.0
+    /// Do balls collide with it? What stands on the platform, or a level ring in the air whose tube is `high` thick and
+    /// whose outer edge is `shape`, a disc.
     pub solid: bool = true
+    pub ring: bool = false
+    /// Share of the speed that comes back from its sides; a ring has the loose balls' own.
+    pub bounce: f32 = 0.0
 }
 
-pub const MOST_THINGS: u64 = 4
+/// Kinds of things. A raised place; a loose ball; a ring in the air; something that a player's ball carries or is; the
+/// line nobody may cross to throw; the boards around the platform; the platform's dome; a wall or a paddle.
+pub const HILL: u32 = 1
+pub const BALL_THING: u32 = 2
+pub const RING: u32 = 3
+pub const MARK: u32 = 4
+pub const LINE: u32 = 5
+pub const BOARDS: u32 = 6
+pub const DOME: u32 = 7
+pub const WALL: u32 = 8
+
+/// Controls.
+pub const USES_STICK: u32 = 1
+pub const USES_DASH: u32 = 2
+pub const USES_JUMP: u32 = 4
+pub const USES_THROW: u32 = 8
+
+/// A mode's things and the core's own, without the loose balls; and with them.
+pub const MOST_THINGS: u64 = 24
+pub const MOST_SHOWN: u64 = MOST_THINGS + MOST_LOOSE
 /// Room for the numbers in `memo`, and for each mode in `tuned`.
 pub const MEMO: u64 = 24
 pub const MODE_NUMBERS: u64 = 8
@@ -77,6 +122,16 @@ const UNUSED: Tunable = Tunable { start: 0.0, least: 0.0, most: 0.0 }
 fn plain(id: u32) -> Mode {
     Mode {
         id,
+        about: no_name,
+        least: 2,
+        most: SLOTS.to_u32(),
+        controls: USES_STICK | USES_DASH | USES_JUMP,
+        teams: false,
+        rounds: 1,
+        ball: usual_ball,
+        walled: false,
+        dome: 0.0,
+        throw: no_throw,
         options: 1,
         numbers: [UNUSED; 8],
         memo: 0,
@@ -96,6 +151,13 @@ fn plain(id: u32) -> Mode {
         wish: rests,
     }
 }
+
+fn no_name() -> About { About { key: "plain", name: "Plain", help: "" } }
+
+fn no_throw(_g: Game) -> Throw { Throw {} }
+
+/// Smaller with many players: 1 for 2, 0.84 for 4, 0.71 for 8, 0.59 for 16.
+fn usual_ball(players: u32) -> f32 { std.f32.sqrt(std.f32.sqrt(2.0 / std.num.max(players, 2).to_f32())) }
 
 fn trusts_all(_memo: [u32]) -> bool { true }
 
@@ -128,5 +190,19 @@ fn first_numbers() -> Vec<f32> {
 /// The mode that is played.
 fn Game.rules(g: Game) -> Mode { mode_of(g.mode) ?? plain(g.mode) }
 
+pub fn Mode.uses(m: Mode, control: u32) -> bool { m.controls & control != 0 }
+
+fn Game.uses(g: Game, control: u32) -> bool { g.controls & control != 0 }
+
+/// Has every player a ball of their own on the arena?
+fn Game.has_balls(g: Game) -> bool { g.uses(USES_STICK) }
+
 /// Number `k` of the mode that is played.
 fn Game.own(g: Game, k: u64) -> f32 { g.tuned[g.mode.to_u64() * MODE_NUMBERS + k] }
+
+/// A thing that marks ball `i`: a bomb, a crown, "it". It floats over the ball and belongs to its player.
+fn Game.mark(g: Game, i: u64, state: u32, progress: f32) -> Thing {
+    let r = g.radius()
+    let o = g.bodies[i]
+    Thing { kind: MARK, state, shape: sim.disc(r * 0.6), x: o.x, z: o.z, y: o.y + r * 1.2, high: r * 0.8, owner: g.player_of(i), progress, solid: false }
+}
