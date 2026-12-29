@@ -1,0 +1,235 @@
+namespace arena
+
+// The game's thread: all game connections and the clock of the rooms. Uploads, static files and handshakes happen on
+// other threads. Nothing here waits for a phone.
+
+pub const MAX_ROOMS: u64 = 32
+/// All places taken, and some more for those who learn that it is full.
+priv const MAX_PHONES: u64 = 576
+priv const SECOND: u64 = 1_000_000_000
+/// Further behind than this many steps, the clock starts anew: the machine was asleep.
+priv const MAX_LATE: u64 = 30
+
+priv struct Phone {
+    socket: Socket
+    /// Its number in the hub: the slot, and above it how often the slot was used.
+    peer: u32
+    queued: bool = false
+}
+
+/// What the dashboard wants to know, over one second.
+priv struct Tally {
+    since: u64
+    step_ns: Vec<u64>
+    turn_ns: Vec<u64>
+    trip_ns: Vec<u64>
+    late_ns: u64 = 0
+    bytes: u64 = 0
+    dropped: u64 = 0
+}
+
+priv struct Stage {
+    hub: room.Hub
+    phones: Vec<Phone>
+    free: Vec<u64>
+    /// Slots with something left to read.
+    later: Vec<u64>
+    tally: Tally
+}
+
+priv fn new_tally(now: u64) -> Tally { Tally { since: now, step_ns: [], turn_ns: [], trip_ns: [] } }
+
+priv fn share_of(mut times: Vec<u64>, percent: u64) -> f64 {
+    if times.is_empty() { return 0.0 }
+    times.sort()
+    times[(times.len() - 1) * percent / 100].to_f64() / 1.0e6
+}
+
+priv fn close_stage(move s: Stage) needs { std.sys.Net } {
+    let Stage { phones, .. } = move s
+    for phone in move phones {
+        let Phone { socket, .. } = move phone
+        socket.close()
+    }
+}
+
+priv fn Stage.count(s: Stage) -> u64 { s.phones.len_linear() - s.free.len() }
+
+priv fn slot_of_peer(peer: u32) -> u64 { (peer & 0xffff).to_u64() - 1 }
+
+/// The room asked for in the address.
+pub fn room_asked(query: str) -> str { http.Form.get_cloned(http.Form.parse(query), "room") ?? "" }
+
+/// A new connection from the front.
+priv fn Stage.welcome(mut s: Stage, move a: Arrival, now: u64) needs { std.sys.Net, std.sys.Random } {
+    let Arrival { stream, early, query } = move a
+    let luck = std.sys.Random.bytes(room.CHANCE) ?? []
+    if s.free.is_empty() && s.phones.len_linear() >= MAX_PHONES || luck.len() < room.CHANCE {
+        stream.close()
+        return
+    }
+    let slot = s.free.pop() catch { std.NotFound {} => s.phones.len_linear() }
+    if slot == s.phones.len_linear() { s.phones.push(Phone { socket: Socket.none(), peer: slot.to_u32() + 1 }) }
+    let old = std.mem.replace(mut s.phones[slot].socket, Socket.new(move stream, move early, now))
+    old.close()
+    s.hub.open(s.phones[slot].peer, room_asked(query), luck)
+    // TLS may hold messages already, about which the poller knows nothing.
+    s.later.push(slot)
+}
+
+/// Gives the hub's messages to the connections.
+priv fn Stage.deliver(mut s: Stage, now: u64) {
+    for out in move s.hub.take() {
+        let slot = slot_of_peer(out.peer)
+        if slot >= s.phones.len_linear() || s.phones[slot].peer != out.peer { continue }
+        if out.fleeting {
+            if s.phones[slot].socket.is_behind(now) {
+                s.tally.dropped += 1
+            } else {
+                s.phones[slot].socket.show(out.data)
+            }
+        } else if !out.data.is_empty() {
+            s.phones[slot].socket.say(out.data)
+        }
+        if out.last {
+            s.hub.gone(out.peer)
+            s.phones[slot].socket.leave(1000, now)
+        }
+    }
+}
+
+/// Reads from one connection.
+priv fn Stage.listen(mut s: Stage, slot: u64, now: u64) needs { std.sys.Net } {
+    if s.phones[slot].socket.over { return }
+    let messages: Vec<Vec<u8>> = []
+    let more = s.phones[slot].socket.read(now, mut messages)
+    for m in messages {
+        s.hub.receive(s.phones[slot].peer, m)
+    }
+    if more && !s.phones[slot].queued {
+        s.phones[slot].queued = true
+        s.later.push(slot)
+    }
+}
+
+/// Sends what waits for everybody, tends the clocks and clears away who is gone.
+priv fn Stage.flush(mut s: Stage, mut poll: std.sys.Poller, now: u64)
+    needs { std.sys.Net, std.sys.Poll }
+    fails { std.sys.IoError } {
+    for slot in 0..s.phones.len_linear() {
+        if s.phones[slot].socket.fd() < 0 { continue }
+        s.phones[slot].socket.tend(now)
+        s.tally.bytes += s.phones[slot].socket.flush()
+        if s.phones[slot].socket.trip_ns is .Some(ns) {
+            s.tally.trip_ns.push(ns)
+            s.phones[slot].socket.trip_ns = .None
+        }
+        let peer = s.phones[slot].peer
+        if s.phones[slot].socket.is_leaving() { s.hub.gone(peer) }
+        let fd = s.phones[slot].socket.fd()
+        if s.phones[slot].socket.over {
+            std.sys.Poll.deregister(mut poll, fd) ?? ()
+            let old = std.mem.replace(mut s.phones[slot].socket, Socket.none())
+            old.close()
+            s.hub.gone(peer)
+            // Another number for the next one in this slot, never 0 and never one used shortly before.
+            s.phones[slot].peer = (peer.wrapping_add(0x10000) & 0xffff_0000) | (slot.to_u32() + 1)
+            s.free.push(slot)
+            continue
+        }
+        let wanted = std.sys.Interest.of(.Readable)
+        if s.phones[slot].socket.wants_write() { wanted = wanted.with(.Writable) }
+        let tag = std.sys.Token { raw: peer.to_u64() }
+        watch(mut poll, fd, tag, mut s.phones[slot].socket.interest, wanted)?
+    }
+}
+
+/// One line for the dashboard, in the shape of the phones' batches.
+priv fn Stage.report(mut s: Stage, now: u64, wall: std.time.Timestamp) -> str {
+    let seconds = (now - s.tally.since).to_f64() / 1.0e9
+    let m: Map<str, f64> = Map.new()
+    m.insert("rooms", s.hub.rooms.len().to_f64())
+    m.insert("players", s.hub.people().to_f64())
+    m.insert("step_ms_p95", share_of(mut s.tally.step_ns, 95))
+    m.insert("turn_ms_p95", share_of(mut s.tally.turn_ns, 95))
+    m.insert("step_late_ms_max", s.tally.late_ns.to_f64() / 1.0e6)
+    m.insert("steps_per_s", s.tally.step_ns.len().to_f64() / seconds)
+    m.insert("ping_ms_p50", share_of(mut s.tally.trip_ns, 50))
+    m.insert("ping_ms_p95", share_of(mut s.tally.trip_ns, 95))
+    m.insert("out_bytes_s", s.tally.bytes.to_f64() / seconds)
+    m.insert("states_dropped", s.tally.dropped.to_f64())
+    let t = (wall.ns / 1_000_000).to_f64()
+    std.json.encode(Batch { device: SERVER_DEVICE, name: "game server", t, mode: SERVER_DEVICE, m })
+}
+
+/// When step `n` after `start` is due. Counted from the start, so that no rounding adds up.
+priv fn due(start: u64, n: u64) -> u64 { start + n * SECOND / room.STEPS_A_SECOND.to_u64() }
+
+/// Runs the rooms until `stop` is set and the bell of `poll` rings.
+pub fn run_play(
+    players: std.sync.Channel<Arrival>,
+    lines: std.sync.Channel<str>,
+    mut poll: std.sys.Poller,
+    stop: std.sync.Atomic<bool>,
+) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } fails { std.sys.IoError } {
+    let start = std.sys.Clock.now()
+    let steps: u64 = 0
+    let events: Vec<std.sys.PollEvent> = []
+    let s = Stage { hub: room.Hub.new(MAX_ROOMS), phones: Vec.new_linear<Phone>(), free: [], later: [], tally: new_tally(start) }
+    defer close_stage(move s)
+    while !stop.load(.Acquire) {
+        let before = std.sys.Clock.now()
+        let next = due(start, steps + 1)
+        let idle = s.hub.rooms.is_empty() && s.count() == 0
+        let wait: u64 = if !s.later.is_empty() { 0 } else if idle { SECOND } else { next - std.num.min(next, before) }
+        let _ = std.sys.Poll.wait(mut poll, mut events, .Some(wait))?
+        let now = std.sys.Clock.now()
+        if idle {
+            start = now
+            steps = 0
+            s.tally = new_tally(now)
+        }
+        while move players.try_recv() is .Ok(a) {
+            s.welcome(move a, now)
+        }
+        let again = std.mem.replace(mut s.later, [])
+        for slot in again {
+            s.phones[slot].queued = false
+            s.listen(slot, now)
+        }
+        for e in events {
+            // A step comes first; the poller will name the others again.
+            if std.sys.Clock.now() >= due(start, steps + 1) { break }
+            if e.token == std.sys.WAKE_TOKEN { continue }
+            let slot = slot_of_peer(e.token.raw.to_u32())
+            if s.phones[slot].peer.to_u64() == e.token.raw { s.listen(slot, now) }
+        }
+        let clock = std.sys.Clock.now()
+        if clock >= due(start, steps + 1) && !idle {
+            let late = clock - due(start, steps + 1)
+            s.tally.late_ns = std.num.max(s.tally.late_ns, late)
+            if late > due(0, MAX_LATE) {
+                start = clock - due(0, 1)
+                steps = 0
+            }
+            while clock >= due(start, steps + 1) {
+                let from = std.sys.Clock.now()
+                let _ = s.hub.step(room.STEP_MS)
+                steps += 1
+                s.tally.step_ns.push(std.sys.Clock.now() - from)
+                s.deliver(clock)
+            }
+            s.flush(mut poll, clock)?
+            s.tally.turn_ns.push(std.sys.Clock.now() - clock)
+            if clock >= s.tally.since + SECOND {
+                if !s.hub.rooms.is_empty() {
+                    let _ = lines.try_send(s.report(clock, std.sys.Clock.wall()))
+                }
+                s.tally = new_tally(clock)
+            }
+        } else {
+            s.deliver(clock)
+            s.flush(mut poll, clock)?
+        }
+    }
+}

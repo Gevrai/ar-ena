@@ -2,6 +2,7 @@
 //   node server/smoke.mjs [port]
 // It reads web/ and .data/ next to this folder. It leaves about 25 MB of telemetry lines from
 // devices called smoke-* in today's log and removes the recordings it makes.
+// No game may be open: the server reports on open rooms every second, so no stream would be idle.
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync, unlinkSync } from 'node:fs';
 import https from 'node:https';
