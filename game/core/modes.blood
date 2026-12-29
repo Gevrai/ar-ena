@@ -50,7 +50,7 @@ pub struct Mode {
     pub enough: fn(Game) -> bool
     /// Boards around the platform that no ball gets over.
     pub walled: bool
-    /// What the host may add, `WALLS | CLUTTER` (`core/extras.blood`).
+    /// What the host may add, `WALLS | CLUTTER | AIM` (`core/extras.blood`).
     pub allows: u32
     /// The platform curves up to this height in its middle, and balls run down to the edge.
     pub dome: f32

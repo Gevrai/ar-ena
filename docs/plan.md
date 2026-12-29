@@ -359,9 +359,9 @@ Calls and themes: `look/README.md`. For the module of a minigame (`web/js/modes/
   this unit; it turns the places back for the figures of the other phones.
 
 **The theme** is a wish of the host, `theme`: a key of small letters, at most 16, or empty for the minigame's own. It is in
-the listing. **Walls and clutter** are wishes of the host too, `walls` and `clutter` (true or false), alone or together with `mode`;
-another `mode` without them begins with neither. Not during a night: there each entry of the list has its own `walls` and `clutter`.
-The listing tells both. The room knows no themes; a page that lacks the wished one shows the minigame's own, and without that Neon.
+the listing. **Walls, clutter and the line for aiming** are wishes of the host too, `walls`, `clutter` and `aim` (true or false), alone or
+together with `mode`; another `mode` without them begins with none. Not during a night: there each entry of the list has its own.
+The listing tells all three. The room knows no themes; a page that lacks the wished one shows the minigame's own, and without that Neon.
 Telemetry: `theme` (its number), `look_level`, `triangles`, `draws`, `draw_ms_p95`.
 
 ### Messages, protocol version 2

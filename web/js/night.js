@@ -67,7 +67,7 @@ export class Night {
   }
 
   about(mode) { return this.game.modes.find(m => m.mode === mode) || { mode, key: '', name: 'Unknown', help: '', least: 1, most: 16 }; }
-  // The name of a minigame with its option, walls and clutter.
+  // The name of a minigame with its option and extras.
   title(e) {
     const a = this.about(e.mode), more = [e.option ? (a.options || [])[e.option - 1] : '', ...named(e)].filter(Boolean).join(', ');
     return more ? `${a.name} (${more})` : a.name;

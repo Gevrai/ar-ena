@@ -12,6 +12,7 @@ fn ringer() -> Mode {
     m.ball = ringer_ball
     m.loose_size = ringer_size
     m.throw = ringer_throw
+    m.allows = AIM
     m.numbers[RINGER_TURN] = Tunable { start: 15.0, least: 5.0, most: 60.0 }
     m.numbers[RINGER_SLOW] = Tunable { start: 6.0, least: 1.0, most: 8.0 }
     m.numbers[RINGER_FAST] = Tunable { start: 10.0, least: 4.0, most: 11.5 }

@@ -106,6 +106,7 @@ test "a charge that is called off on the way, here by stepping too near, needs a
 test "the ball leaves from where it was in the hand, and the dots lie on the way it takes" {
     let all = throwing_games()
     for g in mut all {
+        let _ = g.add_extras(AIM)
         for steps in [4u32, 25, 60, 95] {
             g.drop_loose(0)
             g.input(0, 0.0, 0.0, 4)

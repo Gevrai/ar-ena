@@ -92,7 +92,7 @@ export class GameScreen {
     this.skin = { color: Math.min(15, Math.max(0, load('color', 0) | 0)), pattern: Math.min(15, Math.max(0, load('pattern', 0) | 0)) };
     this.names = new Array(SLOTS).fill(''); this.colors = Array.from({ length: SLOTS }, (_, i) => i);
     // What this player chose last, alone or as the host: the start of the next game.
-    this.extras = load('extras', {}); // walls and clutter, for each minigame by its key
+    this.extras = load('extras', {}); // walls, clutter and the line for aiming, for each minigame by its key
     this.choice = { mode: load('mode', 0), option: load('option', 0), theme: load('theme', ''), ...remembered(load('arena', undefined), load('size', 0)) };
     const set = w => this.set(w);
     this.soloGames = new Minigames($('soloGames'), 'solo', set); 
@@ -184,7 +184,7 @@ export class GameScreen {
 
   ofChoice() { return { mode: this.choice.mode, option: this.option, size: sizeOf(this.choice), extras: this.added(this.local) }; }
 
-  // Walls and clutter for the chosen minigame.
+  // Walls, clutter and the line for aiming, for the chosen minigame.
   added(source) { return extrasOf(source.modes.find(m => m.mode === this.choice.mode), this.extras); }
 
   // The chosen option as it can be played here. Without AR (flat) some play only one; the choice itself stays remembered.

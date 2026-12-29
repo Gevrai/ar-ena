@@ -79,6 +79,7 @@ priv fn nothing_listed() -> Listing {
         option: 99,
         walls: false,
         clutter: false,
+        aim: false,
         x_cm: 0.0,
         y_cm: 0.0,
         scale: 0.0,
@@ -692,4 +693,11 @@ test "the host adds walls and clutter; another minigame begins without them, unl
     assert list_of(mut t, 2).mode == 0 && !list_of(mut t, 2).walls && !list_of(mut t, 2).clutter
     say(mut t, 1, WISH, "{\"mode\":4}")
     assert !list_of(mut t, 2).walls && !list_of(mut t, 2).clutter
+    // Ringer's line, which tag hasn't.
+    say(mut t, 1, WISH, "{\"aim\":true}")
+    assert !list_of(mut t, 2).aim
+    say(mut t, 1, WISH, "{\"mode\":9}")
+    assert !list_of(mut t, 2).aim
+    say(mut t, 1, WISH, "{\"aim\":true}")
+    assert list_of(mut t, 2).aim
 }

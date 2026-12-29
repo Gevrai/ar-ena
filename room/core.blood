@@ -40,14 +40,16 @@ priv fn option_of(g: game.Game) -> u32 { g.option }
 /// False, and nothing changed, for one that doesn't exist or outside the lobby.
 priv fn choose_mode(mut g: game.Game, mode: u32, option: u32) -> bool { g.choose(mode, option) }
 
-/// Walls and clutter; what the minigame doesn't allow stays off. In the lobby only.
-priv fn add_extras(mut g: game.Game, walls: bool, clutter: bool) {
-    let _ = g.add_extras((if walls { game.WALLS } else { 0 }) | (if clutter { game.CLUTTER } else { 0 }))
+/// Walls, clutter and the line for aiming; what the minigame doesn't allow stays off. In the lobby only.
+priv fn add_extras(mut g: game.Game, walls: bool, clutter: bool, aim: bool) {
+    let _ = g.add_extras((if walls { game.WALLS } else { 0 }) | (if clutter { game.CLUTTER } else { 0 }) | (if aim { game.AIM } else { 0 }))
 }
 
 priv fn walls_of(g: game.Game) -> bool { g.extras & game.WALLS != 0 }
 
 priv fn clutter_of(g: game.Game) -> bool { g.extras & game.CLUTTER != 0 }
+
+priv fn aim_of(g: game.Game) -> bool { g.extras & game.AIM != 0 }
 
 /// The platform by its sides and the scale of the game on it; in the lobby only.
 priv fn shape_arena(mut g: game.Game, x_cm: f64, y_cm: f64, scale: f64, corners: f64) {

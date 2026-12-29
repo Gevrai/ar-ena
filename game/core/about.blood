@@ -52,6 +52,7 @@ fn Mode.card(m: Mode) -> str {
     let extras: Vec<str> = []
     if m.allows & WALLS != 0 { extras.push("walls") }
     if m.allows & CLUTTER != 0 { extras.push("clutter") }
+    if m.allows & AIM != 0 { extras.push("aim") }
     put_list(mut out, "extras", extras)
     put_number(mut out, "rounds", m.rounds)
     put_hundredths(mut out, "long", a.long)
