@@ -246,3 +246,17 @@ test "native play of petanque gives the recorded numbers" {
     check_long_play(LongPlay { mode: 7, option: 0, long: 3.0, corner: 0.1, people: 2, bots: 3, sum: 3101956192 })
     check_long_play(LongPlay { mode: 7, option: 0, long: 1.0, corner: 0.1, people: 3, bots: 2, sum: 385013706 })
 }
+
+test "the view tells who has a ball in hand, how many a side has and how many are used" {
+    let g = petanque_end(4, [1, 2, 1, 2])
+    let turn = g.turn.to_u64()
+    let view: [f32; 272] = [0.0; 272]
+    assert g.view(mut view) == 272
+    for i in 0u64..4 {
+        let at = 16 + i * 16
+        assert (view[at + 7] > 0.0) == (i == turn) && view[at + 8] == petanque_quota(g).to_f32() && view[at + 9] == 0.0
+    }
+    // A lost throw is used up too, and between two turns nobody holds a ball.
+    petanque_lay(mut g, g.turn, 0.3, 0.0)
+    assert g.view(mut view) == 272 && view[16 + turn * 16 + 9] == 1.0 && view[16 + turn * 16 + 7] == 0.0
+}
