@@ -145,7 +145,7 @@ export class GameScreen {
     if (!source || !this.count) return;
     const metres = size / 2, placing = !$('hand').hidden;
     const there = !!f.view && f.state > 0, seen = there && inPicture(f.projection, f.view, metres);
-    const gap = this.lastFrame !== undefined && now - this.lastFrame > 1000;
+    const gap = this.lastFrame !== undefined && now - this.lastFrame > LOST;
     this.lastFrame = now;
     if (seen) this.seen = now;
     if (there) this.heading.look(f.view);
@@ -155,11 +155,12 @@ export class GameScreen {
     const why = menu ? 'menu' : placing ? 'hand' : gap ? 'gap' : now - this.seen > LOST ? (there ? 'away' : 'lost') : '';
     if (source.canPause && (this.phase === COUNTDOWN || this.phase === PLAY)) this.pause(why, seen && !placing);
 
+    // A dash pressed in the countdown would be kept by the core until the start, so it isn't passed on.
     // While paused the thumbs rest; what they hold counts again when it goes on.
     controls.enabled = !this.result && (this.phase === COUNTDOWN || this.phase === PLAY);
     if (!this.paused) {
       const c = controls.read(), [x, z] = this.heading.turn(c.x, c.y);
-      if (controls.enabled) source.input(x, z, c.dash); else source.input(0, 0, false);
+      if (controls.enabled) source.input(x, z, c.dash && this.phase === PLAY); else source.input(0, 0, false);
     } else controls.tapped = false;
     const g = source.view(f.t), list = source.events();
     this.phase = g[1]; this.tick = g[0];

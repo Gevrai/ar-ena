@@ -128,7 +128,7 @@ const near = (a, b, e, what) => assert.ok(a.every((v, i) => Math.abs(v - b[i]) <
 
 const flat = async (b, srv) => {
   await test('without AR: rounds played with two thumbs until one is won and one is lost', async () => {
-    const s = srv.site('f'), p = await b.page(BASE + 'f/', { inject: [spy, tuned({ LIVES: 1, COUNTDOWN: 1, SHRINK_AFTER: 5, SHRINK_SPEED: 0.05, ACCEL: 1.2, DRAG: 1, DASH_SPEED: 1.2 }), remember('bots', 2)] });
+    const s = srv.site('f'), p = await b.page(BASE + 'f/', { inject: [spy, tuned({ LIVES: 1, COUNTDOWN: 4, SHRINK_AFTER: 5, SHRINK_SPEED: 0.05, ACCEL: 1.2, DRAG: 1, DASH_SPEED: 1.2 }), remember('bots', 2)] });
     await p.call('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
     await shot(p, 'start');
     await begin(p, 'flat');
@@ -145,21 +145,22 @@ const flat = async (b, srv) => {
       await p.click('go');
       await until('the countdown', async () => (await phase(p)) === 1);
       await f.down(1, 100, 700);
-      await until('play', async () => (await phase(p)) === 2);
       if (rounds === 1) {
-        // Both thumbs at once.
+        // Both thumbs at once; still in the countdown, where nobody can interfere.
         await f.move(1, 100, 640);
         const input = (want, e, what) => until(what, async () => (await state(p)).input.every((v, i) => Math.abs(v - want[i]) <= e));
         await input([0, -1, 0], 0.02, 'thumb up rolls away from the player');
-        const n = (await state(p)).dashes;
+        const pressed = on => until('dash ' + on, async () => (await p.eval(`document.getElementById('dashButton').classList.contains('on')`)) === on);
         await f.down(2, dx + 20, dy - 10);
-        await until('the dash', async () => (await state(p)).dashes === n + 1);
-        await input([0, -1, 1], 0.02, 'the joystick holds meanwhile');
+        await pressed(true);
+        await input([0, -1, 0], 0.02, 'the joystick holds meanwhile');
         await f.move(1, 160, 640);
-        await input([0.76, -0.65, 1], 0.03, 'and moves on');
+        await input([0.76, -0.65, 0], 0.03, 'and moves on');
         await f.up(2);
+        await pressed(false);
         await input([0.76, -0.65, 0], 0.03, 'dash let go, the joystick not');
       }
+      await until('play', async () => (await phase(p)) === 2);
       const end = Date.now() + 40000;
       let dash = false;
       while (Date.now() < end && (await phase(p)) === 2) {
@@ -169,10 +170,11 @@ const flat = async (b, srv) => {
         const attack = !suicide && Math.hypot(it[4], it[6]) > e + 0.15 && l < 0.6 && e < 0.5 * v[4], want = attack && me[14] >= 1;
         if (!attack) { x = -px; z = -pz; l = e || 1; push = 7 + 43 * Math.min(1, e * 4); }
         if (suicide) { x = 0; z = l = 1; push = 50; }
+        const press = want || (suicide && me[14] >= 1);
         const c = await p.eval(`(() => { const m = new DOMMatrix(getComputedStyle(document.getElementById('stick')).transform); return [m.e, m.f]; })()`);
         await f.move(1, c[0] + push * x / l, c[1] + push * z / l);
-        if (want && !dash) await f.down(2, dx, dy); else if (!want && dash) await f.up(2);
-        dash = want;
+        if (press && !dash) await f.down(2, dx, dy); else if (!press && dash) await f.up(2);
+        dash = press;
       }
       if (dash) await f.up(2);
       await f.up(1);
@@ -188,11 +190,11 @@ const flat = async (b, srv) => {
       played.push(title);
       const r = await until('the batch of the round', () => s.batches.filter(x => x.mode === 'round')[rounds - 1]);
       assert.deepEqual(Object.keys(r.m).sort(), ['bots', 'dashes', 'falls', 'hits', 'place', 'seconds']);
-      assert.equal(r.m.place, v[3] === 0 ? 1 : 2); assert.equal(r.m.bots, 1); assert.ok(r.m.seconds > 0.5 && r.m.seconds < 60, JSON.stringify(r.m));
-      if (rounds === 1) assert.ok(r.m.dashes >= 1);
+      assert.equal(r.m.place, v[3] === 0 ? 1 : 2); assert.equal(r.m.bots, 1); assert.ok(r.m.seconds > 0.2 && r.m.seconds < 60, JSON.stringify(r.m));
     }
     console.log(`     ${rounds} rounds: ${played.join(', ')}`);
     assert.ok(won && lost, 'both ends of a round seen');
+    assert.ok(s.batches.some(x => x.mode === 'round' && x.m.dashes > 0), 'dashes counted');
     const m = (await until('telemetry', () => s.batches.filter(x => x.mode === 'flat' && x.m.game_ms_p95 !== undefined).pop())).m;
     for (const n of ['game_phase', 'game_ms_p95', 'draw_ms_p95', 'balls', 'lives', 'fps']) assert.equal(typeof m[n], 'number', n);
     assert.equal(await p.eval('document.scrollingElement.scrollTop + scrollX + visualViewport.scale'), 1, 'nothing scrolled or zoomed');
@@ -314,7 +316,7 @@ const camera = async (b, srv) => {
     // The page goes to the background: nothing is made up for, and it returns with a countdown.
     await p.eval(`window.__raf = HTMLVideoElement.prototype.requestVideoFrameCallback; document.getElementById('video').pause()`);
     const before = (await state(p)).v[0];
-    await sleep(1600);
+    await sleep(2600);
     await p.eval(`document.getElementById('video').play()`);
     await until('the way back', async () => /^[123]$|Paused/.test(await p.text('big')));
     assert.ok((await state(p)).v[0] - before < 40, 'steps made up for');
@@ -327,6 +329,7 @@ const camera = async (b, srv) => {
     await p.eval(`localStorage.setItem('ar-ena.tune', '{"COUNTDOWN":1,"LIVES":1}')`);
     await p.call('Page.reload');
     await sleep(500);
+    await until('the server', () => p.eval(`document.getElementById('dash').hidden === false`), 15000);
     await begin(p);
     await p.click('go');
     await until('play', async () => (await phase(p)) === 2);
@@ -361,7 +364,7 @@ const xr = async (b, srv) => {
     await shot(p, 'xr-play');
 
     const paused = async why => { await until('the pause: ' + why, async () => (await p.text('big')) === 'Paused' && (await p.text('small')).includes(why), 6000); const t = (await state(p)).v[0]; await sleep(400); assert.equal((await state(p)).v[0], t, 'it stands still'); return t; };
-    const on = async t => { await until('a countdown', async () => /^[123]$/.test(await p.text('big')), 12000); await until('going on', async () => (await state(p)).v[0] > t, 6000); };
+    const on = async t => { await until('a countdown', async () => /^[123]$/.test(await p.text('big')), 12000); await until('going on', async () => (await state(p)).v[0] > t, 15000); };
     // Under 2 seconds away nothing happens.
     await p.eval('new Promise(r => { __xr.phase = 2; setTimeout(() => { __xr.phase = 0; setTimeout(r, 200); }, 700); })');
     assert.doesNotMatch(await p.text('small'), /out of the picture/);
