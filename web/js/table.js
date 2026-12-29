@@ -17,14 +17,14 @@ export class Table {
   floor(x, z) { return floorAt(this.g, x, z); }
 
   // As in Look.draw().
-  fill(g, me, now, aim, { things = g.subarray(THINGS + 1), n = g[THINGS], walls = g[1] === LOBBY, scores = null, phones = null, page = null, teams = null } = {}) {
+  fill(g, me, now, aim, { things = g.subarray(THINGS + 1), n = g[THINGS], walls = g[1] === LOBBY, scores = null, phones = null, page = null, teams = null, arena = null } = {}) {
     const { shape, full } = this;
     this.g = g; this.now = now; this.me = me; this.aim = aim; this.walls = walls; this.page = page; this.teams = teams;
     this.phase = g[1]; this.seconds = g[2];
     shape.x = g[4]; shape.z = g[8]; shape.corner = g[9];
-    // It shrinks by the same length on all sides; in the lobby and before that this is the shape itself.
-    if (g[4] >= 1) { full.z = g[8]; full.corner = g[9]; } else if (full.z < g[8]) { full.z = g[8] + 1 - g[4]; full.corner = 1; }
-    this.shrinks = g[4] < 1;
+    // Where it hasn't shrunk this is the shape itself.
+    [full.x, full.z, full.corner] = arena ? arena.slice(2) : [g[4], g[8], g[9]];
+    this.shrinks = g[4] < full.x;
     this.things.length = this.balls.length = this.phones.length = 0;
     for (let i = 0, s = 0; i < Math.min(n, MOST_THINGS); i++, s += THING) {
       const t = this.allThings[i];

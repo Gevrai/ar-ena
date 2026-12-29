@@ -81,7 +81,7 @@ fn paper_arena(a: shape.Arena, mut m: shape.Mesh) {
 
 /// The open book under it all. It stays when the page gets smaller.
 fn paper_book(a: shape.Arena, mut m: shape.Mesh, high: f32) {
-    let hx = 1.0 + a.room
+    let hx = a.wide + a.room
     let hz = a.long + a.room
     let cloth = shape.color(0xa8323a)
     m.ink(cloth, PAPER_CARD, 0.0)

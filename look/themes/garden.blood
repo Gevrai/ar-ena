@@ -87,7 +87,7 @@ fn garden_arena(a: shape.Arena, mut m: shape.Mesh) {
     let tray = shape.Block { low: -0.17, high: -0.05, bevel: 0.008, side: shape.color(0x8a5e39) }
     m.ink(shape.color(0x9c6d43), PLANK, 0.0)
     let rim: f32 = 0.05
-    m.prism(shape.rounded(1.0 + rim, a.long + rim, a.corner + rim * 0.5, m.pick(6, 8, 12)), 0.0, 0.0, tray)
+    m.prism(shape.rounded(a.wide + rim, a.long + rim, a.corner + rim * 0.5, m.pick(6, 8, 12)), 0.0, 0.0, tray)
     pots(a, mut m)
 }
 
@@ -96,7 +96,7 @@ fn pots(a: shape.Arena, mut m: shape.Mesh) {
     let wide = a.room - 0.055
     if wide < 0.06 { return }
     let size = (wide * 0.5 / 0.175).min(0.4)
-    let x = 1.0 + 0.055 + wide * 0.5
+    let x = a.wide + 0.055 + wide * 0.5
     let c = shape.Chance { state: 3 }
     let rows = std.num.max((a.long * 1.4).to_u32(), 1)
     for k in 0..rows * 2 {

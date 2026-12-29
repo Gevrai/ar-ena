@@ -68,7 +68,7 @@ fn cake_arena(a: shape.Arena, mut m: shape.Mesh) {
 
 /// Where a station is while the arena is at its full size.
 fn full_size(a: shape.Arena, s: shape.Station) -> shape.Flat {
-    shape.flat(s.fx * (1.0 - a.corner) + s.ux * a.corner, s.fz * (a.long - a.corner) + s.uz * a.corner)
+    shape.flat(s.fx * (a.wide - a.corner) + s.ux * a.corner, s.fz * (a.long - a.corner) + s.uz * a.corner)
 }
 
 fn apart(p: shape.Flat, q: shape.Flat) -> bool { std.f32.hypot(p.x - q.x, p.y - q.y) > 0.000_1 }
@@ -108,12 +108,12 @@ fn plate(a: shape.Arena, mut m: shape.Mesh) {
     let gold = shape.color(0xeab85a)
     let out = a.room
     m.ink(gold, shape.GLOSS, 0.0)
-    m.prism(shape.rounded(1.0 + out, a.long + out, a.corner + out, steps), 0.0, 0.0,
+    m.prism(shape.rounded(a.wide + out, a.long + out, a.corner + out, steps), 0.0, 0.0,
         shape.Block { low: -0.2, high: -0.187, bevel: 0.006, side: gold })
     let inner = out - 0.02
     let white = shape.color(0xf7f6f2)
     m.ink(white, PLATE, 0.0)
-    m.prism(shape.rounded(1.0 + inner, a.long + inner, a.corner + inner, steps), 0.0, 0.0,
+    m.prism(shape.rounded(a.wide + inner, a.long + inner, a.corner + inner, steps), 0.0, 0.0,
         shape.Block { low: -0.19, high: -0.18, bevel: 0.004, side: white })
 }
 
@@ -125,14 +125,14 @@ fn trimmings(a: shape.Arena, mut m: shape.Mesh) {
     let way = a.around(0.04)
     let spots: Vec<shape.Flat> = Vec.with_capacity(way.len())
     for s in way {
-        spots.push(shape.flat(s.fx * (1.0 - a.corner) + s.ux * (a.corner + far),
+        spots.push(shape.flat(s.fx * (a.wide - a.corner) + s.ux * (a.corner + far),
             s.fz * (a.long - a.corner) + s.uz * (a.corner + far)))
     }
     let length: f32 = 0.0
     for i in 1..spots.len() {
         length += std.f32.hypot(spots[i].x - spots[i - 1].x, spots[i].y - spots[i - 1].y)
     }
-    let n = std.num.clamp((length / 0.5).to_u32(), 8, 16) / 2 * 2
+    let n = std.num.clamp((length / 0.5).to_u32(), 8, 24) / 2 * 2
     let gone: f32 = 0.0
     let k: u32 = 0
     for i in 1..spots.len() {

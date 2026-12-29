@@ -48,7 +48,9 @@ vec3 spill(vec2 p) { return vec3(0.); }
 "#
 ```
 
-- **Lengths**: 1 is half the arena's width, y = 0 the platform's top. The table is at `-high`.
+- **Lengths**: in the game's unit, 12 cm at scale 1; y = 0 is the platform's top. The arena is `a.wide` and `a.long` in half sizes
+  (0.6 to 7.5; `wide` 1 at the usual size), so never 1.0 for its edge. `a.around(step)` and `a.coarse()` take longer steps on a large
+  arena, which keeps its decoration as cheap as on a small one. The table is at `-high`.
 - **The edge**: what `sweep`, `bar` and `cap` build hangs on the edge, and the graphics chip moves it while the arena
   shrinks. The visible outside must lie at `out` 0, because there a ball falls. `step` gives a place beyond the edge,
   `high_step` one on a thing, at a share of its half height. Everything else stays where it is.
@@ -141,8 +143,8 @@ look.draw(proj, view, strength, metres, g, me, now, aim, { things, n, walls, dar
 - Models and surfaces are made in a worker, the shaders beside the game where the browser can.
 
 ## Between Blood and WebGL
-`lk_build_in(theme, long, corner, detail, room)` and `lk_thing(theme, kind, detail)` give a handle, 0 for junk; `lk_build` is
-the first without `room`. `lk_sizes`, `lk_corners`, `lk_indices`, `lk_effects` read it, `lk_close` ends it. `lk_picture` paints
+`lk_build_in(theme, wide, long, corner, detail, room)` and `lk_thing(theme, kind, detail)` give a handle, 0 for junk; `lk_build` is
+the first without `room`, for an arena with `wide` 1. `lk_sizes`, `lk_corners`, `lk_indices`, `lk_effects` read it, `lk_close` ends it. `lk_picture` paints
 rows of a surface, `lk_text` and `lk_numbers` give the rest of a theme. A corner has 24 bytes (`shape/mesh.blood`): its place
 on the edge, an offset, a share of the height, normal, material, colour. `PLACE` in `look-shaders.js` puts it together.
 

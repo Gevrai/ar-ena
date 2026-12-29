@@ -1,6 +1,6 @@
 // The drawing of the game, in one of the themes: the arena, what stands on it, the balls with their skins, shadows, marks
 // and names. It draws into the framebuffer and viewport that are bound, over whatever is there. look/README.md describes the
-// calls. Models and surfaces come from Blood (look-build.js). Lengths are in the game's unit, half the arena's width; y = 0
+// calls. Models and surfaces come from Blood (look-build.js). Lengths are in the game's unit, of which most arenas are 2 wide; y = 0
 // is the platform's top.
 import { mul } from './mat.js';
 import { HEAD, EACH, SLOTS, THINGS, LOBBY, OUT, FALLING, WAITING, PROTECTED, DASH, HIT, FALL, BACK, LAND, OVER } from './game.js';
@@ -29,7 +29,7 @@ const LEVEL = [0, 0, 0, 1], PLAIN = 1; // a belt: rolling has to show
 const BALL = 16, MARK = 12, MOST = 320, MOST_THINGS = 48, MOST_BALLS = 96;
 const WHITE = [1, 1, 1], STEEL = [0.85, 0.92, 1], PINK = [1, 0.35, 0.8], INK = [0.03, 0.04, 0.09], NO_HOT = [0, 0, 0, 0], GOLD = [1, 0.78, 0.2], IVORY = [1, 0.98, 0.93], COAL = [0.13, 0.13, 0.16], GREEN = [0.55, 1, 0.35], AMBER = [1, 0.75, 0.2];
 const SHADOWS = [0, 512, 1024], PICTURES = [256, 512, 512], BUMPS = [128, 256, 256], SLANT = [1, 2, 4]; // by level
-// The painted pictures (Sheet): how wide, by level. They are painted again when an edge has moved by STEP, in half widths.
+// The painted pictures (Sheet): how wide, by level. They are painted again when an edge has moved by STEP, in the game's unit.
 const FLOORS = [512, 1024, 1024], TABLES = [256, 384, 512], LONGEST = 2048, STEP = 0.012, REACH = [0.7, 0.9, 0.9];
 const AT_ONCE = 16, BESIDE = 2; // pieces of them in each frame while there is nothing else to see, and beside a game
 const STAYS = [KINDS.boards, KINDS.dome, RIDGE, KINDS.wall, KINDS.goal]; // their shadows on the table are painted
@@ -114,7 +114,7 @@ export class Look {
     this.white = this.texture(1, 1, new Uint8Array([128, 128, 128, 128]), true);
     this.standing = []; this.loose = []; this.carried = new Float32Array(SLOTS); // height of what a ball carries, from its middle
     this.rolling = new Map(); this.phones = [];
-    this.high = 0; this.radius = 1; this.dark = null; this.shape = { long: 1, corner: 1, room: 0.2 };
+    this.high = 0; this.radius = 1; this.dark = null; this.shape = { wide: 1, long: 1, corner: 1, room: 0.2 };
     this.times = []; this.tried = {}; this.error = null; this.calls = this.triangles = 0;
     this.now = null;    // what is drawn: { theme, level, detail (of the meshes and pictures: as high as the level or higher), arena, things, tile, floor, table }
     this.next = null;   // what is being made
@@ -133,11 +133,8 @@ export class Look {
   // Which theme to draw, by its key; the first of several that there is. It is built beside the running game and shown when
   // everything is there.
   theme(...keys) { this.wanted = keys; }
-  // The arena's full shape: half its length by half its width, and the bends' radius by half the width. It is read from the
-  // view anyway; only who begins to watch a round in which it has shrunk already needs this.
-  arena(long, corner) { this.given = { long, corner }; this.seen = false; }
   get ready() { return !!this.now; }
-  // The platform's top above the table, in half widths of the arena. Each theme has its own.
+  // The platform's top above the table, in the game's unit. Each theme has its own.
   get tall() { return this.now ? this.now.theme.about.numbers[0] : 0.1; }
 
   // How the ball of a slot looks, and the name over it ('' for none).
@@ -294,10 +291,10 @@ export class Look {
 
   // The arena's mesh for the shape of now. One at a time; the old one is drawn meanwhile, and its edge is right already.
   build(o, s) {
-    const same = m => m && m.long === s.long && m.corner === s.corner && m.room === s.room;
+    const same = m => m && m.wide === s.wide && m.long === s.long && m.corner === s.corner && m.room === s.room;
     if (o.asked || same(o.made)) return;
     const want = o.asked = { ...s };
-    this.ask('arena', o.theme.number, s.long, s.corner, o.detail, s.room).then(m => {
+    this.ask('arena', o.theme.number, s.wide, s.long, s.corner, o.detail, s.room).then(m => {
       o.asked = null; o.made = want;
       if (!m || o.gone || this.lost) return;
       if (o.arena) this.dropMesh(o.arena);
@@ -609,18 +606,18 @@ export class Look {
   light(k, dark, scale) { return (at, i) => (k[6 + at + i] * (1 - dark) + k[15 + at + i] * dark) * scale; }
 
   // proj, view: the camera, the view from the table's frame in metres. strength: 1 fully visible, less is see-through.
-  // metres: half the arena's width. g: the view of the game (gm_view). me: own slot. now: ms. aim: where a dash would go,
+  // metres: the game's unit. g: the view of the game (gm_view). me: own slot. now: ms. aim: where a dash would go,
   // [x, z] of length 1, or null. more: { things, n (of gm_things), walls (true: the lobby's wall also in a round, where the
-  // core puts no boards), dark (0 bright room, 1 dark), scores (17 numbers in place of the lives beside the names, or null),
+  // core puts no boards), arena (as gm_arena gives it: the full size, while g has it as it is now; without it that is the same), dark (0 bright room, 1 dark), scores (17 numbers in place of the lives beside the names, or null),
   // phones (as gm_phones, or null), page (the minigame's module), hand ({ charge: 0 to 1 }: a ball to throw, or null),
   // port (the viewport, which is asked for otherwise: slow in Safari), still (nobody walks here: no wall on the line) }
   draw(proj, view, strength, metres, g, me, now, aim, more = {}) {
     const gl = this.gl, V = this.values;
     if (gl.isContextLost()) return;
     this.calls = this.triangles = 0;
-    // The full size of the arena, unless it was given: while it doesn't shrink, or the first one seen.
-    const hz = g[8] || 1, corner = g[8] ? g[9] : g[4], full = g[4] >= 0.9999, room = Math.round(Math.min(0.5, Math.max(0.08, this.room / metres)) * 50) / 50;
-    if (this.given && !full) this.shape = { ...this.given, room }; else if (full || !this.seen) { this.seen = true; this.given = null; const k = full ? 1 : 1 / g[4], fit = (v, a, b) => Math.min(b, Math.max(a, Math.round(v * 1000) / 1000)); this.shape = { long: fit(hz * k, 1, 3), corner: fit(corner * k, 0.1, 1), room }; } else this.shape.room = room;
+    const hz = g[8] || 1, corner = g[8] ? g[9] : g[4], room = Math.round(Math.min(0.5, Math.max(0.08, this.room / metres)) * 50) / 50;
+    const [,, ...sides] = more.arena || [0, 0, g[4], hz, corner], [wide, long, bend] = sides.map(v => Math.round(v * 1000) / 1000);
+    this.shape = { wide, long, corner: bend, room };
     this.measure(now, g[1] === LOBBY || g[1] === OVER); this.remember();
     const target = gl.getParameter(gl.FRAMEBUFFER_BINDING), port = more.port || gl.getParameter(gl.VIEWPORT), table = this.table.fill(g, me, now, aim, more);
     this.work();
@@ -687,16 +684,16 @@ export class Look {
   // The floor's colours, and shadow and light on the table, are painted before, some pieces in each frame: again only for
   // another shape, or when what stands there or the light has changed. Mist on the table drifts, but not at level 0.
   paint(o, pieces) {
-    const V = this.values, [hx, hz, corner] = V.arena, { detail, level, theme, floor, table } = o, noiseT = this.pictureOf['0:' + detail], { long } = this.shape, { shader, numbers } = theme.about;
+    const V = this.values, [hx, hz, corner] = V.arena, { detail, level, theme, floor, table } = o, noiseT = this.pictureOf['0:' + detail], { wide: half, long } = this.shape, { shader, numbers } = theme.about;
     if (!o.arena) return;
-    const step = v => Math.round(v / STEP), shape = [hx, hz, corner].map(step).join(), was = [hx, 0, hz, Math.min(corner, hx, hz)], high = wide => Math.min(LONGEST, Math.round(wide * long / PIECE) * PIECE);
+    const step = v => Math.round(v / STEP), shape = [hx, hz, corner].map(step).join(), was = [hx, 0, hz, Math.min(corner, hx, hz)], high = wide => Math.min(LONGEST, Math.round(wide * long / half / PIECE) * PIECE);
     floor.want(shape, FLOORS[detail], high(FLOORS[detail]), { was, ext: [hx + 0.01, hz + 0.01], arena: V.arena });
     if (floor.open) { const p = this.program('paint', level, theme); floor.paint(pieces, () => this.cover(p, { ...floor.back.values, size: [floor.back.w, floor.back.h], tileT: o.tile, noiseT })); }
     const stay = this.standing.filter(t => STAYS.includes(t.kind) && o.things[t.kind]).map(t => ({ ...t, mesh: o.things[t.kind] }));
     if (o.drifts === undefined) o.drifts = /\btime\b/.test(shader.slice(shader.indexOf('vec3 spill')));
     const other = [shape, level, Math.round(V.dark * 40), o.drifts && level ? Math.floor(V.time * 10) : 0, ...stay.map(t => [t.kind, t.x, t.y, t.z, t.hx, t.hy, t.hz, t.turn].map(v => Math.round(v * 50)))].join();
     const wide = TABLES[detail], reach = v => v + REACH[detail];
-    table.want(other, wide, Math.min(LONGEST, Math.round(wide * reach(long) / reach(1) / PIECE) * PIECE), { was, ext: [reach(hx), reach(hz)], arena: V.arena, dark: V.dark, time: V.time, stay });
+    table.want(other, wide, Math.min(LONGEST, Math.round(wide * reach(long) / reach(half) / PIECE) * PIECE), { was, ext: [reach(hx), reach(hz)], arena: V.arena, dark: V.dark, time: V.time, stay });
     if (!table.open) return;
     const { values, w, h } = table.back, [x, z, c] = values.arena;
     this.lights(numbers);
@@ -747,10 +744,10 @@ export class Look {
 
   // The shadow map: size dots, of the arena, what stands there, and the balls if wanted.
   shadows(size, arena, ground, solid, balls) {
-    const gl = this.gl, V = this.values, sh = this.shadow(size), { long } = this.shape;
+    const gl = this.gl, V = this.values, sh = this.shadow(size), { wide, long } = this.shape;
     // Seen from the sun: along x a little more than the width, along z more than the length.
-    const from = lookFrom(V.sunDir, 6), reach = [1.75, Math.max(1.75, long + 0.75)];
-    V.shadowM = mul(ortho(reach[0], reach[1], 1, 11), from); V.shadowT = sh.t; V.soft = 1.7 / size;
+    const more = Math.max(0, long - 3), from = lookFrom(V.sunDir, 6 + more), reach = [Math.max(1.75, wide + 0.75), Math.max(1.75, long + 0.75)];
+    V.shadowM = mul(ortho(reach[0], reach[1], 1, 11 + 2 * more), from); V.shadowT = sh.t; V.soft = 1.7 / size;
     gl.bindFramebuffer(gl.FRAMEBUFFER, sh.f); gl.viewport(0, 0, size, size); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT); gl.disable(gl.BLEND);
     gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 2);
     const p = this.program('shade'), b = this.program('shadeBall'), with1 = { pv: V.shadowM };

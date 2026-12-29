@@ -58,17 +58,17 @@ priv fn keep(move m: shape.Mesh) -> u64 { std.hot.try_box_new(move m).ok() ?? 0 
 
 /// The arena of a theme with all around it, or 0 for a theme or a shape that doesn't exist.
 @export("lk_build")
-pub fn lk_build(theme: u32, long: f32, corner: f32, detail: u32) -> u64 { arena(theme, long, corner, detail, themes.ROOM) }
+pub fn lk_build(theme: u32, long: f32, corner: f32, detail: u32) -> u64 { arena(theme, 1.0, long, corner, detail, themes.ROOM) }
 
-/// The same with so much free table around the arena, in half widths.
+/// The same for half a width other than 1, with so much free table around the arena.
 @export("lk_build_in")
-pub fn lk_build_in(theme: u32, long: f32, corner: f32, detail: u32, room: f32) -> u64 {
-    arena(theme, long, corner, detail, room)
+pub fn lk_build_in(theme: u32, wide: f32, long: f32, corner: f32, detail: u32, room: f32) -> u64 {
+    arena(theme, wide, long, corner, detail, room)
 }
 
-priv fn arena(theme: u32, long: f32, corner: f32, detail: u32, room: f32) -> u64 {
+priv fn arena(theme: u32, wide: f32, long: f32, corner: f32, detail: u32, room: f32) -> u64 {
     let .Some(t) = themes.find(theme) else { return 0 }
-    let .Some(a) = themes.arena(long, corner, room) else { return 0 }
+    let .Some(a) = themes.arena(wide, long, corner, room) else { return 0 }
     keep(t.build(a, detail))
 }
 

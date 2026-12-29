@@ -2,12 +2,13 @@ namespace shape
 
 // Shapes that follow the edge of a box with rounded corners: the arena, or a thing standing on it.
 
-/// The arena at the start of a round: half its width is 1.
+/// The arena at the start of a round: half its width and half its length. `wide` is 1 on most, 0.6 to 7.5 on others.
 @derive(Copy)
 pub struct Arena {
-    /// Half its length, 1 to 3.
+    pub wide: f32
+    /// Never less than `wide`, 7.5 at most.
     pub long: f32
-    /// Radius of its corners, 0.1 to 1. With `long` 1 and `corner` 1 it is a disc.
+    /// Radius of its corners. With all three alike it is a disc.
     pub corner: f32
     /// Free table around it that decoration may use.
     pub room: f32
@@ -15,22 +16,30 @@ pub struct Arena {
 
 /// From the edge of the arena to a place: less than 0 inside.
 pub fn Arena.beyond(a: Arena, x: f32, z: f32) -> f32 {
-    let dx = x.abs() - (1.0 - a.corner)
+    let dx = x.abs() - (a.wide - a.corner)
     let dz = z.abs() - (a.long - a.corner)
     if dx > 0.0 && dz > 0.0 { std.f32.hypot(dx, dz) - a.corner } else { dx.max(dz) - a.corner }
 }
 
-/// The way around the arena, in steps no longer than `step`. An arena with other sides, such as a polygon, would only
-/// need another way around here, and another `edge` in the shader.
-pub fn Arena.around(a: Arena, step: f32) -> Vec<Station> {
+/// On an arena that is longer around than most, what goes along its edge is made in longer steps, so that no arena costs
+/// more to draw than the longest one of the usual width.
+pub fn Arena.coarse(a: Arena) -> f32 { ((a.wide + a.long) * 0.25).max(1.0) }
+
+/// The way around the arena, in steps no longer than `fine`, or than `coarse` makes of it. An arena with other sides, such
+/// as a polygon, would only need another way around here, and another `edge` in the shader.
+pub fn Arena.around(a: Arena, fine: f32) -> Vec<Station> {
+    let step = fine * a.coarse()
     let bend = std.num.max(steps(a.corner * std.f32.HALF_PI, step), 4)
-    stations(bend, steps((a.long - a.corner) * 2.0, step), steps((1.0 - a.corner) * 2.0, step))
+    stations(bend, steps((a.long - a.corner) * 2.0, step), steps((a.wide - a.corner) * 2.0, step))
 }
 
 fn steps(far: f32, step: f32) -> u32 { std.num.max(std.f32.ceil(far / step.max(0.005)).to_u32(), 1) }
 
-/// The steps of a smooth edge: a disc keeps within 0.5 % of its radius.
-pub fn Arena.edge(_a: Arena, m: Mesh) -> Vec<Station> { m.edge() }
+/// The steps of a smooth edge: a disc keeps within 0.5 % of a unit, also a large one.
+pub fn Arena.edge(a: Arena, m: Mesh) -> Vec<Station> {
+    let bend = m.pick(10, 14, 20).to_f32() * std.f32.sqrt(a.corner.max(1.0))
+    stations(std.f32.ceil(bend).to_u32(), 1, 1)
+}
 
 /// One place on the way around the edge.
 @derive(Copy)

@@ -61,7 +61,7 @@ fn wood_arena(a: shape.Arena, mut m: shape.Mesh) {
     // The block doesn't shrink with the rest.
     let block = shape.Block { low: -0.2, high: -0.11, bevel: 0.016, side: shape.color(0xc98f55) }
     m.ink(shape.color(0xd9a066), RAW, 0.0)
-    m.prism(shape.rounded(1.0 + a.room, a.long + a.room, 0.12, m.pick(2, 4, 6)), 0.0, 0.0, block)
+    m.prism(shape.rounded(a.wide + a.room, a.long + a.room, 0.12, m.pick(2, 4, 6)), 0.0, 0.0, block)
 }
 
 fn wood_thing(kind: u32, mut m: shape.Mesh) -> bool {

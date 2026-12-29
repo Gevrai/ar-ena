@@ -81,7 +81,7 @@ fn haunt_walk(a: shape.Arena, apart_: f32) -> Vec<HauntPlace> {
     for i in 1..spots.len() {
         length += std.f32.hypot(spots[i].x - spots[i - 1].x, spots[i].y - spots[i - 1].y)
     }
-    let n = std.num.max((length / apart_).to_u32(), 4)
+    let n = std.num.max((length / (apart_ * a.coarse())).to_u32(), 4)
     let out: Vec<HauntPlace> = Vec.with_capacity(n.to_u64())
     let gone: f32 = 0.0
     let k: u32 = 0
