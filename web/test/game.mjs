@@ -531,12 +531,13 @@ const checkBalls = (png, v, view, k, toScreen, hidden, what) => {
   for (let slot = 0; slot < 16; slot++) {
     const s = 16 + slot * 16;
     if (!v[s] || v[s + 3] !== 1) continue;
-    const [x, y] = toScreen(pixel(view, k, [v[s + 4] * 0.12, (v[s + 5] + HIGH) * 0.12, v[s + 6] * 0.12])), c = COLORS[slot], most = Math.max(...c);
+    const put = up => toScreen(pixel(view, k, [v[s + 4] * 0.12, (v[s + 5] + up + HIGH) * 0.12, v[s + 6] * 0.12])), [x, y] = put(0), top = put(v[5]), c = COLORS[slot], most = Math.max(...c);
     if (x < 12 || y < 12 || x > png.w - 12 || y > png.h - 12 || hidden([x, y])) continue;
     // Light and shadow change how bright a ball is, but hardly the shares of red, green and blue.
     const same = p => { const m = Math.max(...p); return m > 60 && c.every((q, i) => Math.abs(q / most - p[i] / m) < 0.3); };
+    const far = Math.max(8, Math.hypot(top[0] - x, top[1] - y) / 2); // a marble has white, too: look at its inner half
     let found = false;
-    for (let i = -8; i <= 8 && !found; i += 2) for (let j = -8; j <= 8 && !found; j += 2) found = same(png.at(x + i, y + j));
+    for (let i = -far; i <= far && !found; i += 2) for (let j = -far; j <= far && !found; j += 2) found = same(png.at(x + i, y + j));
     assert.ok(found, `${what}: the ball of slot ${slot} is not at ${x.toFixed(0)}, ${y.toFixed(0)}`);
     n++;
   }

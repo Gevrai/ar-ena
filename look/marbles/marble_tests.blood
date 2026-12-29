@@ -31,3 +31,31 @@ test "every kind: a name, 16 numbers, and mostly the player's own colour" {
     }
     assert paint(16, 64, mut out) == 0 && paint(0, 128, mut out) == 0 && paint(0, 0, mut out) == 0
 }
+
+test "from every side a third of the ball shows the player's colour" {
+    for m in all() {
+        // Blades are made in the shader, and from above one sees nearly only the glass between them.
+        if m.vanes > 0 {
+            assert m.tint >= 0.9
+            continue
+        }
+        for i in 0u32..24 {
+            let y = 1.0 - (i.to_f32() + 0.5) / 12.0
+            let (s, c) = std.f32.sin_cos(i.to_f32() * 2.4)
+            let r = std.f32.sqrt(1.0 - y * y)
+            let front = shape.at(c * r, y, s * r)
+            let side = front.cross(if std.f32.abs(y) > 0.9 { shape.at(1.0, 0.0, 0.0) } else { shape.at(0.0, 1.0, 0.0) }).unit()
+            let up = side.cross(front)
+            let own: u32 = 0
+            for k in 0u32..200 {
+                // Evenly over the disc that one sees.
+                let far = std.f32.sqrt((k.to_f32() + 0.5) / 200.0)
+                let (v, u) = std.f32.sin_cos(k.to_f32() * 2.4)
+                let p = side.times(u * far).plus(up.times(v * far)).plus(front.times(std.f32.sqrt(1.0 - far * far)))
+                let spot = (m.inside)(p)
+                if spot.second * spot.solid < 0.4 && spot.white * spot.solid < 0.12 { own += 1 }
+            }
+            assert own >= 66
+        }
+    }
+}

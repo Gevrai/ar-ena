@@ -132,6 +132,8 @@ fn belt(p: shape.Point) -> Spot { Spot { white: cut(0.25 - std.f32.abs(p.y)) } }
 - `vanes: 2` to `4` are blades around the upright axis instead of a picture (`inside: plain`), with `bend`; `turns` gives every
   other one the second colour.
 - `second` is replaced by `other` for a player whose own colour is too much like it. `shimmer`, `sparkle`, `metal`: 0 to 1.
+- From every side about a third of the ball shows the player's colour (a test counts it): little white over all, and with
+  `vanes` a `tint` of at least 0.9, because from above one sees nearly only glass.
 - Rolling has to show from every side: no kind without marks.
 - The own ball has a white rim, whatever its kind; a heavy one a cage of steel. `BALL_FS` in `look-shaders.js` does that.
 

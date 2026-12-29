@@ -270,9 +270,9 @@ export const BALL_FS = `#define BALL
     #ifdef RICH
     t = (how.z * r * abs(r) - away) / slant; r = dot(P.xz + d.xz * t, u); // it bends
     #endif
-    float y = (P.y + d.y * t) / .8, w = (odd > .5 ? .42 : .6) * (1. - y * y), a = clamp(min(r + .04 - .04 * odd, w - r) * max(abs(slant), .1) / size.x + .5, 0., 1.);
+    float y = (P.y + d.y * t) / .8, w = (odd > .5 ? .31 : .6) * (1. - y * y), a = clamp(min(r + .04 - .04 * odd, w - r) * max(abs(slant), .1) / size.x + .5, 0., 1.);
     if (a <= 0.) return;
-    vec3 k = (odd > .5 ? mix(two.rgb, c.rgb, .25) : c.rgb) * (.75 + .8 * r + .3 * abs(dot(across, sunB.xz)));
+    vec3 k = (odd > .5 ? mix(two.rgb, c.rgb, .35) : c.rgb) * (.75 + .8 * r + .3 * abs(dot(across, sunB.xz)));
     #ifdef RICH
     k *= 1. + .13 * sin(r * 34. + y * 5.);
     #endif
