@@ -16,9 +16,20 @@ from the same workspace. `wasm/` holds the exports that `docs/plan.md` describes
 - **Fall and hit events**: `other` of a fall is who hit the ball in the last 1.5 s, or -1. `slot` of a hit brought
   more of the speed. At most 128 events wait; older ones are dropped.
 - **`gm_load`** keeps waiting events. A page that goes back in time and plays on gets events twice; the tick tells.
-- **Protection** may last up to 1 s longer while inside another ball. A protected ball passes through others.
-- **State size**: 21 bytes, 31 for each person, 33 for each bot, 5 for each changed number.
+- **A protected ball** is hard to push (HEAVY) and pushes like any other. It comes back only where there is room. When
+  the platform is smaller than a ball's width and taken, who waits is out, whatever lives are left: otherwise the round
+  could go on forever.
+- **Jump**: only with the platform right under the ball and not during a dash; no dash in the air. In the air speed
+  stays. A ball that lands on another stops falling and both slide apart. Coming back ends with a landing event too.
+- **State size**: 21 bytes, 32 for each person, 37 for each bot, 5 for each changed number.
+- **A dash pressed in the countdown** is forgotten, also when the button is still held at the start; so is a jump.
+- **`gm_view` doesn't show a bot's level**: all 16 values of a slot are taken.
 - **Steps**: at most 3600 in one `gm_step`.
+
+## Bots
+Levels 1 to 3 in `core/bots.blood` differ in time to react, aim, and how many chances to dash, step aside or jump they take.
+Their balls are the same as a person's. `node bench.mjs --duels 1000` measures them with a scripted player; how it
+plays stands above `person` in `bench.mjs`. Another script gives other numbers.
 
 ## Numbers for `gm_tune`
 Lengths in starting radii of the arena, times in seconds.
@@ -27,7 +38,7 @@ Lengths in starting radii of the arena, times in seconds.
 |---|---|---|---|---|
 | 0 | ACCEL | 2.8 | 0.1 to 20.0 | push of the joystick |
 | 1 | DRAG | 2.4 | 0.0 to 20.0 | how fast speed fades; top speed is ACCEL / DRAG |
-| 2 | BRAKE | 1.6 | 1.0 to 5.0 | joystick against the movement is this much stronger |
+| 2 | BRAKE | 2.0 | 1.0 to 5.0 | joystick straight against the movement is this much stronger; half of the extra at 90 degrees |
 | 3 | DASH_SPEED | 2.3 | 0.1 to 4.5 | speed of a dash |
 | 4 | DASH_TIME | 0.16 | 0.02 to 1.0 | how long a dash neither slows nor turns |
 | 5 | DASH_REST | 1.8 | 0.1 to 4.0 | time until the next dash |
@@ -43,3 +54,7 @@ Lengths in starting radii of the arena, times in seconds.
 | 15 | SHRINK_SPEED | 0.02 | 0.005 to 1.0 | radius lost each second |
 | 16 | OVER | 5.0 | 0.1 to 60.0 | time after a round |
 | 17 | START_RING | 0.62 | 0.3 to 0.8 | starting places, from the middle |
+| 18 | JUMP_SPEED | 2.5 | 0.5 to 5.0 | speed upwards; 0.39 high and 0.62 s long |
+| 19 | AIR_CONTROL | 0.25 | 0.0 to 1.0 | share of the joystick's push in the air |
+| 20 | JUMP_REST | 0.15 | 0.02 to 1.0 | from landing to the next jump |
+| 21 | HEAVY | 6.0 | 1.0 to 50.0 | weight of a protected ball for who pushes it |

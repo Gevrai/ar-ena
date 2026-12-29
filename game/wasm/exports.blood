@@ -15,7 +15,7 @@ pub fn gm_close(h: u64) {
 
 @export("gm_join")
 pub fn gm_join(h: u64, bot: u32) -> u32 {
-    let slot = std.hot.try_with_box_mut<game.Game, Option<u32>>(h) { g => g.join(bot != 0) }
+    let slot = std.hot.try_with_box_mut<game.Game, Option<u32>>(h) { g => g.join(bot) }
     match slot {
         .Some(.Some(i)) => i + 1
         _ => 0

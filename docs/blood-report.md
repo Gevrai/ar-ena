@@ -143,3 +143,15 @@ lines added and 16 removed, mostly tests, with no failed run before green.
 - Gap: helpers marked `priv` in one test file can't be used in another, so shared test helpers must be public.
 - Causes of failed checks: `u32` has no `.min`, an array of structs needs `@derive(Copy)`, `move` is a keyword, a name
   used twice.
+
+## 2026-12-29: jump, heavy return, bot levels in the game core (Opus 5.6)
+
+| Measure | Value |
+|---|---|
+| Blood in `game/`, code / tests | 1,513 / 982 lines |
+| Failed runs before green | 2 checks, 1 build, about 3 test runs (mostly wrong expectations, new checksums) |
+| Tests | 39 pass; native and WebAssembly agree |
+| WebAssembly size | 79,486 bytes, about 30,500 gzipped |
+| Median step with 2 / 8 / 16 balls | 1.7 / 4.0 / 8.2 microseconds |
+
+No new gaps or bugs in Blood. The tests of fairness found that lower slots were attacked first; fixed.
