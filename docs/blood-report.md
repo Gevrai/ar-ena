@@ -324,3 +324,10 @@ older test that took number 9 for a mode that doesn't exist. Native and wasm gav
 About 240 lines of Blood in the core and 252 of tests; a few lines in the room and in each theme. All older checksums stayed the same.
 - Refused: `println` in a test (once more), and a struct literal in a room test that lacked two new fields: one cause, 16 refused tests.
 - The themes were accepted by the first build.
+
+## 2026-12-29: Goals, a floor that falls from the sides and paddles that come out (Opus 5.6)
+About 280 lines more and 160 of tests; native and wasm gave the same numbers at once. The checksums of all other minigames stayed the same, but Petanque's, whose rules changed.
+- Refused: `println` in a test (for the third time), and then `std.sys.Stdio` without `needs`. To see numbers from a test,
+  `std.test.fail_msg` with a string works at once.
+- A new number for each side in `memo` needed more room there for all (33 instead of 24): two places, one a plain array length.
+- One mistake that the tests of a grid of places found: a ball sent to the goal went past it again and again on long arenas.

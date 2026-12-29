@@ -19,6 +19,9 @@ Walls and clutter, options for five minigames (Opus): 2026-12-29, 21:37 to 21:56
 apart; tokens not known to the worker. 195 lines and 252 of tests in `game/core/extras*.blood`; one word in the file of each minigame
 that allows them. 5.0 kB more to download in game.wasm, 0.6 in look.wasm.
 
+Petanque from one side, and Goals with a floor that falls from the sides and paddles that come out (Opus): 2026-12-29, 22:04 to
+22:47 UTC, Petanque done at 22:07, about 12 min of it waiting for the computer; tokens not known to the worker. About 280 lines of Blood and 160 of tests more.
+
 Groundwork, once: core tools and guide 54 min and 316,000 tokens; four themes with their tools in Blood 82 min and 346,000
 tokens. A further theme: Birthday cake took 24 min, 15 of them waiting, so 9 min of work, 158,000 tokens, one file of 293 lines, 1 line
 in the list and 4 shared; 4.5 kB more to download. Pop-up book: 35 min, 17 of them waiting, 173,000 tokens, 433 lines and 1 in the

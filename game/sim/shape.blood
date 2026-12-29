@@ -35,7 +35,8 @@ pub struct Block {
     pub bounce: f32 = 0.0
     /// The ground only: it curves up to this height in its middle, and balls run down from there.
     pub dome: f32 = 0.0
-    /// The dome runs across the width instead: balls run down towards the two ends of the length only.
+    /// The floor is a roof instead, so high in its middle: it falls evenly to the two ends of the length, and from its sides
+    /// to the middle of the width, the steeper the farther to the side. So it falls to the middle of each end from everywhere.
     pub ridge: bool = false
 }
 
@@ -56,8 +57,28 @@ fn Block.rise(b: Block, out: f32) -> f32 {
 }
 
 /// The height at a place from the block's middle, whose `out` is known too.
-fn Block.rise_at(b: Block, z: f32, out: f32) -> f32 {
-    b.rise(if b.ridge { z.abs() * b.shape.hx / b.shape.hz } else { out })
+fn Block.rise_at(b: Block, x: f32, z: f32, out: f32) -> f32 {
+    if b.ridge { b.roof(x, z) } else { b.rise(out) }
+}
+
+/// A roof's sides begin to rise at this share of half the width, and at the edge they are higher by so much of the fall
+/// along half the width. The page draws the same: `roof` in web/js/game.js, and `rise` in web/js/look-shaders.js.
+const ROOF_FLAT: f32 = 0.25
+const ROOF_SIDES: f32 = 1.25
+
+fn Block.roof(b: Block, x: f32, z: f32) -> f32 {
+    let steep = b.dome / b.shape.hz
+    let side = ((x.abs() / b.shape.hx - ROOF_FLAT) / (1.0 - ROOF_FLAT)).max(0.0).min(1.0)
+    steep * ((b.shape.hz - z.abs()).max(0.0) + ROOF_SIDES * b.shape.hx * side * side)
+}
+
+/// How steeply a roof falls at a place from its middle, along x and z: that way balls run. On the ridge itself not at all
+/// along z.
+pub fn Block.falls(b: Block, x: f32, z: f32) -> (f32, f32) {
+    let steep = b.dome / b.shape.hz
+    let side = ((x.abs() / b.shape.hx - ROOF_FLAT) / (1.0 - ROOF_FLAT)).max(0.0).min(1.0)
+    let across = steep * 2.0 * ROOF_SIDES * side / (1.0 - ROOF_FLAT)
+    (if x > 0.0 { -across } else { across }, if z > 0.0 { steep } else if z < 0.0 { -steep } else { 0.0 })
 }
 
 fn Block.slope(b: Block, out: f32) -> f32 {

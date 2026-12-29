@@ -54,8 +54,15 @@ test "moved inwards, the edge is as much nearer" {
     assert !s.inset(0.6).holds(0.5, 0.0) && s.inset(0.6).holds(0.39, 1.39)
 }
 
-test "a dome across the width falls towards the two ends only" {
+test "a roof falls to the middle of the two ends, the steeper the farther to the side, and balls run the way it falls" {
     let ground = Block { shape: Shape { hx: 1.0, hz: 2.0, corner: 0.2 }, dome: 0.2, ridge: true }
-    assert floor_at([ground], 0.9, 0.0) == floor_at([ground], 0.0, 0.0) && floor_at([ground], 0.0, 0.0) == 0.2
-    assert floor_at([ground], 0.0, 2.0) == 0.0 && floor_at([ground], 0.5, -1.0) == floor_at([ground], 0.0, 1.0)
+    assert floor_at([ground], 0.0, 0.0) == 0.2 && floor_at([ground], 0.2, 2.0) == 0.0 && floor_at([ground], 0.0, -1.0) == 0.1
+    assert floor_at([ground], 0.9, 1.0) > floor_at([ground], 0.6, 1.0) && floor_at([ground], -0.6, 1.0) > floor_at([ground], 0.0, 1.0)
+    let step: f32 = 0.01
+    for (x, z) in [(0.1f32, 0.3f32), (0.6, -1.2), (-0.9, 0.5), (-0.4, -1.9)] {
+        let (fx, fz) = ground.falls(x, z)
+        assert ((floor_at([ground], x - step, z) - floor_at([ground], x + step, z)) / (2.0 * step) - fx).abs() < 0.005
+        assert ((floor_at([ground], x, z - step) - floor_at([ground], x, z + step)) / (2.0 * step) - fz).abs() < 0.005
+        assert fz * z > 0.0 && fx * x <= 0.0
+    }
 }

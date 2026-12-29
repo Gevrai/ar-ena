@@ -144,7 +144,7 @@ const BENEATH: f32 = 0.08
 pub fn Body.rest_on(mut b: Body, block: Block, radius: f32) -> f32 {
     let edge = block.shape.edge(b.x - block.x, b.z - block.z)
     let over = edge.out - block.shape.hx
-    let top = if block.dome > 0.0 { block.top + block.rise_at(b.z - block.z, edge.out) } else { block.top }
+    let top = if block.dome > 0.0 { block.top + block.rise_at(b.x - block.x, b.z - block.z, edge.out) } else { block.top }
     let above = b.y - top
     if over <= 0.0 {
         if b.loose && block.ground && above < -(radius + BENEATH) { return -1.0 }

@@ -160,7 +160,7 @@ What happens in several phases at once, or a round that never ends, is the usual
 | Who touched whom, how hard | `for t in g.touches` in `play`: `one`, `other`, `speed` (0: softly; 0.8 is a good push, 2 a dash), each pair once a step. Two that stay together touch in every step: count a pause in `memo` |
 | Something carried | its owner in `memo`, and `things.push(g.mark(i, state, progress))` in `show`. `state` is the look: 0 plain, 1 bomb, 2 crown, 3 "it", 4 zombie |
 | Things | `Thing` in `show`: `kind` is what the page draws; `solid` ones are walls and platforms with `bounce` |
-| Boards around, a dome | `m.walled`, `m.dome`; `m.ridge`: the dome falls towards the two short sides only (its thing has state 1) |
+| Boards around, a dome | `m.walled`, `m.dome`; `m.ridge`: a roof instead, which falls to the middle of the two short sides from everywhere, `m.dome` high for each unit of half the length (its thing has state 1); `g.blocks[0].falls(x, z)` is its slope |
 | Walls and clutter that a host may add | `m.allows = WALLS \| CLUTTER` in the mode's file, nothing more: the page shows the switches, `core/extras.blood` does the rest. Only where a round also ends when nobody falls: score or time must end it. What lies on the ground stays out of the clutter with `g.beside_pieces(..)`; a bot's own score for a direction can take `g.in_the_way(..)` off, `chase`, `flee` and `go_to` do it by themselves |
 | A stick, but no ball of one's own | `m.controls = USES_STICK \| NO_BALL`: the joystick stays in `g.bodies[i].sx sz`, and bots' `intend` steers it too |
 | A button whose moment counts | `m.controls` with `USES_HIT`, never together with the dash: the page shows one button "Hit" in the dash's place, with its rest. `m.press_rest`: seconds until the next press. `g.since_press(i)`: steps since the press, 1 in its first step, 0 when it is ready again. `g.balls[i].rest` may be made shorter after a success; `g.balls[i].tired` (60 at most, counts down) is free, for example for "it touched so long ago". Tell a success as `STRIKE` with its strength: the page forecasts that event, all others of a mode come late over the network. Bots: `g.balls[i].rest = g.press_rest() - 1` in `play`, or button 1 in `intend`. Example: `goals_meets` |
@@ -298,7 +298,7 @@ What `docs/plan.md` leaves to the core:
   Kinds: 1 hill, 2 loose ball (state: the mode's; 11: a number that stays the same while it lives), 3 ring in the air
   (half sizes: its outer edge, and half its thickness), 4 mark (bomb, crown, "it", a coin; floats over its owner), 5 the line
   around the platform behind which one throws, 6 boards around the platform, 7 dome (y half size: half its height; the
-  floor is `height * (1 - (out / half width)^2)`; state 1: `height * (1 - (z / half length)^2)`), 8 wall, 9 goal (state 1:
+  floor is `height * (1 - (out / half width)^2)`; state 1: a roof, `roof` in web/js/game.js), 8 wall, 9 goal (state 1:
   closed; progress: lives left; half sizes: half the goal's width, and its depth), 10 paddle, 11 clutter. The twelfth value of a
   thing, but a loose ball, is its turn around the upright axis: its x half size lies along (cos, 0, sin).
 - **Events**: 10 to 29 the mode's, 30 throw (strength), 31 turn of a slot, 32 a round of a series is over (slot: who won it),
@@ -399,9 +399,10 @@ only. Mode `m` has its own from `100 * m` on.
 | 105 | HILL_WARN | 3.0 | 0.5 to 4.0 | how long before that the next place shows |
 | 106 | HILL_RISE | 0.5 | 0.2 to 2.0 | time to sink, and again to rise |
 | 800 | GOALS_REACH | 1.0 | 0.2 to 4.0 | phone's way to each side that covers the goal, in the unit of the places given with `gm_phone`; the page gives them in units of 15 cm there |
-| 802 | GOALS_WIDE | 0.42 | 0.15 to 0.8 | half a paddle's length, as a share of half the goal's width |
+| 801 | GOALS_PADDLE | 2.2 | 0.5 to 4.0 | top speed of a paddle, whatever way it goes |
+| 802 | GOALS_WIDE | 0.46 | 0.15 to 0.8 | half a paddle's length, as a share of half the goal's width |
 | 803 | GOALS_FASTEST | 3.6 | 2.0 to 4.8 | top speed of a ball; the hardest hit has 0.95 of it |
-| 804 | GOALS_MORE | 20.0 | 2.0 to 120.0 | time until there is a ball more |
+| 804 | GOALS_MORE | 25.0 | 2.0 to 120.0 | time until there is a ball more |
 | 805 | GOALS_EXACT | 0.05 | 0.0 to 0.2 | a press this far off the touch still hits with full strength |
 | 806 | GOALS_AWAY | 0.25 | 0.05 to 0.5 | from here on it adds nothing |
 | 900 | RINGER_TURN | 15.0 | 5.0 to 60.0 | time for a shot |
@@ -428,6 +429,17 @@ only. Mode `m` has its own from `100 * m` on.
   the touch, since a thumb answers to what it sees. After a press into the air the button rests for 1.2 s, after a hit
   for 0.4 s: mashing gives the best hit one time in four, and wins no more than never pressing.
 - The better the hit, the surer it goes into the other goal and not against the boards beside it.
-- **A normal return** always gets over the dome (0.12 high) and takes about 1.7 s to the other end, the hardest hit 0.9 s.
-  Boards beside a goal give a ball back the same way.
-- `node bench.mjs --mode goals --person 1` measures a scripted person who only returns, hits well, or mashes.
+- **The floor** falls to the goals from everywhere: 0.14 along the length, and from the sides to the middle, the steeper the farther
+  to the side. From any place a ball at rest is at a goal within 2 s on an arena up to 1.5 long; on longer ones it takes as much
+  longer as `goals_pace` says. Its height has one formula in three places, which must stay equal: `Block.roof` in `sim/shape.blood`, `roof`
+  in `web/js/game.js`, `rise` in `web/js/look-shaders.js`.
+- **A normal return** always gets over the middle (0.14 of half the length high) and takes about 1.4 s to the other end, the hardest
+  hit 0.9 s. Boards beside a goal give a hard shot back the same way, and send a slower ball in front of the goal.
+- **The paddle comes out**, to about a third of the way to the middle, and there a little further to the sides. The phone moved
+  forward does it, about as far as to the side for the same way, after 2 cm of play; the thumb held forward too, and let go it goes home.
+  Behind it the goal is open. It takes only balls that come from the field and that it doesn't draw away from, so on its way home it
+  goes past what is behind it. Moving out adds 0.35 of its speed to a return.
+- **A goal has a side** (`GoalsSide`), and paddle, phone, thumb and boards know only that. For 3 to 5 sides: `goals_sides`, `goals_side`,
+  `goals_onwards`, `goals_aimed`, `goals_wide`, `goals_out`, and a floor that falls to more than two ends.
+- `node bench.mjs --mode goals --quiet 1` measures how much of a round no ball is fast, and the longest such stretch.
+- `node bench.mjs --mode goals --person 1` measures a scripted person who only returns, hits well, mashes, or comes out for slow balls.

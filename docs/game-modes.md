@@ -33,7 +33,7 @@ Not king of the hill, whose hill moves and needs the room. One can jump onto a p
 - **Zombies**: "you need to be the last touched, and you get points based on which order you were touched (everyone
   starts as zombie for a round)". So a game has as many rounds as players, and each starts once as the zombie.
 - **Petanque** instead of curling: "were you sling your ball and need to be the closest (other plays next), can be
-  played in teams and same control scheme as the hoops thing".
+  played in teams and same control scheme as the hoops thing". Always thrown from the same side (user, 2026-12-29).
 
 ## Suggested by the orchestrator, no word on them yet
 Paint, Crumbling floor, Race, Two teams with one big ball, Tower siege, Tilt together, Spotlight.
@@ -46,6 +46,7 @@ Paint, Crumbling floor, Race, Two teams with one big ball, Tower siege, Tilt tog
    (user). First try (orchestrator): the phone isn't swung at the balls. It steers a paddle that floats at the own side
    of the arena and follows the phone's movement, so nobody reaches over the table and the screen stays readable. A
    small trial of the paddle alone comes before the whole mode; if it feels bad, the paddle slides by thumb.
+   Since 2026-12-29 the floor falls to the goals from the sides too, and the paddle comes out of its goal.
 
 ## What modes need that isn't there yet
 - **Modes in the core**: today it holds the rules of sumo only. Ball physics, players, lobby and network are shared.

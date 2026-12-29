@@ -68,13 +68,15 @@ export const inside = (x, z, hx, hz, corner) => {
   const r = Math.min(corner, hx, hz), dx = Math.abs(x) - hx + r, dz = Math.abs(z) - hz + r;
   return r - Math.hypot(Math.max(dx, 0), Math.max(dz, 0)) - Math.min(Math.max(dx, dz), 0);
 };
+// The height of a floor that is a roof, `high` in its middle: as in the core (Block.roof in game/sim/shape.blood).
+export const roof = (x, z, hx, hz, high) => high / hz * (Math.max(0, hz - Math.abs(z)) + 1.25 * hx * Math.min(1, Math.max(0, (Math.abs(x) / hx - 0.25) / 0.75)) ** 2);
 // The height on which a ball at this place would lie: 0 for the platform, more on something raised.
 export const floorAt = (g, x, z) => {
   let y = 0;
   for (let s = THINGS + 1, n = g[THINGS]; n > 0; n--, s += THING) {
     if (g[s] !== HILL && g[s] !== DOME && g[s] !== WALL && g[s] !== PIECE || !(g[s + 6] > 0)) continue;
     const deep = inside(x - g[s + 2], z - g[s + 4], g[s + 5], g[s + 7], g[s + 10]);
-    if (deep > 0) y = Math.max(y, g[s] === DOME ? 2 * g[s + 6] * (1 - (g[s + 1] === 1 ? z / g[s + 7] : 1 - deep / g[s + 5]) ** 2) : g[s + 3] + g[s + 6]);
+    if (deep > 0) y = Math.max(y, g[s] !== DOME ? g[s + 3] + g[s + 6] : g[s + 1] === 1 ? roof(x, z, g[s + 5], g[s + 7], 2 * g[s + 6]) : 2 * g[s + 6] * (1 - (1 - deep / g[s + 5]) ** 2));
   }
   return y;
 };

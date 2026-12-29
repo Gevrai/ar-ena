@@ -1,8 +1,8 @@
 namespace game
 
-// Goals: balls run down a dome towards the goals in its sides. Everybody has a paddle in front of their own goal, which
-// follows the phone's sideways movement around the table, or the thumb. A goal against you costs a life; the last one
-// with lives left wins.
+// Goals: from everywhere on the floor balls run down to the nearest goal. Everybody has a paddle in front of their own
+// goal, which follows the phone, or the thumb: along the goal, and some way out into the field, which leaves the goal
+// open. A goal against you costs a life; the last one with lives left wins.
 //
 // The rules know only sides: each has a goal line, a direction into the field and a goal. What is particular to the
 // rectangle with two of them stands under "The shape".
@@ -16,18 +16,18 @@ fn goals() -> Mode {
     m.options = 2
     m.ball = goals_ball
     m.walled = true
-    m.dome = GOALS_DOME
+    m.dome = GOALS_STEEP
     m.ridge = true
     m.throw = goals_rolling
     m.lives = goals_lives
     m.numbers[GOALS_REACH] = Tunable { start: 1.0, least: 0.2, most: 4.0 }
     m.numbers[GOALS_PADDLE] = Tunable { start: 2.2, least: 0.5, most: 4.0 }
-    m.numbers[GOALS_WIDE] = Tunable { start: 0.42, least: 0.15, most: 0.8 }
+    m.numbers[GOALS_WIDE] = Tunable { start: 0.46, least: 0.15, most: 0.8 }
     m.numbers[GOALS_FASTEST] = Tunable { start: 3.6, least: 2.0, most: 4.8 }
-    m.numbers[GOALS_MORE] = Tunable { start: 20.0, least: 2.0, most: 120.0 }
+    m.numbers[GOALS_MORE] = Tunable { start: 25.0, least: 2.0, most: 120.0 }
     m.numbers[GOALS_EXACT] = Tunable { start: 0.05, least: 0.0, most: 0.2 }
     m.numbers[GOALS_AWAY] = Tunable { start: 0.25, least: 0.05, most: 0.5 }
-    m.memo = 23
+    m.memo = GOALS_WAIT + 1
     m.trusts = goals_trusts
     m.begin = goals_begin
     m.play = goals_play
@@ -57,29 +57,42 @@ const GOALS_GOAL: u32 = 10
 const GOALS_SAVE: u32 = 11
 const GOALS_NEW: u32 = 12
 
-/// `memo`: four numbers for each side (the paddle's place and speed along it, and where its phone's middle is, both 0
-/// while unknown), then the slots that own the sides, four bits each, with the number of sides taken above the fifth, and
+/// `memo`: six numbers for each side (the paddle's place and speed along it, where its phone's middle is, both 0 while
+/// unknown, and how far out of the goal the paddle is and its speed that way), then the slots that own the sides, four bits each, with the number of sides taken above the fifth, and
 /// the steps until a new ball may drop.
 const GOALS_PLACE: u64 = 0
 const GOALS_SPEED: u64 = 1
 const GOALS_HOME_X: u64 = 2
 const GOALS_HOME_Z: u64 = 3
-const GOALS_EACH: u64 = 4
-const GOALS_OWNERS: u64 = 20
-const GOALS_WAIT: u64 = 22
+const GOALS_OUT: u64 = 4
+const GOALS_OUTWARD: u64 = 5
+const GOALS_EACH: u64 = 6
+const GOALS_OWNERS: u64 = 30
+const GOALS_WAIT: u64 = 32
 /// Five sides at most, so that all fits into `memo`.
 const GOALS_SIDES: u64 = 5
 
-const GOALS_DOME: f32 = 0.12
-/// A paddle's middle line is so far into the field from the goal line, and half so thick is it.
+/// The floor's fall along the length.
+const GOALS_STEEP: f32 = 0.14
+/// At home a paddle's middle line is so far into the field from the goal line, and half so thick is it.
 const GOALS_DEPTH: f32 = 0.22
 const GOALS_THICK: f32 = 0.035
+/// It comes out to this share of the way to the middle, but no further than so many of its ways to the side; all the way
+/// out it also gets further to the side, by this share of half the width.
+const GOALS_FAR: f32 = 0.34
+const GOALS_FAR_MOST: f32 = 1.3
+const GOALS_WIDER: f32 = 0.15
+/// A phone moved forward by less than this (as a share of `GOALS_REACH`) leaves the paddle at home, as does a thumb by less
+/// than this share of its way; from the second one on it is all the way out.
+const GOALS_LEAN: f32 = 0.15
+const GOALS_PUSH: f32 = 0.3
+const GOALS_PUSHED: f32 = 0.8
 /// How hard a paddle speeds up and stops, how eagerly it follows the phone, and how fast the phone's middle moves after a
 /// phone that stays beyond the end.
 const GOALS_ACCEL: f32 = 30.0
 const GOALS_FOLLOW: f32 = 14.0
 const GOALS_RECENTRE: f32 = 0.7
-/// A ball leaves a paddle with this share of its speed, and at least so fast that it is this fast on top of the dome.
+/// A ball leaves a paddle with this share of its speed, and at least so fast that it is this fast in the middle of the field.
 /// A hit adds up to what is missing to nearly the top speed. Across, it takes this much from where it hit, and these shares of the paddle's speed and of its own.
 const GOALS_BACK: f32 = 0.7
 const GOALS_OVER: f32 = 0.8
@@ -90,18 +103,23 @@ const GOALS_SEEN: f32 = 1.0
 const GOALS_AGAIN: u32 = 24
 const GOALS_AIM: f32 = 1.5
 const GOALS_CARRY: f32 = 0.45
+/// Of the paddle's speed outwards the ball gets this share on top.
+const GOALS_SWING: f32 = 0.35
 const GOALS_KEEP: f32 = 0.6
+/// Boards beside a goal send a ball slower than this to the goal, so fast into the field on an arena 2 units wide.
+const GOALS_GENTLE: f32 = 2.2
+const GOALS_ASIDE: f32 = 0.55
 /// A ball this much short of touching the goal line is in: with the boards behind, it would be on its way out again.
 const GOALS_LINE: f32 = 0.04
 /// A ball slower than this along the length is pushed on, so that none stays on top or against a board.
 const GOALS_STALL: f32 = 0.6
 const GOALS_NUDGE: f32 = 1.2
 /// So that a round ends: after this much play the paddles get shorter, down to this share of their length, over that long.
-const GOALS_LATE: f32 = 40.0
+const GOALS_LATE: f32 = 60.0
 const GOALS_SHORTEST: f32 = 0.4
 const GOALS_SHRINKS: f32 = 60.0
 /// Steps from a goal to the next ball, and from the start to the first.
-const GOALS_SERVE: u32 = 90
+const GOALS_SERVE: u32 = 60
 const GOALS_FIRST: u32 = 20
 /// Most balls at once.
 const GOALS_BALLS: u64 = 3
@@ -110,7 +128,7 @@ fn goals_about() -> About {
     About {
         key: "goals",
         name: "Goals",
-        help: "Slide your paddle with your phone, moved sideways, or your thumb. Press Hit just when the ball touches it: the more exactly, the harder.",
+        help: "Move your phone or thumb: your paddle slides along the goal, and comes out for slow balls. Press Hit just as the ball touches it.",
         options: ["Thumb"],
         long: 1.5,
         corner: 0.5,
@@ -123,8 +141,8 @@ fn goals_ball(players: u32) -> f32 { 0.6 * usual_ball(players) }
 /// Nobody throws here: only how the balls roll.
 fn goals_rolling(_g: Game) -> Throw { Throw { bounce: 0.4, drag: 0.2 } }
 
-/// Two more than usual, so 5 with the usual 3.
-fn goals_lives(g: Game) -> u32 { std.num.min(g.feel[LIVES].to_u32() + 2, 9) }
+/// Three more than usual, so 6 with the usual 3.
+fn goals_lives(g: Game) -> u32 { std.num.min(g.feel[LIVES].to_u32() + 3, 9) }
 
 fn goals_trusts(memo: [u32]) -> bool { (memo[GOALS_OWNERS + 1] >> 4) <= GOALS_SIDES.to_u32() && memo[GOALS_WAIT] <= 600 }
 
@@ -157,7 +175,13 @@ fn goals_side(g: Game, k: u64) -> GoalsSide {
     GoalsSide { x: 0.0, z: way * platform.hz, nx: 0.0, nz: -way, half: platform.hx * 0.5 }
 }
 
-/// Which way a ball that has nearly stopped is pushed on: down the dome, and on its top the way it goes.
+/// How far out of its goal a paddle gets.
+fn goals_out(g: Game, s: GoalsSide) -> f32 {
+    let (_, range) = goals_paddle(g, s)
+    (g.platform().hz * GOALS_FAR - GOALS_DEPTH).max(0.15).min(range * GOALS_FAR_MOST)
+}
+
+/// Which way a ball that has nearly stopped is pushed on: down the floor, and near the middle the way it goes.
 fn goals_onwards(g: Game, o: sim.Body, id: u32) -> (f32, f32) {
     let top = o.z.abs() < 0.2 * g.platform().hz
     let way: f32 = if !top { o.z } else if o.vz != 0.0 { o.vz } else if id % 2 == 0 { 1.0 } else { -1.0 }
@@ -167,7 +191,7 @@ fn goals_onwards(g: Game, o: sim.Body, id: u32) -> (f32, f32) {
 /// The speed across with which a ball that leaves side `s` at `u` along it, with `out` into the field, gets into the
 /// other goal: `across` where that does, else the nearest one that does.
 fn goals_aimed(g: Game, s: GoalsSide, u: f32, across: f32, out: f32) -> f32 {
-    // On average it is so much slower on the way, over the dome.
+    // On average it is so much slower on the way, up to the middle.
     let time = 2.0 * g.platform().hz / (out * 0.72).max(0.1)
     let most = (s.half - g.radius()).max(0.0)
     (std.f32.clamp(u + across * time, -most, most) - u) / time
@@ -176,11 +200,10 @@ fn goals_aimed(g: Game, s: GoalsSide, u: f32, across: f32, out: f32) -> f32 {
 /// How far to either side of a goal's middle a ball gets before the side boards turn it back.
 fn goals_wide(g: Game) -> f32 { (g.platform().hx - g.radius()).max(0.1) }
 
-/// The height of the dome.
-fn goals_floor(g: Game, z: f32) -> f32 {
-    let share = (z.abs() / g.platform().hz).min(1.0)
-    GOALS_DOME * (1.0 - share * share)
-}
+/// The height of the floor in the middle, and anywhere.
+fn goals_top_of(g: Game) -> f32 { GOALS_STEEP * g.platform().hz }
+
+fn goals_floor(g: Game, x: f32, z: f32) -> f32 { sim.floor_at(g.blocks, x, z) }
 
 // Sides.
 
@@ -293,6 +316,11 @@ fn goals_begin(mut g: Game) {
 
 // Paddles.
 
+/// Where the middle of side `k`'s paddle is: along the side, and into the field from the goal line.
+fn goals_stands(g: Game, k: u64) -> (f32, f32) {
+    (goals_get(g, k, GOALS_PLACE, sim.PLACE_GRID), GOALS_DEPTH + goals_get(g, k, GOALS_OUT, sim.PLACE_GRID))
+}
+
 /// Which way is to the right for a phone whose middle is at (x, z): around the table, seen by who looks at the arena.
 /// From the far end of the table that is turned round, so that the paddle goes the way the phone does.
 fn goals_right_of(x: f32, z: f32, s: GoalsSide) -> (f32, f32) {
@@ -302,65 +330,103 @@ fn goals_right_of(x: f32, z: f32, s: GoalsSide) -> (f32, f32) {
     (z / far, -x / far)
 }
 
-/// Where along the side the phone wants the paddle of side `k`, as a share of its way, -1 to 1. Also moves the phone's
-/// middle: it is where the phone first was in the round, and goes after a phone that stays beyond an end.
-fn goals_from_phone(mut g: Game, k: u64, p: Phone, s: GoalsSide) -> f32 {
+/// Where the phone wants the paddle of side `k`, along the side and out, both as shares of its way along the side. Also moves
+/// the phone's middle: it is where the phone first was in the round, and goes after a phone that stays beyond an end.
+fn goals_from_phone(mut g: Game, k: u64, p: Phone, s: GoalsSide) -> (f32, f32) {
     let hx = goals_get(g, k, GOALS_HOME_X, PHONE_GRID)
     let hz = goals_get(g, k, GOALS_HOME_Z, PHONE_GRID)
     if hx == 0.0 && hz == 0.0 {
         goals_set(mut g, k, GOALS_HOME_X, PHONE_GRID, p.x)
         goals_set(mut g, k, GOALS_HOME_Z, PHONE_GRID, p.z)
-        return 0.0
+        return (0.0, 0.0)
     }
     let (rx, rz) = goals_right_of(hx, hz, s)
     let off = (p.x - hx) * rx + (p.z - hz) * rz
+    // Forward is a quarter turn from there: away from who stands behind the goal, and out of it for everybody.
+    let ahead = (p.x - hx) * rz - (p.z - hz) * rx
     let reach = g.own(GOALS_REACH)
-    if off.abs() > reach {
-        let more = (off - std.f32.copysign(reach, off)) * (GOALS_RECENTRE / 60.0)
-        goals_set(mut g, k, GOALS_HOME_X, PHONE_GRID, hx + rx * more)
-        goals_set(mut g, k, GOALS_HOME_Z, PHONE_GRID, hz + rz * more)
+    let (_, range) = goals_paddle(g, s)
+    let (wide, most) = (goals_ways(g, s, goals_get(g, k, GOALS_OUT, sim.PLACE_GRID)) / range * reach, (goals_out(g, s) / range + GOALS_LEAN) * reach)
+    let side = off - std.f32.clamp(off, -wide, wide)
+    let front = ahead - std.f32.clamp(ahead, -GOALS_LEAN * reach, most)
+    if side != 0.0 || front != 0.0 {
+        let more = GOALS_RECENTRE / 60.0
+        goals_set(mut g, k, GOALS_HOME_X, PHONE_GRID, hx + (rx * side + rz * front) * more)
+        goals_set(mut g, k, GOALS_HOME_Z, PHONE_GRID, hz + (rz * side - rx * front) * more)
     }
-    std.f32.clamp(off / reach, -1.0, 1.0)
+    (off / reach, (ahead / reach - GOALS_LEAN).max(0.0))
 }
 
-/// Every paddle towards where its player wants it, at the same top speed for all. Bots steer by the stick.
+/// How far to the side a paddle gets that is so far out.
+fn goals_ways(g: Game, s: GoalsSide, out: f32) -> f32 {
+    let (_, range) = goals_paddle(g, s)
+    range + GOALS_WIDER * g.wide * (out / goals_out(g, s)).min(1.0)
+}
+
+/// Where the thumb wants the paddle of player `i`, as (speed along the side, how far out), both as shares. It slides as long as the
+/// thumb is held to a side; it is out as long as it is held forward, and goes home by itself. So the goal isn't left open unnoticed.
+fn goals_from_stick(g: Game, i: u64, s: GoalsSide) -> (f32, f32) {
+    let (tx, tz) = s.right()
+    let (x, z) = (g.bodies[i].sx, g.bodies[i].sz)
+    (std.f32.clamp(x * tx + z * tz, -1.0, 1.0), std.f32.clamp((x * s.nx + z * s.nz - GOALS_PUSH) / (GOALS_PUSHED - GOALS_PUSH), 0.0, 1.0))
+}
+
+/// Every paddle towards where its player wants it, at the same top speed for all, whatever way it goes. Bots steer by the stick.
 fn goals_move(mut g: Game) {
     for k in 0..goals_sides(g) {
         let .Some(i) = goals_keeper(g, k) else { continue }
         let s = goals_side(g, k)
         let (_, range) = goals_paddle(g, s)
+        let far = goals_out(g, s)
         let top = goals_top(g)
         let at = goals_get(g, k, GOALS_PLACE, sim.PLACE_GRID)
         let speed = goals_get(g, k, GOALS_SPEED, sim.SPEED_GRID)
-        let want: f32 = 0.0
-        if g.option == 1 || g.balls[i].level > 0 {
-            let (tx, tz) = s.right()
-            want = std.f32.clamp(g.bodies[i].sx * tx + g.bodies[i].sz * tz, -1.0, 1.0) * top
-        } else if g.phones[i].is_known() {
-            let share = goals_from_phone(mut g, k, g.phones[i], s)
-            want = std.f32.clamp((share * range - at) * GOALS_FOLLOW, -top, top)
+        let out = goals_get(g, k, GOALS_OUT, sim.PLACE_GRID)
+        let outward = goals_get(g, k, GOALS_OUTWARD, sim.SPEED_GRID)
+        let along: f32 = 0.0
+        let ahead: f32 = 0.0
+        // Where no phone is known, as in a page without AR, the stick counts; else it is still, so that the paddle stays.
+        if g.option != 1 && g.balls[i].level == 0 && g.phones[i].is_known() {
+            let (side, front) = goals_from_phone(mut g, k, g.phones[i], s)
+            let ways = goals_ways(g, s, out)
+            along = (std.f32.clamp(side * range, -ways, ways) - at) * GOALS_FOLLOW
+            ahead = ((front * range).min(far) - out) * GOALS_FOLLOW
         } else {
-            // No phone is known, as where a page has no AR: the stick, which else is still, so that the paddle stays.
-            let (tx, tz) = s.right()
-            want = std.f32.clamp(g.bodies[i].sx * tx + g.bodies[i].sz * tz, -1.0, 1.0) * top
+            let (push, front) = goals_from_stick(g, i, s)
+            along = push * top
+            ahead = (front * far - out) * GOALS_FOLLOW
+        }
+        let size = sim.length(along, ahead)
+        if size > top {
+            along *= top / size
+            ahead *= top / size
         }
         let most = GOALS_ACCEL * g.wide / goals_pace(g) / 60.0
-        speed += std.f32.clamp(want - speed, -most, most)
+        speed += std.f32.clamp(along - speed, -most, most)
+        outward += std.f32.clamp(ahead - outward, -most, most)
         at += speed / 60.0
-        if at.abs() > range {
-            at = std.f32.copysign(range, at)
+        out += outward / 60.0
+        if out < 0.0 || out > far {
+            out = std.f32.clamp(out, 0.0, far)
+            outward = 0.0
+        }
+        let ways = goals_ways(g, s, out)
+        if at.abs() > ways {
+            at = std.f32.copysign(ways, at)
             speed = 0.0
         }
         goals_set(mut g, k, GOALS_PLACE, sim.PLACE_GRID, at)
         goals_set(mut g, k, GOALS_SPEED, sim.SPEED_GRID, speed)
+        goals_set(mut g, k, GOALS_OUT, sim.PLACE_GRID, out)
+        goals_set(mut g, k, GOALS_OUTWARD, sim.SPEED_GRID, outward)
     }
 }
 
 // Balls.
 
-/// The least speed off a paddle or the boards: up over the dome, and a little for what rolling takes on the way.
+/// The least speed off a paddle or the boards: up to the middle, and a little for what rolling takes on the way.
 fn goals_slowest(g: Game) -> f32 {
-    (std.f32.sqrt(2.0 * g.feel[GRAVITY] * GOALS_DOME + GOALS_OVER * GOALS_OVER) + 0.2 * g.platform().hz).min(goals_fastest(g) * 0.9)
+    (std.f32.sqrt(2.0 * g.feel[GRAVITY] * goals_top_of(g) + GOALS_OVER * GOALS_OVER) + 0.2 * g.platform().hz).min(goals_fastest(g) * 0.9)
 }
 
 /// How well a press meets the ball, 1 to 0: `late` steps after the touch, below 0 before it.
@@ -417,13 +483,14 @@ fn goals_strike_late(mut g: Game, k: u64, i: u64) {
 fn goals_last(l: Loose) -> u32 { if l.state & 31 > 0 { (l.state & 31) - 1 } else { NOBODY } }
 
 /// A ball of this step against the paddle of side `k`. The paddle only takes balls that come from the field: it never
-/// pushes one towards the boards, so none gets stuck behind it.
+/// pushes one towards the boards, so none gets stuck behind it, and on its way home it goes past what is behind it.
 fn goals_bounce(mut g: Game, k: u64, i: u64, ball: u64) {
     let s = goals_side(g, k)
     let o = g.bodies[SLOTS + ball]
     let (long, _) = goals_paddle(g, s)
-    let at = goals_get(g, k, GOALS_PLACE, sim.PLACE_GRID)
+    let (at, line) = goals_stands(g, k)
     let speed = goals_get(g, k, GOALS_SPEED, sim.SPEED_GRID)
+    let outward = goals_get(g, k, GOALS_OUTWARD, sim.SPEED_GRID)
     let (u, w) = s.local(o.x, o.z)
     let (tx, tz) = s.right()
     let across = o.vx * tx + o.vz * tz
@@ -436,15 +503,17 @@ fn goals_bounce(mut g: Game, k: u64, i: u64, ball: u64) {
     let reach = g.radius() + GOALS_THICK
     if beside.abs() >= reach { return }
     let touch = std.f32.sqrt(reach * reach - beside * beside)
-    // Not yet there, or past it already: where it was before the step tells, however far it has come since.
-    if w - GOALS_DEPTH >= touch || w - inward / 60.0 < GOALS_DEPTH { return }
-    let (x, z) = s.place(u, GOALS_DEPTH + touch)
+    // Not yet there, or past it already: where both were before the step tells, however far they have come since. And no
+    // ball that the paddle draws away from: it was behind it a moment ago.
+    if w - line >= touch || w - line - (inward - outward) / 60.0 < 0.0 || inward > outward + 0.01 { return }
+    let (x, z) = s.place(u, line + touch)
     o.x = x
     o.z = z
     let slowest = goals_slowest(g)
     if inward < slowest * 0.5 {
         let fastest = goals_fastest(g)
-        let out = std.f32.clamp(-inward * GOALS_BACK, slowest, fastest * GOALS_HARDEST)
+        let out = std.f32.clamp(-inward * GOALS_BACK, slowest, fastest * GOALS_HARDEST) + outward.max(0.0) * GOALS_SWING
+        out = out.min(fastest * GOALS_HARDEST)
         let meets = if g.since_press(i) > 0 { goals_meets(g, 1.0 - g.since_press(i).to_f32()) } else { 0.0 }
         let off = std.f32.clamp((u - at) / (long + g.radius()), -1.0, 1.0)
         let most = std.f32.sqrt((fastest * fastest - out * out).max(0.0))
@@ -462,7 +531,7 @@ fn goals_bounce(mut g: Game, k: u64, i: u64, ball: u64) {
     g.bodies[SLOTS + ball] = o
 }
 
-/// Nothing stops and nothing is too fast. What still rolls up the dome is left alone: a push down would keep it at its end.
+/// Nothing stops and nothing is too fast. What still rolls up is left alone: a push down would keep it at its end.
 fn goals_keep_going(mut g: Game, ball: u64) {
     let o = g.bodies[SLOTS + ball]
     // Not before it is down.
@@ -482,8 +551,8 @@ fn goals_keep_going(mut g: Game, ball: u64) {
     g.bodies[SLOTS + ball] = o
 }
 
-/// A ball at the goal line or at the boards beside it. These give it back over the dome like a paddle, towards the other
-/// goal: what slid along them would get in behind the paddle, where nobody can stop it.
+/// A ball at the goal line or at the boards beside it. What slid along these would get in behind the paddle, where nobody
+/// can stop it: so they give a fast ball back like a paddle, towards the other goal, and send a slow one in front of this one.
 fn goals_arrive(mut g: Game, k: u64, ball: u64) {
     let s = goals_side(g, k)
     let o = g.bodies[SLOTS + ball]
@@ -498,6 +567,11 @@ fn goals_arrive(mut g: Game, k: u64, ball: u64) {
         let (tx, tz) = s.right()
         let out = (-inward * GOALS_BACK).max(least)
         let across = goals_aimed(g, s, u, (o.vx * tx + o.vz * tz) * 0.5, out)
+        if -inward < GOALS_GENTLE * goals_pace(g) {
+            // Back at the line it is in the goal's mouth, whatever the arena's width.
+            out = GOALS_ASIDE * std.f32.sqrt(g.wide)
+            across = -u * 0.8 * g.feel[GRAVITY] * GOALS_STEEP / (2.0 * out)
+        }
         o.vx = tx * across + s.nx * out
         o.vz = tz * across + s.nz * out
     } else if keeper is .Some(i) {
@@ -520,18 +594,18 @@ fn goals_arrive(mut g: Game, k: u64, ball: u64) {
     g.bodies[SLOTS + ball] = o
 }
 
-/// A new ball comes down on the top of the dome and rolls towards a side by chance.
+/// A new ball comes down in the middle and rolls towards a side by chance.
 fn goals_drop(mut g: Game) {
     let side = g.draw().to_u64() % goals_sides(g)
     let s = goals_side(g, side)
     let x = (g.random() - 0.5) * 0.5 * g.wide
     let z = (g.random() - 0.5) * 0.1
     let far = sim.length(s.x - x, s.z - z).max(0.1)
-    let pace = 0.5 + 0.3 * g.random()
+    let pace = (1.2 + 0.4 * g.random()) * goals_pace(g)
     let drift = (g.random() - 0.5) * 1.6
     let vx = (s.x - x) / far * pace + drift * s.nz
     let vz = (s.z - z) / far * pace - drift * s.nx
-    let high = GOALS_DOME + g.radius() + 0.25
+    let high = goals_top_of(g) + g.radius() + 0.12
     let .Some(ball) = g.add_ball(NOBODY, x, high, z, vx, 0.0, vz) else { return }
     g.loose[ball].landed = true
     g.tell_at(GOALS_NEW, NOBODY, side.to_u32(), 1.0, x, high, z)
@@ -590,12 +664,13 @@ fn goals_show(g: Game, mut things: Vec<Thing>) {
         })
         if owner == NOBODY { continue }
         let (long, _) = goals_paddle(g, s)
-        let (x, z) = s.place(goals_get(g, k, GOALS_PLACE, sim.PLACE_GRID), GOALS_DEPTH)
+        let (at, line) = goals_stands(g, k)
+        let (x, z) = s.place(at, line)
         things.push(Thing {
             kind: PADDLE,
             state: 0,
             shape: sim.Shape { hx: long + GOALS_THICK, hz: GOALS_THICK, corner: GOALS_THICK },
-            x, z, y: goals_floor(g, z), high, turn, owner,
+            x, z, y: goals_floor(g, x, z), high, turn, owner,
             solid: false,
         })
     }
@@ -605,33 +680,64 @@ fn goals_show(g: Game, mut things: Vec<Thing>) {
 
 /// By level: how far off a bot sees where a ball will arrive, and how much of the paddle it uses to aim away from the
 /// other one.
-const GOALS_MISS: [f32; 3] = [0.5, 0.36, 0.27]
+const GOALS_MISS: [f32; 3] = [0.5, 0.34, 0.16]
 const GOALS_SLY: [f32; 3] = [0.0, 0.35, 0.65]
+/// A bot comes out for a ball that is slower than this at its goal or takes longer than that to get there, for this share of them.
+const GOALS_LAZY: [f32; 3] = [1.2, 1.7, 2.0]
+const GOALS_BOLD: [f32; 3] = [1.6, 1.1, 0.8]
+const GOALS_LEAVES: [f32; 3] = [0.2, 0.5, 0.8]
 /// The share of balls it hits, and so many steps too early it does at most.
 const GOALS_TRIES: [f32; 3] = [0.3, 0.55, 0.8]
 const GOALS_HASTY: [f32; 3] = [18.0, 13.0, 9.0]
 
-/// Where the ball that arrives first at side `s` will be then, along the side; with the number that stays the same until
-/// somebody hits it again, and how long that takes.
-fn goals_coming(g: Game, s: GoalsSide) -> Option<(f32, u32, f32)> {
-    let reach = GOALS_DEPTH + g.radius() + GOALS_THICK
+/// Of all balls the one that arrives first at a line across the field, `line` from the goal line of side `s`: where along
+/// the side, with a number that stays the same until somebody hits it again, in how many seconds and how fast.
+@derive(Copy)
+struct GoalsComing {
+    there: f32
+    mark: u32
+    time: f32
+    speed: f32
+}
+
+/// As the floor bends its way, in steps of 0.05 s.
+fn goals_coming(g: Game, s: GoalsSide, line: f32) -> Option<GoalsComing> {
+    let reach = line + g.radius() + GOALS_THICK
     let (tx, tz) = s.right()
     let wide = goals_wide(g)
-    let soonest: f32 = 4.0
-    let found: Option<(f32, u32, f32)> = .None
+    let floor = g.blocks[0]
+    let dt: f32 = 0.05
+    let soonest: f32 = 3.0 * goals_pace(g)
+    let found: Option<GoalsComing> = .None
     for ball in 0..g.loose.len() {
         let o = g.bodies[SLOTS + ball]
-        let (u, w) = s.local(o.x, o.z)
-        let near = -(o.vx * s.nx + o.vz * s.nz)
-        // Past the paddle it is too late; going away it can wait.
-        if w < GOALS_DEPTH || near < 0.05 { continue }
-        let time = (w - reach).max(0.0) / near
-        if time >= soonest { continue }
-        soonest = time
-        let there = u + (o.vx * tx + o.vz * tz) * time.min(1.5)
-        // Off the side boards and back.
-        let folded = if there > wide { 2.0 * wide - there } else if there < -wide { -2.0 * wide - there } else { there }
-        found = .Some((folded, g.loose[ball].id * 256 + g.loose[ball].state, time))
+        // Past the line it is too late.
+        let (_, from) = s.local(o.x, o.z)
+        if from < line { continue }
+        let time: f32 = 0.0
+        while time < soonest {
+            let (u, w) = s.local(o.x, o.z)
+            let near = -(o.vx * s.nx + o.vz * s.nz)
+            let left = (w - reach).max(0.0)
+            if near > 0.05 && left <= near * dt {
+                let there = u + (o.vx * tx + o.vz * tz) * left / near
+                soonest = time + left / near
+                found = .Some(GoalsComing { there: std.f32.clamp(there, -wide, wide), mark: g.loose[ball].id * 256 + g.loose[ball].state, time: soonest, speed: near })
+                break
+            }
+            // Far away on the other side it goes to somebody else.
+            if near < 0.0 && w > 1.2 * g.platform().hz { break }
+            let (fx, fz) = floor.falls(o.x, o.z)
+            o.vx += g.feel[GRAVITY] * fx * dt
+            o.vz += g.feel[GRAVITY] * fz * dt
+            o.x += o.vx * dt
+            o.z += o.vz * dt
+            if o.x.abs() > wide {
+                o.x = std.f32.copysign(wide, o.x)
+                o.vx *= -g.feel[WALL_BOUNCE]
+            }
+            time += dt
+        }
     }
     found
 }
@@ -639,7 +745,8 @@ fn goals_coming(g: Game, s: GoalsSide) -> Option<(f32, u32, f32)> {
 /// A bot presses the button shortly before the ball is there. Its luck with a ball is settled when somebody hits that one.
 fn goals_try(mut g: Game, k: u64, i: u64) {
     if g.balls[i].level == 0 || g.balls[i].rest > 0 { return }
-    let .Some((_, mark, time)) = goals_coming(g, goals_side(g, k)) else { return }
+    let (_, line) = goals_stands(g, k)
+    let .Some(GoalsComing { mark, time, .. }) = goals_coming(g, goals_side(g, k), line) else { return }
     let level = (g.balls[i].level - 1).to_u64()
     let luck = sim.mixed(mark * 30011 + g.balls[i].score, g.balls[i].nature + i.to_u32() * 256)
     if (luck & 255).to_f32() >= GOALS_TRIES[level] * 256.0 { return }
@@ -648,7 +755,8 @@ fn goals_try(mut g: Game, k: u64, i: u64) {
     if early >= 0.0 && early < 2.0 { g.balls[i].rest = g.press_rest() - 1 }
 }
 
-/// Follows the ball that arrives first, a little off, and hits it away from the other paddle at the higher levels.
+/// Follows the ball that arrives first, a little off, and hits it away from the other paddle at the higher levels. For a
+/// slow one it comes out, when no other could get in meanwhile.
 fn goals_wish(mut g: Game, i: u64) {
     let level = (g.balls[i].level - 1).to_u64()
     let react = g.skill(i).react
@@ -656,29 +764,43 @@ fn goals_wish(mut g: Game, i: u64) {
     for k in 0..sides {
         if !(goals_owner(g, k) is .Some(who) && who == i) { continue }
         let s = goals_side(g, k)
-        let (long, range) = goals_paddle(g, s)
+        let (long, _) = goals_paddle(g, s)
+        let (at, _) = goals_stands(g, k)
+        let far = goals_out(g, s)
         let target: f32 = 0.0
-        if goals_coming(g, s) is .Some((there, mark, _)) {
+        let out: f32 = 0.0
+        if goals_coming(g, s, GOALS_DEPTH) is .Some(home) {
+            let c = home
+            let luck = sim.mixed(home.mark * 40503 + g.balls[i].score, g.balls[i].nature + i.to_u32() * 256)
+            // The first one at home must also be the first one out there.
+            if home.time > GOALS_BOLD[level] * goals_pace(g) || home.speed < GOALS_LAZY[level] * goals_pace(g) {
+                if ((luck >> 12) & 255).to_f32() < GOALS_LEAVES[level] * 256.0 && goals_coming(g, s, GOALS_DEPTH + far) is .Some(there) && there.mark == home.mark {
+                    out = far
+                    c = there
+                }
+            }
             // The same mistake for as long as nobody hits the ball, or looking often would average it away.
-            let luck = sim.mixed(mark * 40503 + g.balls[i].score, g.balls[i].nature + i.to_u32() * 256)
             let wrong = ((luck & 1023).to_f32() / 511.5 - 1.0) * (GOALS_MISS[level] + 0.04 * part(g.balls[i].nature, 3)) * g.wide
-            target = there + wrong
+            target = c.there + wrong
             // Hit with the side of the paddle that sends it away from where the other one is.
             let other = (k + 1) % sides
             if GOALS_SLY[level] > 0.0 && goals_keeper(g, other) is .Some(_) {
-                let o = goals_side(g, other)
-                let (x, z) = o.place(goals_get(g, other, GOALS_PLACE, sim.PLACE_GRID), GOALS_DEPTH)
-                let (theirs, _) = s.local(x, z)
-                let off: f32 = if theirs > 0.0 { -1.0 } else { 1.0 }
+                let (there, theirs) = goals_stands(g, other)
+                let (x, z) = goals_side(g, other).place(there, theirs)
+                let (seen, _) = s.local(x, z)
+                let off: f32 = if seen > 0.0 { -1.0 } else { 1.0 }
                 target -= off * GOALS_SLY[level] * (long + g.radius())
             }
         }
-        target = std.f32.clamp(target, -range, range)
+        let ways = goals_ways(g, s, out)
+        target = std.f32.clamp(target, -ways, ways)
         // So hard that it arrives by the next look, not beyond.
-        let gap = target - goals_get(g, k, GOALS_PLACE, sim.PLACE_GRID)
-        let push = std.f32.clamp(gap / (goals_top(g) * 0.18), -1.0, 1.0)
+        let push = std.f32.clamp((target - at) / (goals_top(g) * 0.18), -1.0, 1.0)
+        let ahead = if out > 0.0 { GOALS_PUSHED } else { 0.0 }
+        // The stick is only so long: out comes first.
+        push = std.f32.clamp(push, -std.f32.sqrt(1.0 - ahead * ahead), std.f32.sqrt(1.0 - ahead * ahead))
         let (tx, tz) = s.right()
-        g.intend(i, react, tx * push, tz * push, 0)
+        g.intend(i, react, tx * push + s.nx * ahead, tz * push + s.nz * ahead, 0)
         return
     }
 }

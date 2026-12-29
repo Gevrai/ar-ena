@@ -550,7 +550,7 @@ export class GameScreen {
     if (dash) { this.wish = 0; this.aimed = now + EARLY; }
     // The core looks at the joystick at the moment of the dash, and takes a small push for none: then the ball would
     // dash along its movement and not where the thumb points. So the direction counts in full for that moment.
-    const full = this.aimed > now, { page } = this, [x, z] = page && page.steer ? page.steer(c.x, this.heading.turn(1, 0), this.g, this.source.me) : this.heading.turn(full ? c.dx : c.x, full ? c.dy : c.y);
+    const full = this.aimed > now, { page } = this, [x, z] = page && page.steer ? page.steer(c.x, c.y, this.heading.turn(1, 0), this.g, this.source.me) : this.heading.turn(full ? c.dx : c.x, full ? c.dy : c.y);
     this.aim = c.dx || c.dy ? this.heading.turn(c.dx, c.dy) : null;
     this.source.input(x, z, (dash || hit ? DASH_BIT : 0) | (c.pressed[1] && play ? JUMP_BIT : 0) | ((c.held[2] || c.pressed[2]) && play ? CHARGE_BIT : 0));
   }

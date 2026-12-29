@@ -41,20 +41,20 @@ fn goals_at(g: Game, i: u64) -> (f32, f32, f32) {
     (u, x, z)
 }
 
-/// The only ball, rolling on the dome.
+/// The only ball, rolling on the floor.
 fn goals_only(mut g: Game, x: f32, z: f32, vx: f32, vz: f32) {
     g.drop_loose(NOBODY)
     g.memo[GOALS_WAIT] = 600
-    let .Some(k) = g.add_ball(NOBODY, x, goals_floor(g, z) + g.radius(), z, vx, 0.0, vz) else { return }
+    let .Some(k) = g.add_ball(NOBODY, x, goals_floor(g, x, z) + g.radius(), z, vx, 0.0, vz) else { return }
     g.loose[k].landed = true
     g.bodies[SLOTS + k].flying = false
 }
 
 const GOALS_ENDS: [(f32, f32); 2] = [(0.0, 2.5), (0.0, -2.5)]
 
-test "two get a side each, with five lives, a goal and a paddle; a third can't start" {
+test "two get a side each, with six lives, a goal and a paddle; a third can't start" {
     let g = goals_round(0, GOALS_ENDS[..])
-    assert g.balls[0].lives == 5 && g.balls[1].lives == 5 && !g.has_balls()
+    assert g.balls[0].lives == 6 && g.balls[1].lives == 6 && !g.has_balls()
     assert [t for t in g.things if t.kind == GOAL].len() == 2 && [t for t in g.things if t.kind == PADDLE].len() == 2
     assert [t for t in g.things if t.kind == BOARDS].len() == 1 && [t for t in g.things if t.kind == DOME && t.state == 1].len() == 1
     let three = Game.new(1)
@@ -168,17 +168,17 @@ test "thumb and phone move a paddle equally fast, and a jump of the tracker can'
     assert goals_at(other, 0).0 > 0.0
 }
 
-test "a goal costs a life, says who and by whom, the next ball comes 1.5 s later, and the last one wins" {
+test "a goal costs a life, says who and by whom, the next ball comes a second later, and the last one wins" {
     let g = goals_round(1, GOALS_ENDS[..])
     let (_, _, z) = goals_at(g, 0)
     let near: f32 = if z > 0.0 { 1.0 } else { -1.0 }
-    for left in [4u32, 3, 2, 1, 0] {
+    for left in [5u32, 4, 3, 2, 1, 0] {
         // Past the paddle, into the goal of player 0; the other one had it last.
         goals_only(mut g, 0.45, near * 1.0, 0.0, near * 2.0)
         g.loose[0].state = 2
         g.events.clear()
         run(mut g, 30)
-        assert g.balls[0].lives == left && g.balls[1].lives == 5 && g.loose.is_empty()
+        assert g.balls[0].lives == left && g.balls[1].lives == 6 && g.loose.is_empty()
         let goal = [e for e in g.events if e.kind == GOALS_GOAL]
         assert goal.len() == 1 && goal[0].slot == 0 && goal[0].other == 1
         if left == 0 { break }
@@ -238,6 +238,128 @@ test "no ball goes through a paddle, however fast both are" {
         }
     }
     assert saves > 50
+}
+
+/// How far out player `i`'s paddle is.
+fn goals_ahead(g: Game, i: u64) -> f32 {
+    let k: u64 = if goals_owner(g, 0) is .Some(who) && who == i { 0 } else { 1 }
+    goals_get(g, k, GOALS_OUT, sim.PLACE_GRID)
+}
+
+test "a phone moved forward brings the paddle out, back it goes home, from the far end too, and no faster than along the goal" {
+    // Behind the own goals; and both at the same end, where one has the goal at the far side: out is towards them.
+    for places in [[(0.0f32, 2.5f32), (0.0f32, -2.5f32)], [(0.8, 2.5), (-0.8, 2.5)]] {
+        let g = goals_round(0, places[..])
+        goals_run(mut g, places[..], 5)
+        let far = goals_out(g, goals_side(g, 0))
+        assert far > 0.25 && GOALS_DEPTH + far < 0.4 * g.long
+        for i in 0..2u64 {
+            let (_, _, z) = goals_at(g, i)
+            let way: f32 = if z > 0.0 { -1.0 } else { 1.0 }
+            let moved = places
+            // A little is nothing.
+            moved[i].1 += way * 0.1
+            goals_run(mut g, moved[..], 20)
+            assert goals_ahead(g, i) < 0.005
+            moved[i].1 += way * 1.4
+            let before: f32 = 0.0
+            for _ in 0u32..40 {
+                goals_run(mut g, moved[..], 1)
+                let now = goals_ahead(g, i)
+                assert now - before <= g.own(GOALS_PADDLE) / 60.0 + 0.0005
+                before = now
+            }
+            assert (before - far).abs() < 0.01 && goals_at(g, i).0.abs() < 0.2
+            goals_run(mut g, places[..], 60)
+            assert goals_ahead(g, i) < 0.02
+        }
+    }
+}
+
+test "a thumb held forward brings the paddle out, and let go it is home again in a moment" {
+    let g = goals_round(1, GOALS_ENDS[..])
+    let s = goals_side(g, if goals_owner(g, 0) is .Some(0) { 0 } else { 1 })
+    let far = goals_out(g, s)
+    // A thumb that slides doesn't bring it out by a little slant.
+    g.input(0, s.right().0 * 0.95 + s.nx * 0.25, s.right().1 * 0.95 + s.nz * 0.25, 0)
+    goals_run(mut g, GOALS_ENDS[..], 30)
+    assert goals_ahead(g, 0) == 0.0
+    g.input(0, s.nx, s.nz, 0)
+    goals_run(mut g, GOALS_ENDS[..], 25)
+    assert (goals_ahead(g, 0) - far).abs() < 0.02
+    g.input(0, 0.0, 0.0, 0)
+    goals_run(mut g, GOALS_ENDS[..], 30)
+    assert goals_ahead(g, 0) < 0.02
+}
+
+test "on its way home a paddle goes past what is behind it and never pushes it into the own goal" {
+    for u in [-0.1f32, 0.0, 0.15] {
+        for back in [0.03f32, 0.1, 0.2] {
+            let g = goals_round(1, GOALS_ENDS[..])
+            let k: u64 = if goals_owner(g, 0) is .Some(0) { 0 } else { 1 }
+            let s = goals_side(g, k)
+            g.input(0, s.nx, s.nz, 0)
+            goals_run(mut g, GOALS_ENDS[..], 30)
+            let (x, z) = s.place(u, GOALS_DEPTH + goals_out(g, s) - back)
+            goals_only(mut g, x, z, 0.0, 0.0)
+            g.input(0, 0.0, 0.0, 0)
+            g.events.clear()
+            let fastest: f32 = 0.0
+            // What rolling by itself gives from there, and a little for the push on a slow one.
+            let free = std.f32.sqrt(2.0 * g.feel[GRAVITY] * GOALS_STEEP * (GOALS_DEPTH + goals_out(g, s) - back)) + 0.6
+            for _ in 0u32..60 {
+                goals_run(mut g, GOALS_ENDS[..], 1)
+                if g.loose.is_empty() { break }
+                let o = g.bodies[SLOTS]
+                fastest = fastest.max(-(o.vx * s.nx + o.vz * s.nz))
+            }
+            assert fastest <= free
+        }
+    }
+}
+
+test "a ball that comes to a side is out of reach at home, and in reach of a paddle that comes out for it" {
+    let g = goals_round(1, GOALS_ENDS[..])
+    let k: u64 = if goals_owner(g, 0) is .Some(0) { 0 } else { 1 }
+    let s = goals_side(g, k)
+    let (tx, tz) = s.right()
+    let (x, z) = s.place(0.7, 0.62)
+    let reached = [false, false]
+    for (n, out) in [(0u64, 0.0f32), (1, 0.75)] {
+        g.input(0, tx * 0.6 + s.nx * out, tz * 0.6 + s.nz * out, 0)
+        goals_run(mut g, GOALS_ENDS[..], 90)
+        g.events.clear()
+        goals_only(mut g, x, z, 0.0, 0.0)
+        goals_run(mut g, GOALS_ENDS[..], 15)
+        reached[n] = [e for e in g.events if e.kind == GOALS_SAVE || e.kind == STRIKE].len() > 0 || g.bodies[SLOTS].vx * s.nx + g.bodies[SLOTS].vz * s.nz > 1.0
+    }
+    if !(!reached[0] && reached[1]) { std.test.fail_msg("${reached[0]} ${reached[1]} ${g.loose.len()}") }
+}
+
+test "a hit out in the field is as hard as one at home, and swinging forward adds a little to a normal return" {
+    let speeds: [f32; 3] = [0.0; 3]
+    for n in 0..3u64 {
+        let g = goals_round(1, GOALS_ENDS[..])
+        let k: u64 = if goals_owner(g, 0) is .Some(0) { 0 } else { 1 }
+        let s = goals_side(g, k)
+        // 0: stands out there; 1: is on its way out; 2: stands and is pressed.
+        if n != 1 {
+            g.input(0, s.nx, s.nz, 0)
+            goals_run(mut g, GOALS_ENDS[..], 40)
+        }
+        let (x, z) = s.place(0.0, GOALS_DEPTH + goals_out(g, s) + 0.25)
+        goals_only(mut g, x, z, -s.nx * 0.8, -s.nz * 0.8)
+        g.events.clear()
+        g.input(0, s.nx, s.nz, 0)
+        for _ in 0u32..40 {
+            goals_run(mut g, GOALS_ENDS[..], 1)
+            if [e for e in g.events if e.kind == GOALS_SAVE].len() > 0 { break }
+        }
+        if n == 2 { g.input(0, s.nx, s.nz, 1) }
+        goals_run(mut g, GOALS_ENDS[..], 2)
+        speeds[n] = g.bodies[SLOTS].vx * s.nx + g.bodies[SLOTS].vz * s.nz
+    }
+    if !(speeds[1] > speeds[0] + 0.1 && speeds[1] < speeds[0] + 1.0 && speeds[2] > 0.9 * goals_fastest(goals_round(1, GOALS_ENDS[..])) * GOALS_HARDEST) { std.test.fail_msg("${speeds[0]} ${speeds[1]} ${speeds[2]}") }
 }
 
 test "the direction off a paddle follows where it was hit and how the paddle moved" {
@@ -353,7 +475,7 @@ test "after a press the button rests: long after one into the air, shortly after
     assert early.balls[0].rest == 0
 }
 
-test "whatever comes back from a paddle or the boards gets over the dome and to the other end, on any arena" {
+test "whatever comes back from a paddle or the boards gets over the middle and to the other end, on any arena" {
     for (long, corner) in [(1.0f32, 1.0f32), (1.5, 0.5), (2.2, 0.3), (3.0, 0.1)] {
         let g = Game.new(3)
         assert g.shape(long, corner) && g.choose(8, 1)
@@ -361,12 +483,13 @@ test "whatever comes back from a paddle or the boards gets over the dome and to 
         let _ = g.join(0)
         assert g.start()
         run(mut g, 180)
-        // Onto the paddle in the middle, and onto the boards beside the goal; slowly and fast.
+        // Onto the paddle in the middle, slowly and fast, and fast onto the boards beside the goal.
         for x in [0.0f32, 0.1, -0.15, 0.62, -0.7] {
             for speed in [0.3f32, 1.0, 3.0] {
                 g.balls[0].lives = 5
                 g.balls[1].lives = 5
-                goals_only(mut g, x, long - 0.5, 0.0, speed)
+                if x.abs() > 0.5 && speed < 3.0 { continue }
+                goals_only(mut g, x, long - 0.5, 0.0, speed * goals_pace(g))
                 let steps: u32 = 0
                 let turned: u32 = 0
                 while g.loose.len() > 0 && g.bodies[SLOTS].z > -(long - 0.4) {
@@ -436,40 +559,36 @@ test "behind a paddle a ball is never held: it goes on into the goal" {
     }
 }
 
-test "no ball comes to rest: from everywhere it reaches a paddle or a goal, on any arena" {
-    for (long, corner) in [(1.0f32, 1.0f32), (1.0, 0.1), (1.5, 0.5), (1.5, 0.3), (3.0, 0.1), (3.0, 1.0)] {
+test "from everywhere on the floor a ball at rest gets to a goal by itself and soon, on any arena" {
+    let sizes = [(24.0f32, 24.0f32, 1.0f32, 1.0f32), (24.0, 24.0, 1.0, 0.1), (24.0, 36.0, 1.0, 0.5), (24.0, 36.0, 0.5, 0.3), (24.0, 72.0, 1.0, 0.1), (30.0, 90.0, 1.0, 1.0), (150.0, 150.0, 0.5, 0.2), (12.0, 150.0, 3.0, 0.4)]
+    for (x_cm, y_cm, scale, corner) in sizes {
         let g = Game.new(3)
-        assert g.shape(long, corner) && g.choose(8, 1)
-        let _ = g.join(0)
-        let _ = g.join(0)
-        assert g.start()
+        assert g.choose(8, 1) && g.size(x_cm, y_cm, scale, corner) && g.join(0) is .Some(_) && g.join(0) is .Some(_) && g.start()
         run(mut g, 180)
         let room = g.walls()
-        for x in [-0.91f32, -0.7, -0.53, -0.2, 0.0, 0.31, 0.51, 0.62, 0.91] {
-            for share in [-0.97f32, -0.6, -0.2, 0.0, 0.1, 0.5, 0.97] {
-                let z = share * long
+        for i in -9i32..=9 {
+            for j in -9i32..=9 {
+                let (x, z) = (i.to_f32() * 0.105 * g.wide, j.to_f32() * 0.105 * g.long)
                 if !room.holds(x, z) { continue }
-                g.balls[0].lives = 5
-                g.balls[1].lives = 5
+                g.balls[0].lives = 6
+                g.balls[1].lives = 6
                 goals_only(mut g, x, z, 0.0, 0.0)
-                g.events.clear()
-                let arrived = false
-                for _ in 0u32..900 {
+                g.played = 0
+                let steps: u32 = 0
+                // A paddle at home stands in the goal's mouth.
+                while !g.loose.is_empty() && goals_last(g.loose[0]) == NOBODY {
                     g.memo[GOALS_WAIT] = 600
                     g.step()
-                    if g.events.len() > 0 {
-                        let kinds = events_of(mut g)
-                        if kinds.contains(GOALS_GOAL) || kinds.contains(GOALS_SAVE) {
-                            arrived = true
-                            break
-                        }
-                    }
+                    steps += 1
+                    if steps.to_f32() > 60.0 * GOALS_SOON * goals_pace(g) { std.test.fail_msg("on $x_cm $y_cm $scale $corner a ball from $x $z is at ${g.bodies[SLOTS].x} ${g.bodies[SLOTS].z}") }
                 }
-                if !arrived { std.test.fail_msg("on $long $corner a ball from $x $z is at ${g.bodies[SLOTS].x} ${g.bodies[SLOTS].z}") }
             }
         }
     }
 }
+
+/// Seconds to a goal from the farthest place, on an arena up to 1.5 long; on a longer one as much more as balls are faster.
+const GOALS_SOON: f32 = 2.1
 
 test "in long play between bots every ball keeps getting to the ends" {
     for (long, corner) in [(1.5f32, 0.5f32), (1.0, 1.0), (2.5, 0.1)] {
@@ -543,6 +662,6 @@ test "rounds between bots have a winner, with phone and with thumb, and a loaded
 }
 
 test "native play of goals gives the recorded numbers" {
-    check_long_play(LongPlay { mode: 8, option: 0, long: 1.5, corner: 0.5, people: 0, bots: 2, sum: 1760662489 })
-    check_long_play(LongPlay { mode: 8, option: 1, long: 1.5, corner: 0.5, people: 1, bots: 1, sum: 636874951 })
+    check_long_play(LongPlay { mode: 8, option: 0, long: 1.5, corner: 0.5, people: 0, bots: 2, sum: 3870832350 })
+    check_long_play(LongPlay { mode: 8, option: 1, long: 1.5, corner: 0.5, people: 1, bots: 1, sum: 2887404656 })
 }

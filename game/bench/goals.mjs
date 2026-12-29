@@ -1,12 +1,16 @@
 // What bench.mjs measures of goals besides the usual: rounds between two equal bots, for every level. Fairness by slot,
 // rounds without a winner, their length, and how many of the balls that arrive are saved.
 // Then a scripted person against each level: who only returns, who hits well, and who mashes the button. Where the balls
-// are, whether what leaves an end gets over the dome, how fast, and how many of the hardest hits are stopped.
+// are, whether what leaves an end gets over the middle, how fast, and how many of the hardest hits are stopped.
 //   --rounds 100 per level and option; --seed 0 for other rounds; --unequal 0 leaves out bots of different levels;
-//   --person 1 only the scripted person
+//   --person 1 only the scripted person; --quiet 1 only the share of time without a fast ball
+
+const SLOW = 1.5 // half widths a second: 18 cm a second on an arena 24 cm wide
 
 export function measure({ x, fresh, events, quantile, option_list, about, count, things }) {
   const from = option_list('seed', [0])[0]
+  quiets({ x, fresh, events, quantile, about, count, from, things })
+  if (option_list('quiet', [0])[0]) return
   persons({ x, fresh, events, quantile, option_list, about, count, from, things })
   if (option_list('person', [0])[0]) return
   console.log('\nequal bots: level option  seconds: 5% median 95%  within 60 to 90 s  wins of slot 0 and 1, of the ends +z and -z  no winner  saves a goal  goals/min')
@@ -59,13 +63,55 @@ export function measure({ x, fresh, events, quantile, option_list, about, count,
   }
 }
 
+// How long nothing happens, between two equal bots: a round is quiet while no ball is faster than SLOW, or there is none.
+function quiets({ x, fresh, events, quantile, about, count, from, things }) {
+  console.log('\nequal bots: level  quiet share of the time; with a ball on the floor  longest quiet stretch: median 95% most, s  without a goal: longest, median and most, s  saves between two goals: most  a minute: goals, saves, turned back by the boards beside a goal  seconds: 5% median 95%')
+  for (const level of [1, 2, 3]) {
+    let all = 0, quiet = 0, slow = 0, saves = 0, most = 0, goals = 0, saved = 0, boards = 0
+    const longest = [], dry = [], rounds = []
+    for (let k = from; k < from + count; k++) {
+      const h = fresh(k * 7919 + level, about, 0)
+      x.gm_join(h, level); x.gm_join(h, level); x.gm_start(h); x.gm_step(h, 180); events(h)
+      const seen = new Map()
+      let over = false, stretch = 0, worst = 0, steps = 0, none = 0, worstNone = 0
+      while (!over) {
+        x.gm_step(h, 1)
+        const n = x.gm_things(h, things.at, things.n), v = things.view
+        let fast = 0, balls = 0, long = 1.5, half = 0.5, turned = 0
+        for (let s = 0; s < 12 * n; s += 12) if (v[s] === 9) { long = Math.abs(v[s + 4]); half = v[s + 5] }
+        for (let s = 0; s < 12 * n; s += 12) {
+          if (v[s] !== 2) continue
+          const p = seen.get(v[s + 11])
+          balls++
+          if (p) fast = Math.max(fast, 60 * Math.hypot(v[s + 2] - p[0], v[s + 4] - p[1]))
+          const vz = p ? v[s + 4] - p[1] : 0
+          if (p && Math.abs(v[s + 4]) > long - 0.3 && Math.abs(v[s + 2]) > half + 0.01 && p[2] * v[s + 4] > 0 && vz * v[s + 4] < 0) turned++
+          seen.set(v[s + 11], [v[s + 2], v[s + 4], vz])
+        }
+        all++; none++; stretch++; steps++; boards += turned
+        if (fast < SLOW) { quiet++; if (balls) slow++ } else stretch = 0
+        for (const e of events(h)) {
+          if (e[0] === 11) { most = Math.max(most, ++saves); saved++ }
+          if (e[0] === 10) { saves = none = 0; goals++ }
+          if (e[0] === 6) over = true
+        }
+        worst = Math.max(worst, stretch); worstNone = Math.max(worstNone, none)
+      }
+      saves = 0
+      longest.push(worst / 60); dry.push(worstNone / 60); rounds.push(steps / 60)
+      x.gm_close(h)
+    }
+    console.log(`${level}  ${(100 * quiet / all).toFixed(1)}% ${(100 * slow / all).toFixed(1)}%  ${[0.5, 0.95, 1].map((q) => quantile(longest, q).toFixed(1)).join(' ')}  ${[0.5, 1].map((q) => quantile(dry, q).toFixed(1)).join(' ')}  ${most}  ${[goals, saved, boards].map((c) => (3600 * c / all).toFixed(0)).join(' ')}  ${[0.05, 0.5, 0.95].map((q) => quantile(rounds, q).toFixed(0)).join(' ')}`)
+  }
+}
+
 // Sees 0.25 s late where the balls are, moves the thumb to where the first one arrives, wrong by up to WRONG, and presses at the touch, wrong by about 45 ms (one sigma).
 const LATE = 15, WRONG = 0.34, SIGMA = 2.7
-const STYLES = { returns: null, 'hits well': SIGMA, mashes: 'mash' }
+const STYLES = { returns: null, 'hits well': SIGMA, mashes: 'mash', 'comes out': SIGMA }
 
 function persons({ x, fresh, events, quantile, option_list, about, count, from, things }) {
-  console.log('\na person against a bot: level  wins  seconds: median  balls\' time in the own half  left the own end: over the dome, seconds to the other end (median 95%)  the same for the bot\'s end'
-    + '  off boards: over the dome  hits/min of the person, of them best; of the bot  best hits saved by the bot; by the person')
+  console.log('\na person against a bot: level  wins  seconds: median  balls\' time in the own half  left the own end: over the middle, seconds to the other end (median 95%)  the same for the bot\'s end'
+    + '  off boards: over the middle  hits/min of the person, of them best; of the bot  best hits saved by the bot; by the person')
   for (const [style, how] of Object.entries(STYLES)) for (const level of option_list('level', [1, 2, 3])) {
     let won = 0, best = [0, 0], saved = [0, 0], struck = [0, 0]
     const seconds = [], time = [0, 0], over = [[0, 0], [0, 0]], board = [0, 0], ways = [[], []]
@@ -122,17 +168,18 @@ function persons({ x, fresh, events, quantile, option_list, about, count, from, 
           if (left < -25 || first && left >= first.left) continue
           let there = b.x + b.vx * Math.min(1.5, (left + LATE) / 60)
           if (Math.abs(there) > wide) there = Math.sign(there) * 2 * wide - there
-          first = { id: b.id, left, there }
+          first = { id: b.id, left, there, slow: b.vz < 1.5 }
         }
-        let push = 0, press = 0
+        let push = 0, press = 0, ahead = 0
         if (first) {
           let plan = plans.get(first.id)
           if (!plan || plan.pressed && steps - plan.pressed > 60) plans.set(first.id, plan = { wrong: (chance() * 2 - 1) * WRONG, off: normal() * SIGMA })
           push = Math.max(-1, Math.min(1, (first.there + plan.wrong - paddle.x) * paddle.c / 0.3))
           if (typeof how === 'number' && !plan.pressed && first.left <= plan.off) { press = 1; plan.pressed = steps }
+          if (style === 'comes out' && first.slow && first.left > 25 && !plan.pressed) { ahead = 0.8; push *= 0.6 }
           if (how === 'mash' && steps % 9 === 0) press = 1
         }
-        x.gm_input(h, me, paddle.c * push, paddle.n * push, press)
+        x.gm_input(h, me, paddle.c * push + paddle.n * ahead, paddle.n * push - paddle.c * ahead, press)
         if (steps > 60 * 400) throw new Error('a round without an end')
       }
       if (winner === me) won++

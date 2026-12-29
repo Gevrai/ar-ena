@@ -3,7 +3,7 @@
 // calls. Models and surfaces come from Blood (look-build.js). Lengths are in the game's unit, of which most arenas are 2 wide; y = 0
 // is the platform's top.
 import { mul } from './mat.js';
-import { HEAD, EACH, SLOTS, THINGS, LOBBY, OUT, FALLING, WAITING, PROTECTED, DASH, HIT, FALL, BACK, LAND, OVER } from './game.js';
+import { HEAD, EACH, SLOTS, THINGS, LOBBY, OUT, FALLING, WAITING, PROTECTED, DASH, HIT, FALL, BACK, LAND, OVER, roof } from './game.js';
 import { COLORS } from './skins.js';
 import { Labels } from './labels.js';
 import { Table } from './table.js';
@@ -414,7 +414,7 @@ export class Look {
         const ix = t.hx - t.corner, out = Math.min(1, Math.max(0, (beyond(x, z, t.hx, t.hz, t.corner) + t.corner + ix) / t.hx));
         top = Math.max(top, t.dome * (1 - out * out));
       }
-      if (t.kind === RIDGE && beyond(x, z, t.hx, t.hz, t.corner) < 0) top = Math.max(top, t.dome * (1 - (z / t.hz) ** 2));
+      if (t.kind === RIDGE && beyond(x, z, t.hx, t.hz, t.corner) < 0) top = Math.max(top, roof(x, z, t.hx, t.hz, t.dome));
       if (t.kind !== KINDS.hill && t.kind !== KINDS.wall && t.kind !== KINDS.paddle && t.kind !== KINDS.piece) continue;
       const c = Math.cos(t.turn), s = Math.sin(t.turn), dx = x - t.x, dz = z - t.z, h = t.y + t.hy;
       if (h > top && h < y + 0.02 && beyond(dx * c - dz * s, dx * s + dz * c, t.hx, t.hz, t.corner) < 0) top = h;
@@ -573,6 +573,9 @@ export class Look {
       const c = kind === KINDS.hill && state === CONTESTED ? (now % 300 < 150 ? WHITE : [1, 0.2, 0.15]) : kind === KINDS.hill && state !== HELD ? glow.map(v => 0.4 + 0.6 * v) : color;
       list.push({ ...t, kind: next ? PLACE : t.kind, owner: [...c, share] });
     }
+    // Boards stand on a curved floor: their feet stay on the platform, their tops rise with it, twice the height given here.
+    const floor = list.find(t => t.ridge), around = floor && list.find(t => t.kind === KINDS.boards);
+    if (around) { around.dome = floor.dome / 2; around.ridge = 1; }
     list.forEach(t => { const m = this.now && this.thing(this.now, t.kind); t.mesh = m && m.solid.concat(m.clear).every(([k]) => this.made(this.now, k).ready(this.parallel)) ? m : null; });
   }
 
@@ -678,7 +681,7 @@ export class Look {
     V.right = [view[0], view[4], view[8]]; V.up = [view[1], view[5], view[9]];
     V.noiseT = this.pictureOf['0:' + (N ? N.detail : 0)] || this.white; V.tileT = N && N.tile;
     this.arrange(more.things || g.subarray(THINGS + 1), more.n ?? g[THINGS], this.high, g, now);
-    const dome = this.standing.find(t => t.dome > 0);
+    const dome = this.standing.find(t => t.dome > 0 && t.kind !== KINDS.boards);
     V.dome = dome ? dome.dome : 0; V.ridge = dome && dome.ridge || 0;
     this.fill(g, me, now, aim, table, more);
     this.upload(this.balls); if (this.bladed.n) this.upload(this.bladed); this.upload(this.marks);
