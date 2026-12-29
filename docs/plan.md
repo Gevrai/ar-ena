@@ -128,7 +128,8 @@ To the server:
 - 2 input: `u32` number, `f32` x, `f32` z, `u8` buttons held, `u8` dashes pressed so far, `u8` jumps pressed so far
   (both wrap around). At most 60 a second.
 - 3 wish, JSON with any of: `name`, `color`, `pattern`; from the host also `start: true`, `diameter_cm` (12 to 80),
-  `tag_mm` (20 to 200), `bots` (0 to 15), `bot_level` (1 to 3), `lives` (1 to 9).
+  `tag_mm` (20 to 200), `bots` (0 to 15), `bot_level` (1 to 3), `lives` (1 to 9),
+  `lobby: true` (after a round: everybody back to the lobby; to come with `gm_lobby`).
 - 4 ping: `f64` any number.
 
 From the server:
