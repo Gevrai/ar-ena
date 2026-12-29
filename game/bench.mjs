@@ -3,6 +3,7 @@
 //   node game/bench.mjs                 native against wasm, then every minigame in short, and a fuzz
 //   node game/bench.mjs --mode KEY      one minigame (key or number): rounds between bots, length, wins by slot, time, fuzz
 //     [--rounds 100] [--players 2,8] [--option 0,1] [--level 3 (else mixed)] [--long 1.6 --corner 0.5 (else its own)]
+//     [--x 60 --y 40 --scale 1 (an arena of a size instead, in cm)]
 //     [--tune number=value,...] [--fuzz SECONDS]
 //   node game/bench.mjs --mode KEY --duels 1000 [--levels 1,2,3] [--seed 0]     a scripted player against bots
 //   node game/bench.mjs --mode KEY --svg FILE [--seed 7] [--players 4] [--from 0] [--seconds 5]     paths from above
@@ -46,6 +47,7 @@ const about = chosen === undefined ? [...abouts.values()][0] : [...abouts.values
 if (!about) throw new Error(`no minigame ${chosen}; there are ${[...abouts.values()].map((a) => a.key).join(' ')}`)
 const choice = Number(option('option', 0))
 const long = Number(option('long', about.long)), corner = Number(option('corner', about.corner))
+const size = option('x') && [option('x'), option('y'), option('scale', 1)].map(Number)
 const tunes = option('tune', '').split(',').filter(Boolean).map((s) => s.split('=').map(Number))
 
 const quantile = (list, q) => {
@@ -61,7 +63,7 @@ const events = (h) => {
 function fresh(seed, a = about, o = choice) {
   const h = x.gm_open(seed)
   for (const [what, value] of tunes) if (!x.gm_tune(h, what, value)) throw new Error(`tune ${what}`)
-  if (!x.gm_mode(h, a.mode, o) || !(a === about ? x.gm_shape(h, long, corner) : x.gm_shape(h, a.long, a.corner))) throw new Error('mode or shape')
+  if (!x.gm_mode(h, a.mode, o) || !(size ? x.gm_size(h, ...size, a === about ? corner : a.corner) : a === about ? x.gm_shape(h, long, corner) : x.gm_shape(h, a.long, a.corner))) throw new Error('mode or shape')
   return h
 }
 function open(seed, bots, level = 3, start = true) {
@@ -87,7 +89,8 @@ function round(seed, bots, each, level = 3) {
     }
     r.seconds = step / 60 - 3
   }
-  r.shrunk = view(h)[4] < 1
+  x.gm_arena(h, points_.at, 5)
+  r.shrunk = view(h)[4] < points_.view[2]
   x.gm_close(h)
   return r
 }
@@ -233,6 +236,7 @@ function fuzz(seconds) {
     else if (what < 86) x.gm_team(h, rnd(18), rnd(4))
     else if (what < 90) x.gm_phone(h, rnd(18), number() * 4, 1 + number(), number() * 4, number(), number(), number())
     else if (what < 92) x.gm_shape(h, rnd(4) ? 1 + rnd(2001) / 1000 : number() * 3, rnd(4) ? 0.1 + rnd(901) / 1000 : number())
+    else if (what < 94) x.gm_size(h, ...[0, 1].map(() => rnd(9) ? 12 + rnd(139) : number() * 200), rnd(9) ? 0.5 + rnd(26) / 10 : number(), rnd(4) ? 0.1 + rnd(901) / 1000 : number())
     else if (what < 98) {
       // A state with a few bytes changed goes into another game.
       const n = x.gm_save(h, saved.at, saved.n)
@@ -270,7 +274,7 @@ function fuzz(seconds) {
 
 const testFiles = () => readdirSync(new URL('core/', here)).filter((f) => f.endsWith('_tests.blood')).map((f) => readFileSync(new URL(`core/${f}`, here), 'utf8'))
 
-// The `Same` lines of the test files, whose numbers come from the native build and are older than the choice of modes.
+// The `Same` lines of the test files, whose numbers come from the native build.
 function same() {
   const want = testFiles().flatMap((text) => [...text.matchAll(/Same \{ seed: (\d+), people: (\d+), bots: (\d+), sum: (\d+), round: (\d+) \}/g)].map((m) => m.slice(1).map(Number)))
   for (const [seed, people, bots, sum, round] of want) {
@@ -286,8 +290,7 @@ function same() {
       const n = x.gm_save(h, saved.at, saved.n)
       const v = saved.view
       for (let i = 0; i < n; i++) {
-        if (i >= 21 && i < 27) continue
-        hash = Math.imul(hash ^ (i ? v[i] : 4), 16777619) >>> 0
+        hash = Math.imul(hash ^ v[i], 16777619) >>> 0
         if (open && i) first = Math.imul(first ^ v[i], 16777619) >>> 0
       }
       if (v[1] === 3) open = false
@@ -298,14 +301,14 @@ function same() {
   }
 }
 
-// The LongPlay lines of all test files, the same way.
+// The LongPlay and SizePlay lines of all test files, the same way.
 function longPlays() {
   for (const text of testFiles()) {
-    for (const m of text.matchAll(/LongPlay \{ mode: (\S+), option: (\S+), long: (\S+), corner: (\S+), people: (\d+), bots: (\d+), sum: (\d+) \}/g)) {
-      const [id, choice, l, r, people, bots, sum] = m.slice(1).map(Number)
+    for (const m of text.matchAll(/(?:LongPlay \{ mode: (\S+), option: (\S+), long|SizePlay \{ mode: (\S+), option: (\S+), x: (\S+), y: (\S+), scale): (\S+), corner: (\S+), people: (\d+), bots: (\d+), sum: (\d+) \}/g)) {
+      const [id, choice, ...on] = m.slice(1, -3).filter(Boolean).map((v) => parseFloat(v)), [people, bots, sum] = m.slice(-3).map(Number)
       if (!abouts.has(id)) { console.log(`minigame ${id} isn't in this build`); process.exitCode = 1; continue }
       const h = x.gm_open(bots), throws = abouts.get(id).controls.includes('throw')
-      if (!x.gm_mode(h, id, choice) || !x.gm_shape(h, l, r)) throw new Error('mode or shape')
+      if (!x.gm_mode(h, id, choice) || !(on.length > 2 ? x.gm_size(h, ...on) : x.gm_shape(h, ...on))) throw new Error('mode or shape')
       for (let i = 0; i < people + bots; i++) x.gm_join(h, i < people ? 0 : 1 + i % 3)
       let c = bots, hash = 2166136261
       for (let k = 0; k < 4000; k++) {
@@ -319,7 +322,7 @@ function longPlays() {
         for (let i = 0; i < n; i++) hash = Math.imul(hash ^ v[i], 16777619) >>> 0
       }
       x.gm_close(h)
-      console.log(`native and wasm, mode ${id}.${choice} on ${l} ${r}, ${people} people and ${bots} bots: ${hash === sum ? 'same' : `DIFFERENT, wasm ${hash}`}`)
+      console.log(`native and wasm, mode ${id}.${choice} on ${on.join(' ')}, ${people} people and ${bots} bots: ${hash === sum ? 'same' : `DIFFERENT, wasm ${hash}`}`)
       if (hash !== sum) process.exitCode = 1
     }
   }

@@ -1,0 +1,154 @@
+namespace game
+
+/// The corners of what the sliders allow, and some in between: both sides in cm and the scale.
+const SIZES: [(f32, f32, f32); 14] = [
+    (12.0, 150.0, 0.5), (12.0, 150.0, 3.0), (150.0, 12.0, 0.5), (150.0, 12.0, 3.0), (150.0, 150.0, 0.5), (150.0, 150.0, 3.0),
+    (12.0, 12.0, 0.5), (12.0, 12.0, 3.0), (60.0, 40.0, 1.0), (40.0, 60.0, 1.0), (100.0, 60.0, 0.5), (30.0, 90.0, 2.0),
+    (150.0, 80.0, 1.5), (24.0, 30.0, 0.7),
+]
+
+fn sized(mode: u32, option: u32, size: (f32, f32, f32), corner: f32, bots: u32) -> Game {
+    let g = Game.new(mode * 7 + option + bots)
+    let _ = g.choose(mode, option)
+    let _ = g.size(size.0, size.1, size.2, corner)
+    for i in 0..bots {
+        let _ = g.join(1 + i % 3)
+    }
+    g
+}
+
+test "both sides and the scale give the arena; the longer side is its length" {
+    let g = Game.new(1)
+    assert g.size(60.0, 40.0, 1.0, 1.0) && g.turned && g.unit == UNIT
+    assert (g.long - 2.5).abs() < 0.001 && (g.wide - 20.0 / 12.0).abs() < 0.001 && g.corner == g.wide
+    assert g.size(40.0, 60.0, 2.0, 0.5) && !g.turned && g.unit == UNIT * 2.0
+    assert (g.long - 1.25).abs() < 0.001 && (g.wide - 20.0 / 24.0).abs() < 0.001 && (g.corner - g.wide * 0.5).abs() < 0.001
+    // At its usual size it is the same game as ever.
+    let usual = Game.new(1)
+    assert g.size(24.0, 60.0, 1.0, 0.3) && usual.shape(2.5, 0.3) && g.wide == 1.0 && g.long == usual.long && g.corner == usual.corner
+    // The nearest scale that fits is used, and no room is lost.
+    for (x, y, scale) in SIZES {
+        assert g.size(x, y, scale, 0.4)
+        let unit = unit_for(x, y, scale)
+        assert g.unit == unit && g.wide >= NARROWEST - 0.001 && g.long <= LARGEST && g.long >= g.wide && g.turned == (x > y)
+        assert (g.wide * unit * 2.0 - x.min(y)).abs() < 0.1 && (g.long * unit * 2.0 - x.max(y)).abs() < 0.1
+    }
+    assert unit_for(60.0, 40.0, 1.5) == UNIT * 1.5 && unit_for(150.0, 150.0, 0.5) == 10.0 && unit_for(12.0, 24.0, 3.0) == 10.0
+    for (x, y, scale, corner) in [
+        (11.9f32, 24.0f32, 1.0f32, 1.0f32), (24.0, 150.1, 1.0, 1.0), (24.0, 24.0, 0.49, 1.0), (24.0, 24.0, 3.1, 1.0), (24.0, 24.0, 1.0, 0.05),
+        (std.f32.NAN, 24.0, 1.0, 1.0), (24.0, std.f32.INFINITY, 1.0, 1.0), (24.0, 24.0, std.f32.NAN, 1.0), (24.0, 24.0, 1.0, std.f32.NAN),
+    ] {
+        assert !g.size(x, y, scale, corner)
+    }
+    let _ = g.join(1)
+    let _ = g.join(1)
+    assert g.start() && !g.size(24.0, 24.0, 1.0, 1.0)
+}
+
+/// Where a ball is on the table, in cm.
+fn on_table(g: Game, i: u64) -> (f32, f32) {
+    let o = g.bodies[i]
+    if g.turned { (o.z * g.unit, -(o.x * g.unit)) } else { (o.x * g.unit, o.z * g.unit) }
+}
+
+test "when the longer side becomes the shorter one, the balls stay where they are on the table" {
+    let g = sized(0, 0, (40.0, 40.5, 1.0), 0.3, 6)
+    run(mut g, 200)
+    let before: Vec<(f32, f32)> = []
+    for i in 0u64..6 {
+        before.push(on_table(g, i))
+    }
+    for (x, y) in [(41.0f32, 40.5f32), (40.0, 40.5), (40.6, 40.5), (40.0, 40.5)] {
+        assert g.size(x, y, 1.0, 0.3) && g.turned == (x > y)
+        for i in 0u64..6 {
+            let (now_x, now_z) = on_table(g, i)
+            assert (now_x - before[i].0).abs() < 1.0 && (now_z - before[i].1).abs() < 1.0
+            let o = g.bodies[i]
+            assert (o.qx * o.qx + o.qy * o.qy + o.qz * o.qz + o.qw * o.qw - 1.0).abs() < 0.01
+        }
+        let copy = Game.new(1)
+        assert copy.load(bytes_of(g)) && bytes_of(copy) == bytes_of(g)
+        assert copy.turned == g.turned && copy.unit == g.unit && copy.wide == g.wide
+    }
+}
+
+test "in the lobby of every size sixteen have room, and start apart" {
+    for size in SIZES {
+        for mode in 0u32..32 {
+            let .Some(m) = mode_of(mode) else { continue }
+            let g = sized(mode, 0, size, if mode % 2 == 0 { 1.0 } else { 0.1 }, 0)
+            for i in 0u32..16 {
+                let _ = g.join(if i < 12 { 0 } else { 1 + i % 3 })
+            }
+            for k in 0u32..300 {
+                fumble(mut g, 12, k)
+                g.step()
+                check_place(g)
+            }
+            if m.most < 16 || !g.start() || !g.has_balls() { continue }
+            for i in 0u64..16 {
+                let o = g.bodies[i]
+                if !g.platform().holds(o.x, o.z) { std.test.fail_msg("mode $mode on ${size.0} ${size.1} ${size.2}: $i starts beside the arena") }
+            }
+        }
+    }
+}
+
+test "rounds of every mode end on every size, and loaded games go on the same" {
+    for at in 0u64..SIZES.len() {
+        for mode in 0u32..32 {
+            let .Some(m) = mode_of(mode) else { continue }
+            for option in 0..m.options {
+                let bots = std.num.min(std.num.max(2 + (at.to_u32() + mode) % 4, m.least), m.most)
+                let g = sized(mode, option, SIZES[at], if at % 3 == 0 { 1.0 } else { 0.2 }, bots)
+                if !g.start() { std.test.fail_msg("mode $mode.$option with $bots on ${SIZES[at].0} ${SIZES[at].1} ${SIZES[at].2} doesn't start") }
+                let steps: u32 = 0
+                while !(g.phase is .Over) {
+                    g.step()
+                    steps += 1
+                    if steps > 60 * 400 * g.rounds() { std.test.fail_msg("mode $mode.$option with $bots on ${SIZES[at].0} ${SIZES[at].1} ${SIZES[at].2} doesn't end") }
+                    if steps % 2000 != 300 { continue }
+                    let b = Game.new(1)
+                    assert b.load(bytes_of(g)) && bytes_of(b) == bytes_of(g)
+                    let c = Game.new(2)
+                    assert c.load(bytes_of(g))
+                    run(mut b, 60)
+                    run(mut c, 60)
+                    assert bytes_of(b) == bytes_of(c)
+                }
+            }
+        }
+    }
+}
+
+/// As `LongPlay`, on an arena of a size; `bench.mjs` finds these lines, too.
+@derive(Copy)
+struct SizePlay {
+    mode: u32
+    option: u32
+    x: f32
+    y: f32
+    scale: f32
+    corner: f32
+    people: u32
+    bots: u32
+    sum: u32
+}
+
+fn check_size_play(p: SizePlay) needs { std.test.Asserts } {
+    let g = Game.new(p.bots)
+    assert g.choose(p.mode, p.option) && g.size(p.x, p.y, p.scale, p.corner)
+    std.test.assert_eq("mode ${p.mode} on ${p.x} ${p.y} ${p.scale}", long_play(mut g, p.people, p.bots), p.sum)
+}
+
+test "native play on arenas of other sizes gives the recorded numbers" {
+    check_size_play(SizePlay { mode: 0, option: 0, x: 150.0, y: 150.0, scale: 0.5, corner: 1.0, people: 2, bots: 6, sum: 4136291907 })
+    check_size_play(SizePlay { mode: 1, option: 1, x: 150.0, y: 12.0, scale: 1.0, corner: 0.2, people: 1, bots: 3, sum: 759444807 })
+    check_size_play(SizePlay { mode: 2, option: 0, x: 60.0, y: 40.0, scale: 1.0, corner: 0.5, people: 0, bots: 4, sum: 3710995052 })
+    check_size_play(SizePlay { mode: 3, option: 0, x: 12.0, y: 150.0, scale: 3.0, corner: 1.0, people: 2, bots: 4, sum: 34916453 })
+    check_size_play(SizePlay { mode: 4, option: 0, x: 150.0, y: 150.0, scale: 3.0, corner: 0.1, people: 2, bots: 6, sum: 2653162109 })
+    check_size_play(SizePlay { mode: 5, option: 0, x: 90.0, y: 30.0, scale: 0.7, corner: 0.3, people: 1, bots: 7, sum: 1009739631 })
+    check_size_play(SizePlay { mode: 6, option: 0, x: 150.0, y: 100.0, scale: 0.5, corner: 1.0, people: 2, bots: 3, sum: 1040293426 })
+    check_size_play(SizePlay { mode: 7, option: 0, x: 150.0, y: 40.0, scale: 0.6, corner: 0.2, people: 1, bots: 1, sum: 660718732 })
+    check_size_play(SizePlay { mode: 8, option: 0, x: 120.0, y: 70.0, scale: 0.8, corner: 0.2, people: 1, bots: 1, sum: 3229825099 })
+}

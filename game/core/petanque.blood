@@ -131,7 +131,7 @@ fn petanque_throw(g: Game) -> Throw {
         hands: if waits { 0 } else { quota },
         throws: quota,
         slow: g.own(PETANQUE_SLOW),
-        fast: g.own(PETANQUE_FAST),
+        fast: g.own(PETANQUE_FAST) * g.farther(3.0),
         charge: 1.0,
         lift: g.own(PETANQUE_LIFT),
         // No closed ring: the line is what counts, also over the court. Below 0 is how deep inside one may stand.
@@ -156,8 +156,8 @@ fn petanque_target(g: Game) -> Option<u64> {
 
 /// The target ball at rest where it was put at the start of the end.
 fn petanque_put(mut g: Game) {
-    let x = sim.of_word(g.memo[PETANQUE_X], sim.PLACE_GRID).max(-1.0).min(1.0)
-    let z = sim.of_word(g.memo[PETANQUE_Z], sim.PLACE_GRID).max(-LONGEST).min(LONGEST)
+    let x = sim.of_word(g.memo[PETANQUE_X], sim.PLACE_GRID).max(-g.wide).min(g.wide)
+    let z = sim.of_word(g.memo[PETANQUE_Z], sim.PLACE_GRID).max(-g.long).min(g.long)
     let high = g.radius() * PETANQUE_TARGET
     let at: u64 = 0
     if petanque_target(g) is .Some(k) {
@@ -180,7 +180,7 @@ fn petanque_begin(mut g: Game) {
         x = g.random() - 0.5
         z = PETANQUE_NEAR + (PETANQUE_FAR - PETANQUE_NEAR) * g.random()
     }
-    g.memo[PETANQUE_X] = sim.to_word(x, sim.PLACE_GRID)
+    g.memo[PETANQUE_X] = sim.to_word(x * g.wide, sim.PLACE_GRID)
     g.memo[PETANQUE_Z] = sim.to_word(z * g.long * petanque_way(g), sim.PLACE_GRID)
     petanque_put(mut g)
 }
@@ -292,7 +292,7 @@ fn petanque_place(mut g: Game) {
         if !b.used || b.level == 0 || b.charging || b.charge > 0 { continue }
         if g.phones[i].age <= 20 && petanque_may_stand(g, i) { continue }
         let across = i.to_f32() * 0.618
-        let x = (across - std.f32.floor(across)) * 2.0 - 1.0
+        let x = ((across - std.f32.floor(across)) * 2.0 - 1.0) * g.wide
         let z = -way * (PETANQUE_BACK * g.long + 0.3 + (i % 3).to_f32() * 0.25)
         let _ = g.set_phone(i, x, 1.6, z, -x, -1.6, way * g.long * 0.5 - z)
     }

@@ -134,6 +134,14 @@ struct GoalsSide {
 
 fn goals_sides(_g: Game) -> u64 { 2 }
 
+/// How much faster than usual balls are, 1 on the arena it likes best: on a longer one they would take long to arrive.
+/// Paddles have a wider way on a wider one, and as much more time as the balls take.
+fn goals_pace(g: Game) -> f32 { std.f32.sqrt((g.long / 1.5).max(1.0)) }
+
+fn goals_fastest(g: Game) -> f32 { g.own(GOALS_FASTEST) * goals_pace(g) }
+
+fn goals_top(g: Game) -> f32 { g.own(GOALS_PADDLE) * g.wide / goals_pace(g) }
+
 /// The two short sides of the rectangle, each with a goal half as wide as it is.
 fn goals_side(g: Game, k: u64) -> GoalsSide {
     let platform = g.platform()
@@ -304,7 +312,7 @@ fn goals_move(mut g: Game) {
         let .Some(i) = goals_keeper(g, k) else { continue }
         let s = goals_side(g, k)
         let (_, range) = goals_paddle(g, s)
-        let top = g.own(GOALS_PADDLE)
+        let top = goals_top(g)
         let at = goals_get(g, k, GOALS_PLACE, sim.PLACE_GRID)
         let speed = goals_get(g, k, GOALS_SPEED, sim.SPEED_GRID)
         let want: f32 = 0.0
@@ -319,7 +327,7 @@ fn goals_move(mut g: Game) {
             let (tx, tz) = s.right()
             want = std.f32.clamp(g.bodies[i].sx * tx + g.bodies[i].sz * tz, -1.0, 1.0) * top
         }
-        let most = GOALS_ACCEL / 60.0
+        let most = GOALS_ACCEL * g.wide / goals_pace(g) / 60.0
         speed += std.f32.clamp(want - speed, -most, most)
         at += speed / 60.0
         if at.abs() > range {
@@ -335,7 +343,7 @@ fn goals_move(mut g: Game) {
 
 /// The least speed off a paddle: up over the dome, and a little for what rolling takes on the way.
 fn goals_slowest(g: Game) -> f32 {
-    (std.f32.sqrt(2.0 * g.feel[GRAVITY] * GOALS_DOME) + 0.2 * g.platform().hz).min(g.own(GOALS_FASTEST) * 0.9)
+    (std.f32.sqrt(2.0 * g.feel[GRAVITY] * GOALS_DOME) + 0.2 * g.platform().hz).min(goals_fastest(g) * 0.9)
 }
 
 /// A ball of this step against the paddle of side `k`. The paddle only takes balls that come from the field: it never
@@ -365,7 +373,7 @@ fn goals_bounce(mut g: Game, k: u64, i: u64, ball: u64) {
     o.z = z
     let slowest = goals_slowest(g)
     if inward < slowest * 0.5 {
-        let fastest = g.own(GOALS_FASTEST)
+        let fastest = goals_fastest(g)
         let out = std.f32.clamp(-inward * GOALS_BOOST + GOALS_KICK, slowest, fastest * 0.95)
         let off = std.f32.clamp((u - at) / (long + g.radius()), -1.0, 1.0)
         let most = std.f32.sqrt((fastest * fastest - out * out).max(0.0))
@@ -393,7 +401,7 @@ fn goals_keep_going(mut g: Game, ball: u64) {
         o.vz += uz * GOALS_NUDGE / 60.0
     }
     let speed = sim.length(o.vx, o.vz)
-    let fastest = g.own(GOALS_FASTEST)
+    let fastest = goals_fastest(g)
     if speed > fastest {
         o.vx *= fastest / speed
         o.vz *= fastest / speed
@@ -422,7 +430,7 @@ fn goals_arrive(mut g: Game, k: u64, ball: u64) {
         if w > r + GOALS_LINE || !(g.phase is .Play) || g.sides() < 2 { return }
         let by = if g.loose[ball].state > 0 { g.loose[ball].state - 1 } else { NOBODY }
         g.balls[i].lives -= 1
-        g.tell_at(GOALS_GOAL, i.to_u32(), by, (sim.length(o.vx, o.vz) / g.own(GOALS_FASTEST)).min(1.0), o.x, o.y, o.z)
+        g.tell_at(GOALS_GOAL, i.to_u32(), by, (sim.length(o.vx, o.vz) / goals_fastest(g)).min(1.0), o.x, o.y, o.z)
         if g.balls[i].lives == 0 { g.put_out(i) }
         g.memo[GOALS_WAIT] = GOALS_SERVE
         // Deep enough for the core to take it away at the end of the step.
@@ -442,7 +450,7 @@ fn goals_arrive(mut g: Game, k: u64, ball: u64) {
 fn goals_drop(mut g: Game) {
     let side = g.draw().to_u64() % goals_sides(g)
     let s = goals_side(g, side)
-    let x = (g.random() - 0.5) * 0.5
+    let x = (g.random() - 0.5) * 0.5 * g.wide
     let z = (g.random() - 0.5) * 0.1
     let far = sim.length(s.x - x, s.z - z).max(0.1)
     let pace = 0.5 + 0.3 * g.random()
@@ -558,7 +566,7 @@ fn goals_wish(mut g: Game, i: u64) {
         if goals_coming(g, s) is .Some((there, mark, _)) {
             // The same mistake for as long as nobody hits the ball, or looking often would average it away.
             let luck = sim.mixed(mark * 40503 + g.balls[i].score, g.balls[i].nature + i.to_u32() * 256)
-            let wrong = ((luck & 1023).to_f32() / 511.5 - 1.0) * (GOALS_MISS[level] + 0.04 * part(g.balls[i].nature, 3))
+            let wrong = ((luck & 1023).to_f32() / 511.5 - 1.0) * (GOALS_MISS[level] + 0.04 * part(g.balls[i].nature, 3)) * g.wide
             target = there + wrong
             // Hit with the side of the paddle that sends it away from where the other one is.
             let other = (k + 1) % sides
@@ -573,7 +581,7 @@ fn goals_wish(mut g: Game, i: u64) {
         target = std.f32.clamp(target, -range, range)
         // So hard that it arrives by the next look, not beyond.
         let gap = target - goals_get(g, k, GOALS_PLACE, sim.PLACE_GRID)
-        let push = std.f32.clamp(gap / (g.own(GOALS_PADDLE) * 0.18), -1.0, 1.0)
+        let push = std.f32.clamp(gap / (goals_top(g) * 0.18), -1.0, 1.0)
         let (tx, tz) = s.right()
         g.intend(i, react, tx * push, tz * push, 0)
         return

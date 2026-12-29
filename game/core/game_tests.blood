@@ -592,15 +592,15 @@ test "broken data is refused and changes nothing" {
     let longer = good.clone()
     longer.push(0)
     assert !g.load(longer)
-    // One wrong byte each. HEAD ends at 21, then 5 bytes for the changed number, then the first slot.
+    // One wrong byte each. The mode is at 21, the shape from 22 to HEAD, then 5 bytes for the changed number, then the first slot.
     let slot = HEAD + CHANGE
     let nan = std.f32.NAN.to_bits()
     let cases: Vec<(u64, u8)> = [
         (0, 2), (0, 0), (1, 4), (1, 255), (1, 1), (3, 255), (12, 17), (13, 17), (13, 0), (17, 1), (18, 19), (18, 0), (18, 2),
-        (19, 0), (20, 255), (21, 22), (21, 255),
+        (19, 0), (20, 255), (21, 22), (21, 255), (24, 1), (26, 0), (27, 1), (30, 1), (32, 0), (33, 32),
         (slot, 5), (slot, 129), (slot, 255), (slot + 1, 10), (slot + 3, 255),
-        (slot + 7, 255), (slot + 11, 96), (slot + 11, 128), (slot + 17, 0x40), (slot + 24, 128), (slot + 26, 9), (slot + 26, 0x90),
-        (slot + 27, 61), (slot + 28, 241), (slot + 29, 61), (slot + 30, 31), (slot + 31, 255),
+        (slot + 8, 255), (slot + 13, 96), (slot + 13, 128), (slot + 19, 0x40), (slot + 26, 128), (slot + 28, 9), (slot + 28, 0x90),
+        (slot + 29, 61), (slot + 30, 241), (slot + 31, 61), (slot + 32, 31), (slot + 33, 255),
     ]
     for (at, value) in cases {
         let bad = good.clone()
@@ -609,7 +609,8 @@ test "broken data is refused and changes nothing" {
     }
     let away = good.clone()
     away[slot + 4] = 0
-    away[slot + 5] = 128
+    away[slot + 5] = 0
+    away[slot + 6] = 128
     assert !g.load(away)
     // The last slot is a bot: its level and target, its plan.
     assert source.balls[5].level == 1

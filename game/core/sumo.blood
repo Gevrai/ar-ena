@@ -19,11 +19,11 @@ fn sumo_about() -> About {
 
 fn sumo_fell(mut g: Game, i: u64) { g.balls[i].lives = g.balls[i].lives.saturating_sub(1) }
 
-/// A long platform shrinks faster, so that a round doesn't take much longer there.
+/// A large platform shrinks faster, so that a round doesn't take much longer there.
 fn sumo_shrink(g: Game) -> f32 {
     let late = g.played.to_f32() / 60.0 - g.feel[SHRINK_AFTER]
     if late <= 0.0 { return 0.0 }
-    late * g.feel[SHRINK_SPEED] * ((1.0 + g.long) * 0.5)
+    late * g.feel[SHRINK_SPEED] * ((g.wide + g.long) * 0.5)
 }
 
 /// Whom to chase: near, near the edge, and rather the same as before.

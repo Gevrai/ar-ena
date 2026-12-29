@@ -16,7 +16,7 @@ pub struct Phone {
 }
 
 const PHONE_OLD: u32 = 120
-const PHONE_FAR: f32 = 15.9
+const PHONE_FAR: f32 = 50.0
 const PHONE_GRID: f32 = 2048.0
 
 /// How a mode throws, and how all its loose balls move. Speeds in arena units a second.
@@ -252,12 +252,12 @@ fn Game.drop_loose(mut g: Game, owner: u32) {
 }
 
 /// Bytes of one phone and of one loose ball in a save.
-const PHONE_SIZE: u64 = 10
-const LOOSE_SIZE: u64 = 17
+const PHONE_SIZE: u64 = 13
+const LOOSE_SIZE: u64 = 23
 
 fn Phone.save(p: Phone, mut out: [u8], mut at: u64) {
     for v in [p.x, p.y, p.z] {
-        sim.put_grid(mut out, mut at, v, PHONE_GRID)
+        sim.put_far(mut out, mut at, v, PHONE_GRID)
     }
     for v in [p.ax, p.ay, p.az] {
         sim.put_stick(mut out, mut at, v)
@@ -267,9 +267,9 @@ fn Phone.save(p: Phone, mut out: [u8], mut at: u64) {
 
 fn Phone.load(data: [u8], mut at: u64) -> Option<Phone> {
     let p = Phone {}
-    p.x = sim.get_grid(data, mut at, PHONE_GRID)
-    p.y = sim.get_grid(data, mut at, PHONE_GRID)
-    p.z = sim.get_grid(data, mut at, PHONE_GRID)
+    p.x = sim.get_far(data, mut at, PHONE_GRID)
+    p.y = sim.get_far(data, mut at, PHONE_GRID)
+    p.z = sim.get_far(data, mut at, PHONE_GRID)
     p.ax = sim.get_stick(data, mut at)
     p.ay = sim.get_stick(data, mut at)
     p.az = sim.get_stick(data, mut at)
@@ -286,10 +286,10 @@ fn Loose.save(l: Loose, o: sim.Body, mut out: [u8], mut at: u64) {
     sim.put(mut out, mut at, 1, l.state)
     sim.put(mut out, mut at, 2, l.age)
     for v in [o.x, o.y, o.z] {
-        sim.put_grid(mut out, mut at, v, sim.LOOSE_GRID)
+        sim.put_far(mut out, mut at, v, sim.LOOSE_GRID)
     }
     for v in [o.vx, o.vy, o.vz] {
-        sim.put_grid(mut out, mut at, v, sim.SPEED_GRID)
+        sim.put_far(mut out, mut at, v, sim.SPEED_GRID)
     }
 }
 
@@ -300,14 +300,14 @@ fn Loose.load(data: [u8], mut at: u64, mut o: sim.Body) -> Option<Loose> {
     l.state = sim.get(data, mut at, 1)
     l.age = sim.get(data, mut at, 2)
     o = sim.Body { being: .Solid, loose: true, flying: marks & 64 != 0 }
-    o.x = sim.get_grid(data, mut at, sim.LOOSE_GRID)
-    o.y = sim.get_grid(data, mut at, sim.LOOSE_GRID)
-    o.z = sim.get_grid(data, mut at, sim.LOOSE_GRID)
-    o.vx = sim.get_grid(data, mut at, sim.SPEED_GRID)
-    o.vy = sim.get_grid(data, mut at, sim.SPEED_GRID)
-    o.vz = sim.get_grid(data, mut at, sim.SPEED_GRID)
+    o.x = sim.get_far(data, mut at, sim.LOOSE_GRID)
+    o.y = sim.get_far(data, mut at, sim.LOOSE_GRID)
+    o.z = sim.get_far(data, mut at, sim.LOOSE_GRID)
+    o.vx = sim.get_far(data, mut at, sim.SPEED_GRID)
+    o.vy = sim.get_far(data, mut at, sim.SPEED_GRID)
+    o.vz = sim.get_far(data, mut at, sim.SPEED_GRID)
     let far = sim.LOOSE_FAR + 0.001
-    let good = id > 0 && marks < 128 && l.owner <= NOBODY && o.x.abs() <= far && o.y.abs() <= far && o.z.abs() <= far && o.vy.abs() <= 7.91
+    let good = id > 0 && marks < 128 && l.owner <= NOBODY && o.x.abs() <= far && o.y.abs() <= far && o.z.abs() <= far && o.vy.abs() <= sim.LOOSE_FASTEST + 0.01
         && sim.length(o.vx, o.vz) <= sim.LOOSE_FASTEST + 0.01
     if good { .Some(l) } else { .None }
 }

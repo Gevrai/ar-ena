@@ -217,7 +217,12 @@ fn no_things(_g: Game, mut _things: Vec<Thing>) {}
 fn rests(mut g: Game, i: u64) { g.input(i.to_u32(), 0.0, 0.0, 0) }
 
 /// Everybody as far from the edge as the others.
-fn along_the_edge(g: Game) -> sim.Shape { g.outline(g.feel[START_RING]) }
+fn along_the_edge(g: Game) -> sim.Shape {
+    let half = g.start_half()
+    let line = g.outline(half)
+    line.hz = line.hz.min(half + 2.0)
+    line
+}
 
 fn first_numbers() -> Vec<f32> {
     let all: Vec<f32> = []

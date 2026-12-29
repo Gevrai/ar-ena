@@ -66,7 +66,7 @@ fn coins_at(memo: [u32]) -> (f32, f32) { (sim.of_word(memo[0], sim.PLACE_GRID), 
 
 fn coins_trusts(memo: [u32]) -> bool {
     let (x, z) = coins_at(memo)
-    x.abs() <= 1.0 && z.abs() <= LONGEST
+    x.abs() <= LARGEST && z.abs() <= LARGEST
 }
 
 fn coins_put(mut g: Game) {
@@ -147,9 +147,10 @@ What happens in several phases at once, or a round that never ends, is the usual
 |---|---|
 | Out of the round | `g.put_out(i)`: no lives, off the arena, event `OUT`. The last side left wins by itself |
 | Move a ball | change `g.bodies[i]` (`x y z vx vy vz`; `sx sz` is the joystick), **then `settle()`** it, or saves differ |
-| Remember | `g.memo`: 24 numbers of 16 bits, 0 before every round; `m.memo` says how many, `m.trusts` checks foreign ones. `sim.to_word`, `sim.of_word` for places |
+| Remember | `g.memo`: 24 numbers of 24 bits, 0 before every round; `m.memo` says how many, `m.trusts` checks foreign ones. `sim.to_word`, `sim.of_word` for places |
 | Points | `g.award(i, n)`, `g.balls[i].score`, `g.total(i)` for a side, `g.leader()`; `m.scores`, `m.goal`, `m.score_unit` (60: seconds). Between equal scores: `m.ties`, and count in `g.balls[i].tie`, kept like the score |
 | Numbers for tuning | `m.numbers`, read with `g.own(k)` |
+| Another size of the arena | "The size of the arena" below; `g.wide`, `g.long`, `g.start_half()`, `g.farther(usual)` |
 | Size | `m.ball`: share of today's radius for so many players, `usual_ball(n)` times something (chasing needs about 0.65, a pitch for boules 0.5); `about` has the arena's `long` and `corner` |
 | Who touched whom, how hard | `for t in g.touches` in `play`: `one`, `other`, `speed` (0: softly; 0.8 is a good push, 2 a dash), each pair once a step. Two that stay together touch in every step: count a pause in `memo` |
 | Something carried | its owner in `memo`, and `things.push(g.mark(i, state, progress))` in `show`. `state` is the look: 0 plain, 1 bomb, 2 crown, 3 "it", 4 zombie |
@@ -208,16 +209,32 @@ option)`, `g.start()`, then `run(mut g, 180)` for the countdown.
 ```
 test "native play of <key> gives the recorded numbers" {
     check_long_play(LongPlay { mode: 2, option: 0, long: 1.3, corner: 0.6, people: 3, bots: 5, sum: 0 })
+    check_size_play(SizePlay { mode: 2, option: 0, x: 90.0, y: 40.0, scale: 0.7, corner: 0.5, people: 1, bots: 4, sum: 0 })
 }
 ```
 
 **Rules for the code**: the same steps give the same result everywhere, so no clock, no outside chance, and everything that
 matters is in `memo`, scores and the core's own fields. Between steps numbers lie on the grids of the saves (`sim/pack.blood`).
 
+## The size of the arena
+Players set two sides in centimetres and the scale, each on its own (`Game.size`). What a minigame may count on:
+- **The unit is what the scale changes**: 12 cm times the scale, `g.unit`. A ball, a speed, a jump, a hill or a pause in units
+  is right at every scale and needs no thought.
+- **The arena reaches from `-g.wide` to `g.wide` in x and from `-g.long` to `g.long` in z.** `wide` is 1 only at the usual size; it
+  can be 0.6 to 7.5, `long` from `wide` to 7.5 (`NARROWEST`, `LARGEST`). `long` is never the shorter one: when the table's x is
+  the longer side, the page turns the game by a right angle, and no minigame notices.
+- **What belongs to the arena as a whole follows it**: a place across is a share of `g.wide`, one along a share of `g.long`, a goal
+  as wide as the end takes `g.wide`. `g.platform()`, `g.any_place(margin)`, `g.outline(half)` and `platform.inset(margin)` do already.
+- **Never 1.0 for the edge**, and `LARGEST` in `trusts`. A thing should fit at 0.6: `min` with a share of `g.wide`.
+- **On a large arena everybody still has to meet**: `g.start_half()` keeps the starting line within 1.5 of the middle, a thing that
+  moves should go to a place nearby (`HILL_LOOKS`), a throw gets faster by `g.farther(usual)`, 1 at the usual length.
+- `core/size_tests.blood` plays whole rounds of every mode and option on fourteen sizes, among them all corners of the sliders;
+  a new mode is in there by itself. `--x 150 --y 12 --scale 0.5` measures one of them.
+
 ## Measure
 - `node bench.mjs --mode <key>`: rounds between bots for several numbers of players and every option: how long, who wins by
   slot (all should be near 100 / players), without a winner, points, falls, events; then time for a step, size of a save, and a fuzz.
-  `--rounds 200`, `--players 2,8`, `--level 3`, `--long 1.6 --corner 0.5`, `--tune 100=2,3=1.5` change it.
+  `--rounds 200`, `--players 2,8`, `--level 3`, `--long 1.6 --corner 0.5`, `--x 60 --y 40 --scale 1`, `--tune 100=2,3=1.5` change it.
 - `node bench.mjs` does the short form for all modes, and everything that has to hold; `--same` only compares native and wasm.
 - `bench/<key>.mjs`, if there is one, can export `measure({ x, fresh, events, things, points, quantile, option_list, about,
   count })`, run by `--mode <key>`, and a scripted `player(view, delay, held, miss) -> [x, z, buttons]` for `--duels 1000`.
@@ -225,7 +242,7 @@ matters is in `memo`, scores and the core's own fields. Between steps numbers li
   `x.gm_start(h)`, `x.gm_step(h, n)`; `events(h)` lists `[kind, slot, other, strength, ..]`, 6 being the end.
 - `node try.mjs`: tests, build, native against wasm and fuzz of the shared tools with the trials and the example above.
 - `node bench.mjs --svg file.svg` draws the paths of a round.
-- After a wanted change of the rules or numbers the `LongPlay` and `Same` lines of the tests need new checksums: the failed
+- After a wanted change of the rules or numbers the `LongPlay`, `SizePlay` and `Same` lines of the tests need new checksums: the failed
   tests give them.
 
 ## For the page and the room
@@ -283,10 +300,10 @@ A native program uses `game.Game` with `Dep { name: "game" }`. `wasm/` holds the
   could go on forever.
 - **Jump**: only with the platform right under the ball and not during a dash; no dash in the air. In the air speed
   stays. A ball that lands on another stops falling and both slide apart. Coming back ends with a landing event too.
-- **State size**: 27 bytes, 32 for each person, 37 for each bot (22 less without balls of their own), 5 for each changed
-  number, what the mode remembers, 10 for each known phone, 17 for each loose ball. `MAX_STATE` is the most possible.
+- **State size**: 34 bytes, 34 for each person, 39 for each bot (24 less without balls of their own), 5 for each changed
+  number, what the mode remembers, 13 for each known phone, 23 for each loose ball. `MAX_STATE` is the most possible.
 - **Changed numbers of a mode** are saved only while that mode is chosen.
-- **A long platform** shrinks faster, by (1 + long) / 2, and in length further when its width has reached the least.
+- **A large platform** shrinks faster, by (wide + long) / 2, and in length further when its width has reached the least.
 - **Starting places off the disc** lie on a line 0.38 from the edge, in even steps, turned so that everybody's nearest
   neighbour is about as far.
 - **A dash pressed in the countdown** is forgotten, also when the button is still held at the start; so is a jump.
@@ -299,7 +316,7 @@ Their balls are the same as a person's. `node bench.mjs --duels 1000` measures t
 plays stands above `person` in `bench.mjs`. Another script gives other numbers.
 
 ## Numbers for `gm_tune`
-Lengths in half widths of the arena, times in seconds. 0 to 22 are shared by all modes, though 14 and 15 matter to sumo
+Lengths in units (half of the usual width, 12 cm at scale 1), times in seconds. 0 to 22 are shared by all modes, though 14 and 15 matter to sumo
 only. Mode `m` has its own from `100 * m` on.
 
 | What | Name | Start | Allowed | Meaning |

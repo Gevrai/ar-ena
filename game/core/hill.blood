@@ -72,7 +72,7 @@ const NEXT: u32 = 3
 const SINKS: u32 = 4
 const RISES: u32 = 5
 
-/// The hill is never wider than this, or balls couldn't start around it.
+/// The hill is never wider than this share of the arena, or balls couldn't start around it.
 const WIDEST: f32 = 0.45
 
 /// What this mode keeps in `memo`.
@@ -119,14 +119,14 @@ fn hill_trusts(memo: [u32]) -> bool {
     let moving = h.state == SINKS || h.state == RISES
     h.state <= RISES && h.state != NEXT && h.clock <= 3600 && memo[3] <= 1 && (!moving || h.clock > 0)
         && (if h.state == HELD { h.owner < NOBODY } else { h.owner == NOBODY }) && (h.state != SINKS || h.chosen)
-        && h.x.abs() <= 1.0 && h.next_x.abs() <= 1.0 && h.z.abs() <= LONGEST && h.next_z.abs() <= LONGEST
+        && h.x.abs() <= LARGEST && h.next_x.abs() <= LARGEST && h.z.abs() <= LARGEST && h.next_z.abs() <= LARGEST
 }
 
 fn hill_goal(g: Game) -> f32 { sim.near(g.own(HILL_GOAL) * 2.0 / std.num.max(g.seats, 2).to_f32(), 1.0).max(1.0) }
 
 fn hill_left(g: Game) -> f32 { (g.own(HILL_TIME) - g.played.to_f32() / 60.0).max(0.0) }
 
-fn hill_half(g: Game) -> f32 { (g.own(HILL_SIZE) * g.radius()).min(WIDEST) }
+fn hill_half(g: Game) -> f32 { (g.own(HILL_SIZE) * g.radius()).min(WIDEST * g.wide.min(1.0)) }
 
 /// How much of it is out of the ground, 0 to 1.
 fn hill_share(g: Game, h: Hill) -> f32 {
@@ -147,7 +147,7 @@ fn hill_begins(mut g: Game) {
 
 /// Everybody equally far from the hill, on every arena; the edge matters little here.
 fn hill_starts(g: Game) -> sim.Shape {
-    sim.disc(g.feel[START_RING].max(hill_half(g) + g.radius() * 1.3).min(1.0 - g.radius() * 0.5))
+    sim.disc(g.start_half().max(hill_half(g) + g.radius() * 1.3).min(g.wide - g.radius() * 0.5))
 }
 
 fn hill_show(g: Game, mut things: Vec<Thing>) {
@@ -252,16 +252,22 @@ fn hill_count(mut g: Game, mut h: Hill) {
 
 /// The best next place is about this far away.
 const HILL_WAY: f32 = 1.0
+/// On a large arena it looks for one no farther than this along each side.
+const HILL_LOOKS: f32 = 2.0
 
 /// A place where a ball fits between the hill and the edge. On an arena without another one worth the move it stays.
 fn choose_next(mut g: Game, mut h: Hill) {
     let half = hill_half(g)
     let free = g.platform().inset(half + g.radius() * 2.5)
+    let hx = free.hx.min(HILL_LOOKS)
+    let hz = free.hz.min(HILL_LOOKS)
+    let mx = std.f32.clamp(h.x, hx - free.hx, free.hx - hx)
+    let mz = std.f32.clamp(h.z, hz - free.hz, free.hz - hz)
     let found = false
     let best: f32 = 99.0
     for _ in 0u32..8 {
-        let x = (g.random() * 2.0 - 1.0) * free.hx
-        let z = (g.random() * 2.0 - 1.0) * free.hz
+        let x = (g.random() * 2.0 - 1.0) * hx + mx
+        let z = (g.random() * 2.0 - 1.0) * hz + mz
         if !free.holds(x, z) { continue }
         let way = sim.length(x - h.x, z - h.z)
         if way < half * 0.8 || (way - HILL_WAY).abs() >= best { continue }

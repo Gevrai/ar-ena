@@ -170,6 +170,18 @@ pub fn Game.scores(g: Game, mut out: [f32]) -> u32 {
     SCORES_SIZE.to_u32()
 }
 
+/// The arena at its full size, which `view` tells as it is now: centimetres of a unit, 1 when its length lies along the
+/// table's x axis, half its width, half its length and the radius of its corners. Returns their number, 0 when `out` is
+/// too small.
+pub fn Game.arena_of(g: Game, mut out: [f32]) -> u32 {
+    if out.len() < 5 { return 0 }
+    let values: [f32; 5] = [g.unit, if g.turned { 1.0 } else { 0.0 }, g.wide, g.long, g.corner]
+    for k in 0u64..5 {
+        out[k] = values[k]
+    }
+    5
+}
+
 /// Hands over the events that fit into `out`, the oldest first; the others stay.
 pub fn Game.take_events(mut g: Game, mut out: [f32]) -> u32 {
     let n = std.num.min(g.events.len(), out.len() / EVENT_SIZE)
@@ -189,21 +201,23 @@ pub fn Game.take_events(mut g: Game, mut out: [f32]) -> u32 {
     n.to_u32()
 }
 
-const VERSION: u32 = 6
+const VERSION: u32 = 7
 /// Bytes before the slots, for each slot, and more for each bot and each changed number of `feel`.
-const HEAD: u64 = 27
-const SLOT: u64 = 32
+const HEAD: u64 = 34
+const SLOT: u64 = 34
 const BOT: u64 = 5
 const CHANGE: u64 = 5
 /// A stick without a ball.
 const STICK_SIZE: u64 = 2
 /// The mode's own block at the end is at most this long: its changed numbers, its memory and the scores.
-const MODE_BLOCK: u64 = 1 + MODE_NUMBERS * CHANGE + MEMO * 2 + SLOTS * 4
+const MODE_BLOCK: u64 = 1 + MODE_NUMBERS * CHANGE + MEMO * 3 + SLOTS * 4
 /// Then come these, each only when there is something to say; a byte of the head has a bit for each.
 const HAS_TEAMS: u32 = 1
 const HAS_PHONES: u32 = 2
 const HAS_TURNS: u32 = 4
 const HAS_LOOSE: u32 = 8
+/// And one more, which adds nothing.
+const IS_TURNED: u32 = 16
 const TEAMS: u64 = 4
 const TURNS: u64 = 6
 const MOST_MORE: u64 = TEAMS + 2 + SLOTS * PHONE_SIZE + TURNS + 1 + MOST_LOOSE * LOOSE_SIZE
@@ -233,9 +247,9 @@ pub fn Game.save(g: Game, mut out: [u8]) -> u32 {
     for k in 0..MODE_NUMBERS {
         if g.own(k) != g.rules().numbers[k].start { own_changes += 1 }
     }
-    if g.rules().has_block() { size += 1 + own_changes.to_u64() * CHANGE + g.rules().memo * 2 + if g.rules().scores { g.count().to_u64() * 2 } else { 0 } + if g.rules().ties { g.count().to_u64() * 2 } else { 0 } }
+    if g.rules().has_block() { size += 1 + own_changes.to_u64() * CHANGE + g.rules().memo * 3 + if g.rules().scores { g.count().to_u64() * 2 } else { 0 } + if g.rules().ties { g.count().to_u64() * 2 } else { 0 } }
     if g.uses(USES_THROW) { size += g.count().to_u64() * 2 }
-    let more: u32 = 0
+    let more: u32 = if g.turned { IS_TURNED } else { 0 }
     let teams: u32 = 0
     let phones: u32 = 0
     for i in 0..SLOTS {
@@ -274,8 +288,10 @@ pub fn Game.save(g: Game, mut out: [u8]) -> u32 {
     sim.put(mut out, mut at, 1, changes)
     sim.put(mut out, mut at, 2, used)
     sim.put(mut out, mut at, 1, g.mode | (g.option << 5))
-    sim.put_grid(mut out, mut at, g.long, sim.PLACE_GRID)
-    sim.put_grid(mut out, mut at, g.corner, sim.PLACE_GRID)
+    for v in [g.wide, g.long, g.corner] {
+        sim.put_far(mut out, mut at, v, sim.PLACE_GRID)
+    }
+    sim.put(mut out, mut at, 2, sim.near(g.unit * UNIT_GRID, 1.0).to_u32())
     sim.put(mut out, mut at, 1, more)
     for k in 0..TUNABLES {
         if g.feel[k] != TABLE[k].start {
@@ -295,7 +311,7 @@ pub fn Game.save(g: Game, mut out: [u8]) -> u32 {
             }
         }
         for k in 0..g.rules().memo {
-            sim.put(mut out, mut at, 2, g.memo[k])
+            sim.put(mut out, mut at, 3, g.memo[k])
         }
         for b in g.balls {
             if g.rules().scores && b.used { sim.put(mut out, mut at, 2, b.score) }
@@ -392,14 +408,17 @@ pub fn Game.load(mut g: Game, data: [u8]) -> bool {
     let changes = sim.get(data, mut at, 1).to_u64()
     let used = sim.get(data, mut at, 2)
     let kind = sim.get(data, mut at, 1)
-    let long = sim.get_grid(data, mut at, sim.PLACE_GRID)
-    let corner = sim.get_grid(data, mut at, sim.PLACE_GRID)
+    let wide = sim.get_far(data, mut at, sim.PLACE_GRID)
+    let long = sim.get_far(data, mut at, sim.PLACE_GRID)
+    let corner = sim.get_far(data, mut at, sim.PLACE_GRID)
+    let unit = sim.get(data, mut at, 2).to_f32() / UNIT_GRID
     let more = sim.get(data, mut at, 1)
-    if more > 15 { return false }
+    if more > 31 { return false }
     let .Some(mode) = mode_of(kind & 31) else { return false }
     let option = kind >> 5
-    if option >= mode.options || !(long >= 1.0 && long <= LONGEST && corner >= SHARPEST - 0.001 && corner <= 1.0) { return false }
-    let arena = sim.Shape { hx: 1.0, hz: long, corner }
+    if option >= mode.options || !(wide >= NARROWEST - 0.001 && long >= wide && long <= LARGEST && corner >= SHARPEST * wide - 0.001 && corner <= wide) { return false }
+    if unit < 1.0 { return false }
+    let arena = sim.Shape { hx: wide, hz: long, corner }
     let timed = phase is .Countdown | .Over
     if chance == 0 || seats > NOBODY || winner > NOBODY || played > 65535 || changes > TUNABLES { return false }
     if timed != (left > 0) || left > 3600 { return false }
@@ -453,7 +472,7 @@ pub fn Game.load(mut g: Game, data: [u8]) -> bool {
             next = what + 1
         }
         for k in 0..mode.memo {
-            memo[k] = sim.get(data, mut at, 2)
+            memo[k] = sim.get(data, mut at, 3)
         }
         let trusts = mode.trusts
         if !trusts(memo[..]) { return false }
@@ -544,8 +563,11 @@ pub fn Game.load(mut g: Game, data: [u8]) -> bool {
     g.seats = seats
     g.winner = winner
     g.played = played
+    g.wide = wide
     g.long = long
     g.corner = corner
+    g.unit = unit
+    g.turned = more & IS_TURNED != 0
     g.mode = mode.id
     g.option = option
     for k in 0..MODE_NUMBERS {

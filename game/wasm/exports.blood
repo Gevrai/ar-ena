@@ -88,6 +88,24 @@ pub fn gm_shape(h: u64, long: f32, corner: f32) -> u32 {
     as_number(std.hot.try_with_box_mut<game.Game, bool>(h) { g => g.shape(long, corner) })
 }
 
+/// The arena on a table: its sides in centimetres, the scale of the game on it, and its corners, 0.1 to 1.
+@export("gm_size")
+pub fn gm_size(h: u64, x_cm: f32, y_cm: f32, scale: f32, corners: f32) -> u32 {
+    as_number(std.hot.try_with_box_mut<game.Game, bool>(h) { g => g.size(x_cm, y_cm, scale, corners) })
+}
+
+/// The scale that `gm_size` would really use, or 0 for sizes that can't be.
+@export("gm_scale")
+pub fn gm_scale(x_cm: f32, y_cm: f32, scale: f32) -> f32 { game.unit_for(x_cm, y_cm, scale) / game.UNIT }
+
+@export("gm_arena")
+pub fn gm_arena(h: u64, mut out: [f32]) -> u32 {
+    let .Some(g) = std.hot.try_box_take<game.Game>(h) else { return 0 }
+    let n = g.arena_of(mut out)
+    let _ = std.hot.try_box_put(h, move g)
+    n
+}
+
 @export("gm_mode")
 pub fn gm_mode(h: u64, mode: u32, option: u32) -> u32 {
     as_number(std.hot.try_with_box_mut<game.Game, bool>(h) { g => g.choose(mode, option) })
