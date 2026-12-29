@@ -26,11 +26,11 @@ pub fn lk_text(theme: u32, what: u32, mut out: [u8]) -> u32 {
     bytes.len().to_u32()
 }
 
-const NUMBERS: u64 = 36
+const NUMBERS: u64 = 38
 
 /// Numbers of a theme: 0 height above the table, 1 mirroring, 2 height of the wall, 3 to 5 where the sun is, then
 /// colours: 6 sun, 9 sky, 12 ground in a bright room, 15 to 23 the same in a dark one, 24 from below onto balls, 27 plain
-/// things, 30 their trim, 33 their glow.
+/// things, 30 their trim, 33 their glow; 36 whether there is no arena, 37 how clearly the slate is written.
 @export("lk_numbers")
 pub fn lk_numbers(theme: u32, mut out: [f32]) -> u32 {
     let .Some(t) = themes.find(theme) else { return 0 }
@@ -51,6 +51,8 @@ pub fn lk_numbers(theme: u32, mut out: [f32]) -> u32 {
         out[i + 2] = c.b
         i += 3
     }
+    out[36] = if t.bare { 1.0 } else { 0.0 }
+    out[37] = t.score
     NUMBERS.to_u32()
 }
 

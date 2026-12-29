@@ -33,6 +33,10 @@ pub const OWNED: u32 = 7
 pub const OWN: u32 = 8
 /// Its colour and white by turns, along the edge of the arena.
 pub const STRIPES: u32 = 31
+/// Only a shadow, as dark as the extra number says. Only in the clear part.
+pub const SOFT: u32 = 28
+/// The slate with the score, 1 its wooden frame.
+pub const SLATE: u32 = 29
 /// Painted onto the table: `Mesh.stain`. Only in the table's part.
 pub const STAIN: u32 = 30
 /// Added to a material: corners beyond the edge of the box are drawn back to it.

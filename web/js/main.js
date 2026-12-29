@@ -161,6 +161,7 @@ const parted = (text, buttons) => {
   note(text, ...(phone ? [...(way.meeting ? [['Try again', off(() => phones.join(way.meeting))]] : []), ...(!way.meeting || way.why === 'service' ? [['Join without internet', off(() => phones.joinByHand())]] : [])] : buttons(code)), ['Back to the start', leave]);
 };
 const together = {
+  tag: () => host.tag(),
   seat(code, token) { seat.code = code; remember(token); },
   refused(why) {
     const old = why === 'version';

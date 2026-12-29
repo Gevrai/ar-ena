@@ -67,7 +67,7 @@ const QUARTER = [0, 0, -1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1];
 const turned = (f, arena) => (arena[1] && f.view ? { ...f, view: mul(f.view, QUARTER) } : f);
 
 export class GameScreen {
-  // on: {refused(code), gone(), seat(room, token), room()}: what the page has to do when playing with others.
+  // on: {refused(code), gone(), seat(room, token), room()}: what the page has to do when playing with others; tag(): the tracker's size in metres.
   constructor(gl, root, on = {}) {
     this.root = root;
     this.on = on;
@@ -504,7 +504,7 @@ export class GameScreen {
     this.falls = !!hand && hand.falls;
     if (f.view) {
       this.drawing.draw(f.projection, f.view, f.strength, metres, g, source.me, now, controls.enabled && about.controls.includes('dash') ? this.aim : null, {
-        things: g.subarray(THINGS + 1), n: g[THINGS], arena: source.arena, hand, port: f.port, still: f.flat,
+        things: g.subarray(THINGS + 1), n: g[THINGS], arena: source.arena, hand, port: f.port, still: f.flat, tag: this.on.tag ? this.on.tag() : undefined,
         scores: about.score === 'lives' ? null : source.scores, phones: $('figures').checked ? this.places(source.phones, unit / metres) : null, page: this.page, teams });
       this.draws.push(performance.now() - t);
       this.keepOff(throws && this.drawing.clearance < 0 && this.there);

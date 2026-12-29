@@ -330,3 +330,7 @@ About 200 lines of Blood rewritten in the core, 190 of tests, a dozen lines in t
 build went through at the first try, and native and wasm gave the same numbers. All checksums but those of Hoops, and of the room's
 round that plays it, stayed the same. Rounds of 16 bots and 5,040 throws from all sides of 7 arenas run within the usual test time, so numbers
 could be tuned with `std.test.fail_msg` as the only output: `println` in tests is still missed.
+
+## 2026-12-29: theme Real world (Opus 5.6)
+399 lines and 27 of tests, at most 6,238 triangles of the arena. Refused once: a method on a type of another package has to be a plain
+function. Everything else was accepted by the first build; the page's mesh test found small things too close to the edge.

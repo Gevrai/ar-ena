@@ -30,6 +30,10 @@ list, 7.0 kB more. Haunted night: 20 min, 6 of them waiting, 167,000 tokens, 462
 6.9 kB more. Schoolyard: about 25 min of work and some waiting for the browser, tokens not counted, 473 lines and 1 in the
 list, 6.6 kB more.
 
+Real world, a theme without an arena, with the slate for the score (Opus): 2026-12-29, 21:59 to 22:27 UTC; waiting for the computer
+included (the base tests alone took 4 of them), tokens not known to the worker. 399 lines in `look/themes/real.blood`, 110 in `web/js/slate.js`, about 60 shared in the
+drawing. 6.5 kB more to download in look.wasm.
+
 The page, afterwards: Petanque and Goals together (turn board, line, steering by phone or thumb, tests of whole rounds) took
 111 min including waiting and 280,000 tokens; 195 lines in their two files, and hooks in the page's shared files. Both need a
 control or a board of their own; Tag and Zombies needed only a word file of 13 and 15 lines. So a minigame that uses the stick

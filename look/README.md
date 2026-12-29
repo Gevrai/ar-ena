@@ -110,7 +110,28 @@ The user wants arenas that belong to the real table: not arranged, not much of i
   **`float foot(vec2 p)`**, if there is one: the distance from what stands on the table (a plate, a block), for the shadow at its foot.
 - **In a dark room** `lit` makes all that lies below the platform's top as dark as the table. Only lamps and neon may shine there:
   add their light to what `lit` gives, and keep `spill` for them.
-- `look.html#table=1` puts a computed wooden table under it. Look from above, from a player's eye and close up, light and dark.
+- `look.html#table=1` puts a computed wooden table under it, `table=2` a white cloth with a pattern. Look from above, from a player's eye and close up, light and dark.
+
+## Without an arena
+`bare: true` with `high: 0.0` (Real world, `real.blood`): the balls roll on the user's own table, y = 0 is the tracker's plane.
+- The floor's material is **not drawn over a camera picture**; it is the table one sees without AR (`more.still`). It is built free
+  (`real_top`) and painted once, so it stays while the arena shrinks. Only what `sweep` and `bar` build goes with the edge.
+- The table catches live shadows of all that moves (`LIVE_FS`, levels 1 and 2). At level 0 there is no shadow map: marks for the
+  balls, and `SOFT` strips at the foot of things (`real_soft`, `real_foot`), a shadow as dark as the extra number, in the clear part.
+- In a dark room `lit` makes everything there darker but the balls.
+- Who is over the edge is drawn on the table and fades by how far the core has let it fall. The core knows nothing of it.
+- Things keep their true size: the page leaves 4 cm of free table, so `a.room` tells how long a unit is (`REAL_ROOM`).
+- Without a platform decoration may be 0.21 high, as high above the table as elsewhere.
+
+**The slate with the score** (`web/js/slate.js`, thing 83, material `SLATE`): any theme gets it with `score: 1.0` (0 to 1: how clearly
+it is written). It lies flat below the marks, so balls roll over it. It covers the printed card (85 x 55 mm) or, for a tracker that isn't
+41 mm, an upright phone, and is larger on a large arena. A field in each player's colour with lives or points, one's own with a
+white frame, in as many columns as make the numbers largest, up to 16; the time above. The writing turns in quarters to whoever
+looks. While a hill or at least three loose balls without an owner stand on its middle, the writing keeps to its two ends; under a
+curved floor there is no slate. Written again only when something on it changes.
+
+**Clutter by its shape**: the page asks for 84 (disc), 85 (long with round ends) and 86 (with corners); a theme that builds only
+`PIECE` (11) gets that for all three.
 
 ## How to add a kind of marble
 One entry in `all()` of `marbles/kinds.blood`. There are always 16, and the place in the list is the number in messages and in

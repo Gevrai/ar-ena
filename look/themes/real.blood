@@ -1,0 +1,399 @@
+namespace themes
+
+// Real world: no arena at all. The balls roll on the user's own table, y = 0. A loop of baker's twine shows where one falls,
+// a few small things of a desk lie around it, and a slate with the score covers the tracker. Without AR a wooden table top is
+// drawn instead: it is the floor material, which the page leaves out where there is a real table.
+
+fn real() -> Theme {
+    Theme {
+        number: 9,
+        key: "real",
+        name: "Real world",
+        high: 0.0,
+        bare: true,
+        score: 1.0,
+        // A window at the side: soft and not too low, so that shadows stay short.
+        sun: shape.at(-0.55, 1.0, -0.42),
+        bright: Light {
+            sun: shape.Color { r: 0.98, g: 0.94, b: 0.87 },
+            sky: shape.Color { r: 0.56, g: 0.57, b: 0.6 },
+            ground: shape.Color { r: 0.36, g: 0.32, b: 0.28 },
+        },
+        dark: Light {
+            sun: shape.Color { r: 0.62, g: 0.5, b: 0.38 },
+            sky: shape.Color { r: 0.24, g: 0.23, b: 0.25 },
+            ground: shape.Color { r: 0.17, g: 0.14, b: 0.12 },
+        },
+        main: shape.color(0x9a6a40),
+        trim: shape.color(0xe9e2d0),
+        glow: shape.color(0xd8b27c),
+        bounce: shape.Color { r: 0.1, g: 0.08, b: 0.06 },
+        wall: 0.15,
+        shader: REAL_SHADER,
+        tile: shape.bumps,
+        arena: real_arena,
+        thing: real_thing,
+    }
+}
+
+/// The table without AR.
+const REAL_TABLE: u32 = shape.OWN
+const REAL_TWINE: u32 = shape.OWN + 1
+/// Dominoes side by side; the extra number runs from 0 at the foot to 1 at the top.
+const REAL_DOMINO: u32 = shape.OWN + 2
+/// Small things of all kinds; the extra number is how much they shine.
+const REAL_STUFF: u32 = shape.OWN + 3
+/// A slice of a branch: 1 the cut, 0 the bark.
+const REAL_LOG: u32 = shape.OWN + 4
+/// Cardboard, for a floor that is curved.
+const REAL_CARD: u32 = shape.OWN + 5
+
+/// The page leaves 4 cm of free table: so many units where a unit has its usual 12 cm. With another scale the units
+/// change, and the things keep their true size.
+const REAL_ROOM: f32 = 0.333
+
+fn real_arena(a: shape.Arena, mut m: shape.Mesh) {
+    // Without AR: a table top that ends with the free table.
+    m.ink(shape.WHITE, REAL_TABLE, 0.0)
+    real_top(a, mut m, a.room)
+    let thick = 0.009 * std.f32.sqrt(a.coarse())
+    m.ink(shape.WHITE, REAL_TWINE, 0.0)
+    m.bar(a.edge(m), shape.step(-thick, thick), thick, m.pick(5, 6, 8), false)
+    m.part = shape.CLEAR_PART
+    real_soft(mut m, a.edge(m), (0.0, 0.0025, 0.0), (thick * 1.6, 0.0025, 0.0), 0.5)
+    real_soft(mut m, a.edge(m), (-thick * 2.0, 0.0025, 0.0), (-thick * 3.6, 0.0025, 0.0), 0.5)
+    m.part = shape.SOLID_PART
+    real_around(a, mut m)
+}
+
+fn real_top(a: shape.Arena, mut m: shape.Mesh, out: f32) {
+    let edge = a.edge(m)
+    let up = shape.at(0.0, 1.0, 0.0)
+    let hub = m.corner(shape.at(0.0, 0.0, 0.0), up)
+    let last: (u16, u16, u16) = (0, 0, 0)
+    for k in 0..edge.len() {
+        let s = edge[k]
+        let p = a.full(s)
+        let side = shape.at(s.ux, 0.0, s.uz)
+        let q = shape.at(p.x + s.ux * out, 0.0, p.y + s.uz * out)
+        let now = (m.corner(q, up), m.corner(q, side), m.corner(q.plus(shape.at(0.0, -0.14, 0.0)), side))
+        if k > 0 {
+            m.face(hub, now.0, last.0)
+            m.face4(last.2, last.1, now.1, now.2)
+        }
+        last = now
+    }
+}
+
+/// A shadow that fades from one line along the edge to another, each (beyond the edge, height, share).
+fn real_soft(mut m: shape.Mesh, edge: Vec<shape.Station>, near: (f32, f32, f32), far: (f32, f32, f32), strength: f32) {
+    let up = shape.flat(0.0, 1.0)
+    let p0: u16 = 0
+    let p1: u16 = 0
+    for k in 0..edge.len() {
+        m.ink(shape.color(0), shape.SOFT, strength)
+        let q0 = m.on(edge[k], shape.high_step(near.0, near.1, near.2), up)
+        m.extra = 0.0
+        let q1 = m.on(edge[k], shape.high_step(far.0, far.1, far.2), up)
+        if k > 0 { if far.0 > near.0 { m.face4(p0, q0, q1, p1) } else { m.face4(p0, p1, q1, q0) } }
+        p0 = q0
+        p1 = q1
+    }
+}
+
+/// The shadow at the foot of a thing, outside.
+fn real_foot(mut m: shape.Mesh, wide: f32) {
+    let old = m.part
+    m.part = shape.CLEAR_PART
+    real_soft(mut m, m.edge(), (0.0, 0.0035, -1.0), (wide, 0.0035, -1.0), 0.55)
+    m.part = old
+}
+
+const REAL_DIE: u32 = 0
+const REAL_COIN: u32 = 1
+const REAL_CAP: u32 = 2
+const REAL_CLIP: u32 = 3
+
+fn real_around(a: shape.Arena, mut m: shape.Mesh) {
+    let k = a.room / REAL_ROOM
+    // The scatter makes things smaller and larger by chance; real ones aren't, so they reserve room for the largest.
+    let kinds: Vec<shape.Kind> = [
+        shape.Kind { what: REAL_DIE, reach: 0.12 * k, often: 1.0, most: 2, leads: true },
+        shape.Kind { what: REAL_COIN, reach: 0.122 * k, often: 0.9, most: 3, leads: true },
+        shape.Kind { what: REAL_CAP, reach: 0.13 * k, often: 0.7, most: 2, leads: true },
+        shape.Kind { what: REAL_CLIP, reach: 0.17 * k, often: 0.7, most: 2, leads: true },
+    ]
+    for l in a.scatter(shape.Scatter { seed: 21, from: 0.02, room: a.room, apart: 3.0, most: 2, round: true }, kinds, []) {
+        m.lay(a, shape.Lying { size: k * (l.size * 1.25).min(1.0), ..l }, 0.0)
+        match l.what {
+            REAL_DIE => real_die(mut m, l.odd),
+            REAL_COIN => real_coin(mut m, l.odd),
+            REAL_CAP => yard_cap(mut m, l),
+            _ => real_clip(mut m),
+        }
+        m.place_back()
+    }
+}
+
+/// A small round spot on a flat side that faces `n`.
+fn real_dot(mut m: shape.Mesh, p: shape.Point, n: shape.Point, r: f32) {
+    let side = n.cross(if n.y.abs() > 0.9 { shape.at(1.0, 0.0, 0.0) } else { shape.at(0.0, 1.0, 0.0) }).unit()
+    let up = side.cross(n)
+    let sides = m.pick(5, 6, 9)
+    let hub = m.corner(p, n)
+    let last: u16 = 0
+    for k in 0..=sides {
+        let (s, c) = std.f32.sin_cos((k % sides).to_f32() / sides.to_f32() * std.f32.TAU)
+        let q = m.corner(p.plus(side.times(c * r)).plus(up.times(s * r)), n)
+        if k > 0 { m.face(hub, q, last) }
+        last = q
+    }
+}
+
+/// 16 mm wide.
+fn real_die(mut m: shape.Mesh, odd: u32) {
+    let h: f32 = 0.133
+    let red = odd % 3 == 0
+    m.shade(0.13, 0.13, 0.7)
+    m.ink(if red { shape.color(0xb3262b) } else { shape.color(0xefe8d8) }, REAL_STUFF, 0.35)
+    m.box(shape.at(0.0, 0.0, 0.0), shape.at(h, h, h), 0.012)
+    m.ink(if red { shape.color(0xf4efe4) } else { shape.color(0x24211f) }, REAL_STUFF, 0.0)
+    // Five on top, two and three on the sides one sees.
+    let d = h * 0.26
+    for (x, z) in [(0.0f32, 0.0f32), (-d, -d), (d, d), (-d, d), (d, -d)] {
+        real_dot(mut m, shape.at(x, h + 0.001, z), shape.at(0.0, 1.0, 0.0), h * 0.095)
+    }
+    let out = h * 0.5 + 0.001
+    for s in [-1.0f32, 1.0] {
+        for (u, y) in [(-d, h * 0.5 - d), (d, h * 0.5 + d)] {
+            real_dot(mut m, shape.at(u, y, s * out), shape.at(0.0, 0.0, s), h * 0.095)
+            real_dot(mut m, shape.at(s * out, y, u), shape.at(s, 0.0, 0.0), h * 0.095)
+        }
+        real_dot(mut m, shape.at(s * out, h * 0.5, 0.0), shape.at(s, 0.0, 0.0), h * 0.095)
+    }
+}
+
+/// 23 mm wide: gold with a silver ring, or copper.
+fn real_coin(mut m: shape.Mesh, odd: u32) {
+    let around = m.pick(14, 20, 32)
+    let copper = odd % 2 == 0
+    let r: f32 = if copper { 0.08 } else { 0.097 }
+    m.shade(r * 1.25, r * 1.25, 0.6)
+    m.ink(if copper { shape.color(0xb0704a) } else { shape.color(0xbcbab2) }, REAL_STUFF, 0.45)
+    m.lathe([shape.ring(r, 0.0), shape.ring(r, 0.014), shape.ring(r * 0.95, 0.018), shape.ring(r * 0.9, 0.015), shape.ring(r * 0.68, 0.015)], around, 0.0)
+    m.ink(if copper { shape.color(0xa5643f) } else { shape.color(0xc9a653) }, REAL_STUFF, 0.45)
+    m.lathe([shape.ring(r * 0.68, 0.015), shape.ring(0.0, 0.015)], around, 0.0)
+}
+
+/// 32 mm of bent wire.
+fn real_clip(mut m: shape.Mesh) {
+    let way: Vec<shape.Point> = []
+    let y: f32 = 0.005
+    let n = m.pick(3, 5, 8)
+    way.push(shape.at(-0.03, y, 0.034))
+    // Three bends, the outer one last.
+    for (x, r, z, right) in [(0.085f32, 0.027f32, 0.007f32, true), (-0.095, 0.03, 0.01, false), (0.105, 0.0335, 0.0065, true)] {
+        for i in 0..=n {
+            let (s, c) = std.f32.sin_cos(i.to_f32() / n.to_f32() * std.f32.PI)
+            way.push(if right { shape.at(x + s * r, y, z + c * r) } else { shape.at(x - s * r, y, z - c * r) })
+        }
+    }
+    way.push(shape.at(-0.05, y, -0.027))
+    m.shade(0.16, 0.055, 0.4)
+    m.ink(shape.color(0xa9adb3), REAL_STUFF, 0.9)
+    m.tube(way, y, y, m.pick(3, 4, 6))
+}
+
+/// Things that one finds on a table.
+fn real_thing(kind: u32, mut m: shape.Mesh) -> bool {
+    let edge = m.edge()
+    match kind {
+        // Dominoes on their long edge, ivory towards the game and ebony behind.
+        BOARDS => {
+            let ivory = shape.color(0xeee6d2)
+            let ebony = shape.color(0x2c2522)
+            real_face(mut m, edge, (0.066, -1.0, 0.0), (0.066, 1.0, 1.0), ebony, shape.flat(1.0, 0.0))
+            real_face(mut m, edge, (0.066, 1.0, 1.0), (0.034, 1.0, 1.0), ebony, shape.flat(0.0, 1.0))
+            real_face(mut m, edge, (0.034, 1.0, 1.0), (0.0, 1.0, 1.0), ivory, shape.flat(0.0, 1.0))
+            real_face(mut m, edge, (0.0, 1.0, 1.0), (0.0, -1.0, 0.0), ivory, shape.flat(-1.0, 0.0))
+            m.part = shape.CLEAR_PART
+            real_soft(mut m, edge, (0.066, 0.0035, -1.0), (0.14, 0.0035, -1.0), 0.5)
+            real_soft(mut m, edge, (0.0, 0.0035, -1.0), (-0.06, 0.0035, -1.0), 0.5)
+            true
+        }
+        HILL => {
+            m.ink(shape.color(0x6a4c36), REAL_LOG, 0.0)
+            m.sweep(edge, [shape.high_step(0.0, 0.0, -1.0), shape.high_step(0.0, -0.01, 1.0)], false)
+            m.ink(shape.color(0xd9b384), REAL_LOG, 1.0)
+            m.sweep(edge, [shape.high_step(0.0, -0.01, 1.0), shape.high_step(-0.01, 0.0, 1.0)], false)
+            m.cap(edge, shape.high_step(-0.01, 0.0, 1.0))
+            real_foot(mut m, 0.07)
+            hill_rim(mut m)
+            true
+        }
+        // A cork.
+        PIECE_ROUND => {
+            m.ink(shape.color(0xc09465), REAL_STUFF, 0.0)
+            m.sweep(edge, [shape.high_step(-0.008, 0.0, -1.0), shape.high_step(0.0, 0.012, -1.0), shape.high_step(0.0, -0.01, 1.0), shape.high_step(-0.01, 0.0, 1.0)], false)
+            m.ink(shape.color(0xd8b283), REAL_STUFF, 0.0)
+            m.cap(edge, shape.high_step(-0.01, 0.0, 1.0))
+            real_foot(mut m, 0.05)
+            true
+        }
+        // An eraser, worn round.
+        PIECE_LONG | PIECE => {
+            m.ink(shape.color(0xd8685c), REAL_STUFF, 0.0)
+            m.sweep(edge, [shape.high_step(-0.008, 0.0, -1.0), shape.high_step(0.0, 0.01, -1.0), shape.high_step(0.0, 0.0, 0.1)], false)
+            m.ink(shape.color(0x4c79ad), REAL_STUFF, 0.0)
+            m.sweep(edge, [shape.high_step(0.0, 0.0, 0.1), shape.high_step(0.0, -0.022, 1.0), shape.high_step(-0.008, -0.006, 1.0), shape.high_step(-0.024, 0.0, 1.0)], false)
+            m.cap(edge, shape.high_step(-0.024, 0.0, 1.0))
+            real_foot(mut m, 0.05)
+            true
+        }
+        PIECE_CRATE => {
+            real_matchbox(mut m)
+            real_foot(mut m, 0.05)
+            true
+        }
+        // A book, lying.
+        WALL => {
+            let cover = shape.color(0x2f5a4c)
+            m.ink(cover, REAL_STUFF, 0.15)
+            m.sweep(edge, [shape.high_step(0.0, 0.0, -1.0), shape.high_step(0.0, 0.012, -1.0), shape.high_step(-0.012, 0.012, -1.0)], false)
+            m.ink(shape.color(0xe8dfc8), REAL_STUFF, 0.0)
+            m.sweep(edge, [shape.high_step(-0.012, 0.012, -1.0), shape.high_step(-0.012, -0.012, 1.0)], false)
+            m.ink(cover, REAL_STUFF, 0.15)
+            m.sweep(edge, [shape.high_step(0.0, -0.012, 1.0), shape.high_step(0.0, 0.0, 1.0)], false)
+            m.cap(edge, shape.high_step(0.0, 0.0, 1.0))
+            real_foot(mut m, 0.05)
+            true
+        }
+        PADDLE => {
+            m.ink(shape.WHITE, shape.OWNED, 0.0)
+            m.sweep(edge, [shape.high_step(0.0, 0.0, -1.0), shape.high_step(0.0, -0.012, 1.0), shape.high_step(-0.012, 0.0, 1.0)], false)
+            m.cap(edge, shape.high_step(-0.012, 0.0, 1.0))
+            real_foot(mut m, 0.05)
+            true
+        }
+        DOME => {
+            m.ink(shape.WHITE, REAL_CARD, 0.0)
+            dome(mut m)
+            true
+        }
+        RIDGE => {
+            m.ink(shape.WHITE, REAL_CARD, 0.0)
+            ridge(mut m)
+            true
+        }
+        _ => false
+    }
+}
+
+/// A strip along the edge between two lines, each (beyond the edge, share of the height, extra number).
+fn real_face(mut m: shape.Mesh, edge: Vec<shape.Station>, from: (f32, f32, f32), to: (f32, f32, f32), color: shape.Color, n: shape.Flat) {
+    let p0: u16 = 0
+    let p1: u16 = 0
+    for k in 0..edge.len() {
+        m.ink(color, REAL_DOMINO, from.2)
+        let q0 = m.on(edge[k], shape.high_step(from.0, 0.0, from.1), n)
+        m.extra = to.2
+        let q1 = m.on(edge[k], shape.high_step(to.0, 0.0, to.1), n)
+        if k > 0 { m.face4(p0, p1, q1, q0) }
+        p0 = q0
+        p1 = q1
+    }
+}
+
+/// Sharp corners at the box's own; a label on top and the striking surfaces along two sides.
+fn real_matchbox(mut m: shape.Mesh) {
+    let up = shape.at(0.0, 1.0, 0.0)
+    for (color, k, y) in [(shape.color(0xe3cf9c), 1.0f32, 0.0f32), (shape.color(0xb7332c), 0.84, 0.001), (shape.color(0xf0dfae), 0.46, 0.002)] {
+        m.ink(color, REAL_STUFF, 0.0)
+        let off = shape.at(0.0, y, 0.0)
+        let a = m.spot(share(-k, 1.0, -k, off), up)
+        let b = m.spot(share(-k, 1.0, k, off), up)
+        let c = m.spot(share(k, 1.0, k, off), up)
+        let d = m.spot(share(k, 1.0, -k, off), up)
+        m.face4(a, b, c, d)
+    }
+    for s in [-1.0f32, 1.0] {
+        // Along x the brown strip, across the drawer.
+        for (color, wide, out) in [(shape.color(0xe3cf9c), 1.0f32, 0.0f32), (shape.color(0x5a3a30), 0.72, 0.001)] {
+            m.ink(color, REAL_STUFF, 0.0)
+            let n = shape.at(0.0, 0.0, s)
+            let off = n.times(out)
+            let a = m.spot(share(-1.0, -wide, s, off), n)
+            let b = m.spot(share(1.0, -wide, s, off), n)
+            let c = m.spot(share(1.0, wide, s, off), n)
+            let d = m.spot(share(-1.0, wide, s, off), n)
+            if s > 0.0 { m.face4(a, b, c, d) } else { m.face4(a, d, c, b) }
+        }
+        for (color, wide, out) in [(shape.color(0xe3cf9c), 1.0f32, 0.0f32), (shape.color(0x9db2bd), 0.8, 0.001)] {
+            m.ink(color, REAL_STUFF, 0.0)
+            let n = shape.at(s, 0.0, 0.0)
+            let off = n.times(out)
+            let a = m.spot(share(s, -wide, -wide, off), n)
+            let b = m.spot(share(s, wide, -wide, off), n)
+            let c = m.spot(share(s, wide, wide, off), n)
+            let d = m.spot(share(s, -wide, wide, off), n)
+            if s > 0.0 { m.face4(a, b, c, d) } else { m.face4(a, d, c, b) }
+        }
+    }
+}
+
+const REAL_SHADER: str = r#"
+float realHash(vec2 g) { return fract(sin(dot(g, vec2(127.1, 311.7))) * 43758.5453); }
+// Along the edge: how far, from the beginning of this quarter, and how long the quarter is.
+vec2 realWay(vec2 q) {
+  vec2 i = arena.xy - arena.z, d = abs(q) - i; float r = max(length(d), 1e-3);
+  float w = d.x > 0. && d.y > 0. ? atan(d.y, d.x) * arena.z : d.x > d.y ? d.y : 1.5708 * arena.z - d.x;
+  return vec2(w + i.y, 1.5708 * arena.z + i.x + i.y);
+}
+vec4 paint(vec2 q) { // an oiled oak table, only seen without AR
+  float row = floor(q.y / 1.1 + .5), y = q.y / 1.1 + .5 - row; vec2 s = vec2(q.x * .16 + row * .37, q.y * .9);
+  float ring = bumps(s * vec2(.5, .55)).r, fine = bumps(vec2(q.x * .22, q.y * 3.1) + row).g;
+  vec3 k = mix(S(.62, .44, .28), S(.74, .56, .38), .5 + .5 * sin(ring * 26. + q.y * 3.));
+  k *= .82 + .3 * fine + .1 * realHash(vec2(row, 3.));
+  return vec4(k * mix(.55, 1., smoothstep(0., .012, min(y, 1. - y))), 1.);
+}
+vec3 shine(vec4 k, vec3 N, vec3 v) { return lit(k.rgb, N, sun(p, N), open(p)); }
+vec3 surface(int m, vec3 N, vec3 v) {
+  float s = sun(p, N);
+  if (m == 9) { // red and white twine
+    float w = realWay(p.xz).x, t = w / .075 + N.y * .35, f = fwidth(w) / .075;
+    vec3 k = mix(S(.93, .90, .84), S(.74, .13, .14), mix(smoothstep(.2, .3, abs(fract(t) - .5)), .5, clamp(f * 1.5 - .3, 0., 1.)));
+    return lit(k * (.8 + .2 * abs(sin(t * 12.566))), N, s, .55 + .45 * N.y);
+  }
+  if (m == 10) { // dominoes: whole ones in every quarter
+    vec2 way = realWay(p.xz); float n = max(1., floor(way.y / .4 + .5)), at_ = way.x / way.y * n, one = floor(at_), u = at_ - one, L = way.y / n;
+    float f = max(fwidth(way.x), 1e-4), gap = min(u, 1. - u) * L; vec3 k = c;
+    if (N.y < .5 && c.r > .5) {
+      float b = step(.5, u), h = floor(realHash(vec2(one + 7. * b, sign(p.x) + 2. * sign(p.z) + 5.)) * 6.99); vec2 q = vec2((fract(u * 2.) - .5) * L * .5, (e - .5) * .15), g = abs(q);
+      float d = 9.; if (mod(h, 2.) > .5) d = length(q);
+      if (h > 1.5) d = min(d, h > 3.5 ? length(g - vec2(.05, .042)) : min(length(q - vec2(.05, .042)), length(q + vec2(.05, .042))));
+      if (h > 5.5) d = min(d, length(vec2(g.x - .05, q.y)));
+      k = mix(k, S(.14, .12, .12), 1. - smoothstep(.014 - f * .5, .014 + f * .5, d));
+      k *= mix(.55, 1., smoothstep(.002, .002 + f, abs(u - .5) * L));
+    }
+    k *= mix(.3, 1., smoothstep(.003, .007 + f, gap));
+    return lit(k, N, s, mix(.6, 1., e)) + window(reflect(-v, N)) * .12 * sunCol;
+  }
+  if (m == 12) { // a slice of a branch
+    vec2 q = p.xz - hot.xy; float r = length(q);
+    vec4 t = bumps(vec2(atan(q.y, q.x) * .5, p.y * 1.5)), g = bumps(q * .8 + .3);
+    if (e < .5) return lit(c * (.45 + 1.1 * t.g), N, s, 1.);
+    float bend = r + (g.r - .5) * .035, a = atan(q.y, q.x);
+    float line = .5 + .5 * sin(bend * 260.), crack = smoothstep(.02, 0., abs(sin(a * .5 + .6))) * smoothstep(0., .05, r) * smoothstep(hot.z, hot.z * .5, r);
+    vec3 k = c * mix(.82, 1.04, mix(line, .5, clamp(fwidth(bend) * 90., 0., 1.))) * (.86 + .28 * g.g);
+    k = mix(k, S(.36, .25, .17), max(crack * .8, smoothstep(hot.z * .94, hot.z * .97, r) * .75));
+    return lit(k, N, s, 1.);
+  }
+  if (m == 13) { // cardboard
+    float t = bumps(p.xz * vec2(.7, 2.2)).g;
+    return lit(S(.74, .58, .41) * (.88 + .2 * t) * (.97 + .03 * sin(p.x * 80.)), N, s, 1.);
+  }
+  float t = bumps(vec2(p.x + p.y * .7, p.z - p.y * .6) * 1.7).a;
+  return lit(c * (.86 + .28 * t * (1. - e)), N, s, .5 + .5 * clamp(N.y * .5 + .5 + p.y * 3., 0., 1.)) + (window(reflect(-v, N)) * .5 + fres(N, v) * .2) * e * sunCol;
+}
+vec3 spill(vec2 p) { return vec3(0.); }
+"#

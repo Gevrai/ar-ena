@@ -46,7 +46,7 @@ export class Models {
     return Array.from(this.read(Uint32Array, 64, p => this.x.lk_themes(p, 64)), number => ({ number, key: this.text(number, 0), name: this.text(number, 1), colors: Array.from(this.about(number).numbers.slice(27, 36)) }));
   }
   text(theme, what) { const n = this.x.lk_text(theme, what, 0, 0) >>> 0; return new TextDecoder().decode(this.read(Uint8Array, n, p => this.x.lk_text(theme, what, p, n))); }
-  about(theme) { return { numbers: this.read(Float32Array, 36, p => this.x.lk_numbers(theme, p, 36)), shader: this.text(theme, 2) }; }
+  about(theme) { return { numbers: this.read(Float32Array, 38, p => this.x.lk_numbers(theme, p, 38)), shader: this.text(theme, 2) }; }
 
   arena(theme, wide, long, corner, detail, room) { return this.mesh(this.x.lk_build_in(theme, wide, long, corner, detail, room)); }
   thing(theme, kind, detail) { return this.mesh(this.x.lk_thing(theme, kind, detail)); }

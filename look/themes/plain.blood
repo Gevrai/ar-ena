@@ -36,6 +36,13 @@ pub const CHALK: u32 = 81
 /// The floor of a dome that falls towards the two short sides only (state 1).
 pub const RIDGE: u32 = 82
 
+/// The slate with the score. The page draws the writing.
+pub const SLATE: u32 = 83
+/// Clutter by its shape: a disc, a long one with round ends, one with corners. A theme that knows only `PIECE` has that for all.
+pub const PIECE_ROUND: u32 = 84
+pub const PIECE_LONG: u32 = 85
+pub const PIECE_CRATE: u32 = 86
+
 pub fn plain(t: Theme, kind: u32, mut m: shape.Mesh) {
     match kind {
         BOARDS => fence(t, mut m)
@@ -47,8 +54,15 @@ pub fn plain(t: Theme, kind: u32, mut m: shape.Mesh) {
         GOAL => goal(t, mut m)
         PADDLE => paddle(mut m)
         PLACE => place(mut m)
-        DOME => dome(mut m)
-        RIDGE => ridge(mut m)
+        DOME => {
+            m.ink(shape.WHITE, shape.OWN, 0.0)
+            dome(mut m)
+        }
+        RIDGE => {
+            m.ink(shape.WHITE, shape.OWN, 0.0)
+            ridge(mut m)
+        }
+        SLATE => slate(mut m)
         CHALK => chalk(mut m)
         BOMB => bomb(mut m)
         CROWN => crown(mut m)
@@ -235,12 +249,12 @@ fn paddle(mut m: shape.Mesh) {
     m.cap(edge, shape.high_step(-0.022, 0.002, 1.0))
 }
 
-/// The floor in many small pieces, in the theme's own floor material.
+/// The floor in many small pieces, in the material of the ink.
 fn dome(mut m: shape.Mesh) {
     let edge = m.edge()
     let rings = m.pick(6, 9, 14)
     let up = shape.at(0.0, 1.0, 0.0)
-    m.ink(shape.WHITE, shape.OWN + shape.STANDS, 0.0)
+    m.material += shape.STANDS
     for i in 0..rings {
         let near = i.to_f32() / rings.to_f32()
         let far = (i + 1).to_f32() / rings.to_f32()
@@ -260,7 +274,7 @@ fn dome(mut m: shape.Mesh) {
 fn ridge(mut m: shape.Mesh) {
     let rows = m.pick(8, 14, 20)
     let across: [f32; 8] = [-1.0, -0.86, -0.72, -0.5, 0.5, 0.72, 0.86, 1.0]
-    m.ink(shape.WHITE, shape.OWN + shape.STANDS + shape.HELD, 0.0)
+    m.material += shape.STANDS + shape.HELD
     for i in 0..rows {
         let near = 2.0 * i.to_f32() / rows.to_f32() - 1.0
         let far = 2.0 * (i + 1).to_f32() / rows.to_f32() - 1.0
@@ -285,6 +299,17 @@ fn ridge(mut m: shape.Mesh) {
 
 /// `low` is 0 on the curve and -1 on the platform below it.
 fn on_ridge(x: f32, z: f32, low: f32) -> shape.Spot { share(x, low, z, shape.at(0.0, 0.002, 0.0)) }
+
+/// So flat that balls roll over it and their shadows lie on it: below 0.006, where the marks are.
+fn slate(mut m: shape.Mesh) {
+    let edge = m.edge()
+    m.ink(shape.color(0xb98a58), shape.SLATE, 1.0)
+    m.sweep(edge, [shape.step(0.0, 0.0), shape.step(-0.008, 0.0045), shape.step(-0.036, 0.0045), shape.step(-0.044, 0.003)], false)
+    m.ink(shape.WHITE, shape.SLATE, 0.0)
+    m.cap(edge, shape.step(-0.044, 0.003))
+    m.part = shape.CLEAR_PART
+    real_soft(mut m, edge, (0.0, 0.0025, 0.0), (0.05, 0.0025, 0.0), 0.6)
+}
 
 /// White with a dark rim, so that it shows on every ground.
 fn chalk(mut m: shape.Mesh) {

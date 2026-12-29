@@ -68,7 +68,7 @@ const HOOPS_SLOWEST: f32 = 0.3
 const HOOPS_EXTRA: f32 = 30.0
 
 fn hoops_about() -> About {
-    About { key: "hoops", name: "Hoops", help: "Hold to charge, let go to throw. A basket gives 1 point, 1 more without touching the ring, and 1 more right after another.", theme: "neon" }
+    About { key: "hoops", name: "Hoops", help: "Hold to charge, let go to throw. A basket gives 1 point, 1 more without touching the ring, and 1 more right after another.", theme: "real" }
 }
 
 /// Small balls, so that the ring has room to be small too.
