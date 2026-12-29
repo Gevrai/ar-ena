@@ -72,11 +72,12 @@ export class Lobby {
     const { room } = game, me = room && room.players.find(p => p.slot === game.me);
     if (!me) return;
     this.game = game;
-    this.code = game.code;
+    this.code = 'meeting' in game.way ? game.way.meeting : game.code; // a room in a phone is found by another one
+    $('ar').classList.toggle('coded', !!this.code);
     this.color = me.color; this.pattern = me.pattern;
     const bots = room.players.filter(p => p.bot), host = room.players.find(p => p.slot === room.host);
     this.bots = bots.length; this.bot_level = room.bot_level; this.lives = game.lives;
-    text($('roomCode'), game.code);
+    text($('roomCode'), this.code);
     text($('peopleCount'), String(room.players.length));
     document.querySelector('#tabs [data-tab=round]').hidden = $('startRound').hidden = !game.isHost;
     if (!game.isHost && this.tab === 'round') this.open('');

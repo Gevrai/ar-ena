@@ -10,13 +10,13 @@
 <style>
   #stage { position: fixed; top: 0; right: 0; bottom: 0; left: 0; background: #888; overflow: hidden; }
   #screenTag { position: absolute; }
-  #size { position: absolute; left: 0; bottom: calc(8px + env(safe-area-inset-bottom)); padding: 0 12px; color: #000; font-weight: 700; font-size: 24px; line-height: 1.15; }
+  #size { position: absolute; left: 0; bottom: calc(8px + var(--edge-bottom)); padding: 0 12px; color: #000; font-weight: 700; font-size: 24px; line-height: 1.15; }
   #size small { display: block; font-size: 13px; font-weight: 400; }
-  #open { position: absolute; right: calc(10px + env(safe-area-inset-right)); bottom: calc(10px + env(safe-area-inset-bottom)); width: auto; background: transparent; border-color: #000; color: #000; }
+  #open { position: absolute; right: calc(10px + var(--edge-right)); bottom: calc(10px + var(--edge-bottom)); width: auto; background: transparent; border-color: #000; color: #000; }
   #big { font-size: 34px; font-weight: 700; margin: 0 0 12px; color: #2be8ff; }
   #ruler { position: fixed; top: 0; right: 0; bottom: 0; left: 0; background: #070714; }
   #card { position: absolute; left: 0; width: 40%; background: #2be8ff; border-radius: 0 10px 10px 0; }
-  #rulerText { position: absolute; left: calc(40% + 14px); right: 12px; top: calc(12px + env(safe-area-inset-top)); bottom: calc(12px + env(safe-area-inset-bottom)); overflow-y: auto; display: flex; flex-direction: column; justify-content: center; }
+  #rulerText { position: absolute; left: calc(40% + 14px); right: 12px; top: calc(12px + var(--edge-top)); bottom: calc(12px + var(--edge-bottom)); overflow-y: auto; display: flex; flex-direction: column; justify-content: center; }
   #rulerText > * { margin: 0 0 12px; }
   #print { display: none; }
   @page { margin: 12mm; }

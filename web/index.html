@@ -5,13 +5,23 @@
 <title>ar-ena</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#070714">
-<link rel="icon" href="data:,">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="ar-ena">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <main id="start">
   <h1>ar-ena</h1>
   <p class="quiet">Ball sumo on your table: push the others off the platform.</p>
+  <div id="homeHint" hidden>
+    <b>Play in full screen:</b> tap Safari’s Share button, the square with the arrow, then “Add to Home Screen”. Start ar-ena from there. In that app, type the code of a game; links open in Safari.
+    <button id="homeHintGone">Don’t show this again</button>
+  </div>
   <label>Your name
     <input id="name" type="text" maxlength="16" autocomplete="off" spellcheck="false" placeholder="shown over your ball"></label>
   <button id="together" class="big main" disabled>Play together</button>
@@ -19,14 +29,14 @@
     <input id="joinCode" type="text" maxlength="8" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="Code" aria-label="Code of a game, 4 characters">
     <button id="join" disabled>Join</button>
   </form>
-  <div id="phones" hidden>
-    <button id="hostPhone" class="big">Host on this phone, without a server</button>
-    <button id="joinPhone" class="big">Join another phone</button>
-  </div>
+  <button id="scanJoin" hidden>Scan the host’s phone</button>
+  <button id="joinPhone" hidden>Join without internet</button>
   <button id="playGame" class="big" disabled>Play against bots</button>
   <button id="flat">Try without AR</button>
   <label>Way of tracking
     <select id="way"><option value="auto">Best for this phone</option><option value="camera">Camera only (to compare)</option><option value="flat">None: play without AR</option></select></label>
+  <label id="runsBox" hidden>Who runs the game
+    <select id="runs"><option value="server">This server</option><option value="phone">This phone</option></select></label>
   <a class="button big" href="tracker.html">Use this phone as the tracker</a>
   <!-- "play" is the tracking test: the tests know it by this name. -->
   <button id="play" disabled>Tracking test</button>
@@ -52,7 +62,7 @@
     <div id="lobby" hidden>
       <div id="bar">
         <div id="room"><small>Code</small><b id="roomCode"></b></div>
-        <button id="invite" hidden>Invite</button>
+        <button id="invite">Invite</button>
         <button id="copy">Copy link</button>
         <button id="share" hidden>Share</button>
         <span id="tabs">
@@ -96,6 +106,7 @@
   <div id="panel" hidden>
     <button id="close" class="main">Back to the arena</button>
     <p></p>
+    <button id="inviteMore" class="roomOnly">Invite</button>
     <div class="gameOnly">
       <label class="check"><input id="left" type="checkbox"> Left-handed: joystick on the right</label>
       <button id="tuneOpen" class="soloOnly">Tune the game</button>
@@ -141,18 +152,34 @@
   </div>
   <div id="note" hidden><p id="noteText"></p><div id="noteButtons"></div></div>
 </div>
-<!-- Meeting phone to phone by hand (js/meet.js). In the AR view it moves into #ar, the only part shown there. -->
+<!-- Bringing phones together (js/meet.js). In the AR view it moves into #ar, the only part shown there. -->
 <div id="meet" hidden>
+  <h2 id="meetTitle"></h2>
+  <b id="meetCode"></b>
   <p id="meetText"></p>
-  <label id="meetInBox">Paste the text of the other phone here
-    <textarea id="meetIn" rows="3" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false"></textarea></label>
-  <div id="meetOutBox" hidden>
-    <textarea id="meetOut" rows="4" readonly aria-label="Text for the other phone"></textarea>
-    <button id="meetCopy">Copy</button>
-    <button id="meetShare" hidden>Send</button>
+  <canvas id="qr"></canvas>
+  <video id="scan" playsinline muted></video>
+  <div id="wifiBox">
+    <label>Name of the wifi or hotspot <input id="wifiName" type="text" maxlength="32" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+    <label>Password <input id="wifiPassword" type="text" maxlength="63" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
   </div>
   <p id="meetSays" role="status"></p>
-  <button id="meetPlay" class="main" hidden>Play</button>
+  <button id="meetPlay" class="main">Play</button>
+  <button id="meetScan" class="main"></button>
+  <button id="meetCopyLink">Copy the link</button>
+  <button id="meetShareLink">Share the link</button>
+  <button id="meetWifi">Code for a wifi or hotspot</button>
+  <button id="meetOffline">A guest without internet</button>
+  <details id="meetTexts">
+    <summary>Send texts instead of scanning</summary>
+    <div id="meetOutBox">
+      <textarea id="meetOut" rows="4" readonly aria-label="Text for the other phone"></textarea>
+      <button id="meetCopy">Copy</button>
+      <button id="meetShare">Send</button>
+    </div>
+    <label id="meetInBox">Paste the text of the other phone here
+      <textarea id="meetIn" rows="3" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false"></textarea></label>
+  </details>
   <button id="meetClose">Back</button>
 </div>
 <script type="module" src="js/main.js"></script>

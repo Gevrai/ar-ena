@@ -4,7 +4,8 @@
 // Meeting is apart from it. A line carries short texts (invite.js) between the two phones until the wire stands:
 //   line.send(text)   to the other phone; what comes from there goes into wire.hear(text)
 //   line.more         true when it can carry more than one text each way, so that late candidates may follow
-// By hand (meet.js) the user is the line; through a broker it is a pair of ids. A host has a line for every guest.
+//   line.close()      if it has one: the wire stands or is given up, and doesn't need the line any more
+// By hand (meet.js) the user is the line; through a broker (broker.js) it is a pair of ids. A host has a line for every guest.
 import { OFFER, ANSWER, MORE, fromSdp, toSdp, placesIn, candidateOf, write, read } from './invite.js';
 
 const GATHER = 3000;     // ms at most for finding the own addresses
@@ -27,7 +28,7 @@ export class Wire {
     this.quick = pc.createDataChannel('quick', { negotiated: true, id: 1, ordered: false, maxRetransmits: 0 });
     for (const c of [this.sure, this.quick]) {
       c.binaryType = 'arraybuffer';
-      c.onopen = () => { if (!this.open && !this.over && this.sure.readyState === 'open' && this.quick.readyState === 'open') { this.open = true; this.onopen(); } };
+      c.onopen = () => { if (!this.open && !this.over && this.sure.readyState === 'open' && this.quick.readyState === 'open') { this.open = true; if (line.close) line.close(); this.onopen(); } };
       c.onclose = () => this.close();
       c.onmessage = e => { if (this.over) return; if (typeof e.data === 'string') { if (c === this.sure) this.onword(e.data); } else this.onmessage(e.data); };
     }
@@ -88,6 +89,7 @@ export class Wire {
     this.over = true;
     this.open = false;
     this.pc.close();
+    if (this.line.close) this.line.close();
     this.onclose();
   }
 }

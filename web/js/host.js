@@ -31,6 +31,8 @@ export class HostRoom {
     this.h = this.data && this.luck ? x.rm_open(seed) : 0n;
     if (!this.h) throw new Error('Out of memory in the room part.');
     this.code = '';
+    this.meeting = ''; // the code under which guests can call this phone; told to them for coming back
+    this.onover = () => {};
     this.last = OWN;
     this.own = null;   // {id, link}
     this.guests = new Set(); // {wire, id: 0 without a link, heard, openings}
@@ -167,7 +169,7 @@ export class HostRoom {
     if (this.over || this.guests.size >= MOST_WIRES) { wire.close(); return; }
     const g = { wire, id: 0, early: null, hello: null, played: false, heard: now(), openings: OPENINGS, openedAt: now() };
     this.guests.add(g);
-    wire.onopen = () => { g.heard = now(); if (document.hidden) wire.word('away'); };
+    wire.onopen = () => { g.heard = now(); if (this.meeting) wire.word('code ' + this.meeting); if (document.hidden) wire.word('away'); };
     wire.onclose = () => { this.lost(g); this.guests.delete(g); };
     wire.onmessage = data => { g.heard = now(); if (g.id) this.receive(g.id, data); else if (g.early && !g.hello) g.hello = data.slice(0, CUT); };
     wire.onword = word => {
@@ -194,6 +196,8 @@ export class HostRoom {
     g.id = 0;
   }
 
+  invite(code) { this.meeting = code; if (code) this.tell('code ' + code); }
+
   tell(word) { for (const g of this.guests) g.wire.word(word); }
 
   // The game ends for everybody. atOnce: the page is going, nothing can wait.
@@ -209,6 +213,7 @@ export class HostRoom {
     if (atOnce) end(); else setTimeout(end, 500);
     this.x.rm_close(this.h);
     this.h = 0n;
+    this.onover();
   }
 
   // For the telemetry, once a second: like the server's own.

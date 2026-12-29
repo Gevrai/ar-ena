@@ -17,7 +17,13 @@ export const deviceName = () => load('name', '') || 'phone-' + device.slice(0, 4
 export const server = { up: false, onChange: () => {}, onBatch: () => {} };
 const pending = []; // errors from before the connection stood
 
+// Settled once it is known whether the server is there, or when it takes too long to matter.
+let answer;
+export const known = new Promise(done => { answer = done; });
+setTimeout(() => answer(), 1500);
+
 const setUp = up => {
+  answer();
   if (server.up === up) return;
   server.up = up;
   if (up) pending.splice(0).forEach(post);

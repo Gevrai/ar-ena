@@ -18,7 +18,7 @@ export const until = async (what, f, ms = 8000) => {
   }
 };
 
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 
 // Every first folder of the address (/a/, /b/) is its own copy of the site with its own API, which also proves that
 // all paths are relative. /static/ is like GitHub Pages: no API. realWasm: this file is served as track.wasm; without it, the page's stand-in answers.
