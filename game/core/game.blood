@@ -130,12 +130,12 @@ fn Game.forget_events(mut g: Game, n: u64) {
 
 pub fn number(slot: u32) -> i32 { if slot < NOBODY { slot.to_i32() } else { -1 } }
 
-/// Takes a free slot. During a round the new ball watches until the next one.
-pub fn Game.join(mut g: Game, bot: bool) -> Option<u32> {
+/// Takes a free slot, for a person (`level` 0) or a bot; an unknown level is an easy bot. During a round the new ball watches until the next one.
+pub fn Game.join(mut g: Game, level: u32) -> Option<u32> {
     for i in 0..SLOTS {
         if g.balls[i].used { continue }
         let nature = g.draw() >> 24
-        let b = Ball { used: true, bot, nature }
+        let b = Ball { used: true, level: if level <= 3 { level } else { 1 }, nature }
         if g.phase is .Lobby {
             g.seats = g.count() + 1
             g.enter(mut b)
@@ -217,7 +217,7 @@ fn Game.line_up(mut g: Game) {
         k += 1
         g.balls[i] = Ball {
             used: true,
-            bot: b.bot,
+            level: b.level,
             nature: b.nature,
             sx: b.sx,
             sz: b.sz,
@@ -245,7 +245,8 @@ pub fn Game.input(mut g: Game, slot: u32, x: f32, z: f32, buttons: u32) {
     b.sx = down(cx / size, STICK_GRID)
     b.sz = down(cz / size, STICK_GRID)
     let pressed = buttons & 1 == 1
-    if pressed && !b.held { b.want = REMEMBER }
+    // During the countdown a press is over before it counts, also when the button stays down.
+    if pressed && !b.held && !(g.phase is .Countdown) { b.want = REMEMBER }
     b.held = pressed
     g.balls[slot.to_u64()] = b
 }

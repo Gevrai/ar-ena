@@ -15,7 +15,8 @@ pub const NOBODY: u32 = 16
 @derive(Copy)
 pub struct Ball {
     pub used: bool = false
-    pub bot: bool = false
+    /// 0 a person, else how well the bot plays: 1 to 3.
+    pub level: u32 = 0
     pub state: State = State.Out
     pub lives: u32 = 0
     /// Steps left in the state.
@@ -45,6 +46,11 @@ pub struct Ball {
     /// Character of a bot, two bits each: bold, careful, slow, clumsy.
     pub nature: u32 = 0
     pub target: u32 = NOBODY
+    /// What a bot has decided and does in `plan_in` steps; 0 when nothing is planned.
+    pub plan_x: f32 = 0.0
+    pub plan_z: f32 = 0.0
+    pub plan_dash: bool = false
+    pub plan_in: u32 = 0
 }
 
 /// Grids: positions reach to 4, speeds to 8, both in 16 bits.
@@ -59,7 +65,7 @@ const FASTEST: f32 = 5.0
 pub fn near(v: f32, grid: f32) -> f32 { std.f32.floor(v * grid + 0.5) / grid }
 
 /// Towards zero, so that slow balls come to rest.
-fn down(v: f32, grid: f32) -> f32 { (v * grid).to_i32().to_f32() / grid }
+pub fn down(v: f32, grid: f32) -> f32 { (v * grid).to_i32().to_f32() / grid }
 
 fn Ball.limit(mut b: Ball) {
     let speed = length(b.vx, b.vz)

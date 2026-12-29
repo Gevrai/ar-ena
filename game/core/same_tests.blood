@@ -11,16 +11,16 @@ struct Same {
 }
 
 const PLAYS: [Same; 4] = [
-    Same { seed: 1, people: 0, bots: 2, sum: 2680065157 },
-    Same { seed: 2, people: 4, bots: 0, sum: 251272819 },
-    Same { seed: 3, people: 3, bots: 5, sum: 1793766008 },
-    Same { seed: 4, people: 2, bots: 14, sum: 2401921723 },
+    Same { seed: 1, people: 0, bots: 2, sum: 2042048080 },
+    Same { seed: 2, people: 4, bots: 0, sum: 3312750343 },
+    Same { seed: 3, people: 3, bots: 5, sum: 3613494388 },
+    Same { seed: 4, people: 2, bots: 14, sum: 2506180342 },
 ]
 
 priv fn checksum(p: Same) -> u32 {
     let g = Game.new(p.seed)
     for i in 0..p.people + p.bots {
-        let _ = g.join(i >= p.people)
+        let _ = g.join(if i < p.people { 0 } else { 1 + i % 3 })
     }
     let _ = g.start()
     let c = p.seed

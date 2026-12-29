@@ -65,7 +65,7 @@ pub fn Game.view(g: Game, mut out: [f32]) -> u32 {
         let at = 16 + i * 16
         let left = if b.state is .Protected { b.left.saturating_sub(LEAVE) } else { b.left }
         let values: [f32; 16] = [
-            1.0, if b.bot { 1.0 } else { 0.0 }, b.lives.to_f32(), code(b.state).to_f32(),
+            1.0, if b.level > 0 { 1.0 } else { 0.0 }, b.lives.to_f32(), code(b.state).to_f32(),
             b.x, b.y, b.z, b.vx, b.vy, b.vz, b.qx, b.qy, b.qz, b.qw,
             (1.0 - b.rest.to_f32() / rest).max(0.0), left.to_f32() / 60.0,
         ]
@@ -95,11 +95,11 @@ pub fn Game.take_events(mut g: Game, mut out: [f32]) -> u32 {
     n.to_u32()
 }
 
-const VERSION: u32 = 1
+const VERSION: u32 = 2
 /// Bytes before the slots, for each slot, and more for each bot and each changed number of `feel`.
 const HEAD: u64 = 21
 const SLOT: u64 = 31
-const BOT: u64 = 2
+const BOT: u64 = 5
 const CHANGE: u64 = 5
 /// Enough for every possible state.
 pub const MAX_STATE: u64 = HEAD + SLOTS * (SLOT + BOT) + TUNABLES * CHANGE
@@ -136,7 +136,7 @@ pub fn Game.save(g: Game, mut out: [u8]) -> u32 {
     let used: u32 = 0
     for i in 0..SLOTS {
         if g.balls[i].used {
-            size += if g.balls[i].bot { SLOT + BOT } else { SLOT }
+            size += if g.balls[i].level > 0 { SLOT + BOT } else { SLOT }
             used = used | (1u32 << i.to_u32())
         }
     }
@@ -172,7 +172,7 @@ pub fn Game.save(g: Game, mut out: [u8]) -> u32 {
 }
 
 fn Ball.save(b: Ball, mut out: [u8], mut at: u64) {
-    let marks = code(b.state) | (if b.bot { 8u32 } else { 0 }) | (if b.held { 16u32 } else { 0 })
+    let marks = code(b.state) | (if b.level > 0 { 8u32 } else { 0 }) | (if b.held { 16u32 } else { 0 })
     put(mut out, mut at, 1, marks)
     put(mut out, mut at, 1, b.lives)
     put(mut out, mut at, 2, b.left)
@@ -192,9 +192,12 @@ fn Ball.save(b: Ball, mut out: [u8], mut at: u64) {
     put(mut out, mut at, 1, b.rest)
     // A slot number needs 5 bits, the time of blame 7.
     put(mut out, mut at, 2, b.by | (b.by_left << 5))
-    if b.bot {
+    if b.level > 0 {
         put(mut out, mut at, 1, b.nature)
-        put(mut out, mut at, 1, b.target)
+        put(mut out, mut at, 1, b.target | (b.level << 5))
+        put(mut out, mut at, 1, near(b.plan_x * STICK_GRID, 1.0).to_i32().to_u32())
+        put(mut out, mut at, 1, near(b.plan_z * STICK_GRID, 1.0).to_i32().to_u32())
+        put(mut out, mut at, 1, b.plan_in | (if b.plan_dash { 128u32 } else { 0 }))
     }
 }
 
@@ -257,7 +260,7 @@ fn Ball.load(data: [u8], mut at: u64) -> Option<Ball> {
     let marks = get(data, mut at, 1)
     if marks >= 32 { return .None }
     let .Some(state) = state_of(marks & 7) else { return .None }
-    let b = Ball { used: true, bot: marks & 8 != 0, held: marks & 16 != 0, state }
+    let b = Ball { used: true, held: marks & 16 != 0, state }
     b.lives = get(data, mut at, 1)
     b.left = get(data, mut at, 2)
     b.x = get_grid(data, mut at, PLACE_GRID)
@@ -278,12 +281,21 @@ fn Ball.load(data: [u8], mut at: u64) -> Option<Ball> {
     let blame = get(data, mut at, 2)
     b.by = blame & 31
     b.by_left = blame >> 5
-    if b.bot {
+    if marks & 8 != 0 {
         b.nature = get(data, mut at, 1)
-        b.target = get(data, mut at, 1)
+        let mixed = get(data, mut at, 1)
+        b.target = mixed & 31
+        b.level = mixed >> 5
+        if b.level < 1 || b.level > 3 { return .None }
+        b.plan_x = get(data, mut at, 1).to_i8().to_f32() / STICK_GRID
+        b.plan_z = get(data, mut at, 1).to_i8().to_f32() / STICK_GRID
+        let plan = get(data, mut at, 1)
+        b.plan_in = plan & 127
+        b.plan_dash = plan >= 128
     }
     let turn = b.qx * b.qx + b.qy * b.qy + b.qz * b.qz + b.qw * b.qw
     let good = b.lives <= 9 && b.left <= 3600 && turn > 0.99 && turn < 1.01 && length(b.sx, b.sz) <= 1.001
+        && length(b.plan_x, b.plan_z) <= 1.001 && b.plan_in <= 60
         && length(b.vx, b.vz) <= FASTEST + 0.01 && b.x.abs() < 3.99 && b.y.abs() < 3.99 && b.z.abs() < 3.99
         && b.want <= REMEMBER && b.dash <= 60 && b.rest <= 240 && b.by <= NOBODY && b.by_left <= BLAME
         && b.target <= NOBODY && (b.y > 0.0 || !(state is .Playing | .Protected))

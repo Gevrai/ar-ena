@@ -17,8 +17,15 @@ from the same workspace. `wasm/` holds the exports that `docs/plan.md` describes
   more of the speed. At most 128 events wait; older ones are dropped.
 - **`gm_load`** keeps waiting events. A page that goes back in time and plays on gets events twice; the tick tells.
 - **Protection** may last up to 1 s longer while inside another ball. A protected ball passes through others.
-- **State size**: 21 bytes, 31 for each person, 33 for each bot, 5 for each changed number.
+- **State size**: 21 bytes, 31 for each person, 36 for each bot, 5 for each changed number.
+- **A dash pressed in the countdown** is forgotten, also when the button is still held at the start.
+- **`gm_view` doesn't show a bot's level**: all 16 values of a slot are taken.
 - **Steps**: at most 3600 in one `gm_step`.
+
+## Bots
+Levels 1 to 3 in `core/bots.blood` differ in time to react, aim, and how many chances to dash or step aside they take.
+Their balls are the same as a person's. `node bench.mjs --duels 1000` measures them with a scripted player; how it
+plays stands above `person` in `bench.mjs`. Another script gives other numbers.
 
 ## Numbers for `gm_tune`
 Lengths in starting radii of the arena, times in seconds.
