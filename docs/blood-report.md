@@ -287,3 +287,7 @@ About 950 lines of Blood with 24 of tests render 23 sounds for six themes and a 
 8 minutes from start to green. 38.6 kB, 17.4 kB gzipped; one theme takes 85 to 160 ms in Node on this machine.
 - 2 refused checks: `str` in a `Copy` struct; a temporary passed to a `mut` parameter. One index out of bounds, found by its trap.
 - Loudness of the same sound is within 0.9 dB across the themes. Measured only: nobody had listened when this was written.
+
+## 2026-12-29: theme Haunted night (Sonnet 5.6)
+462 lines, 6.9 kB more to download, at most 15,200 triangles of the arena, about 14 minutes of work. Refused once: a closure that
+is stored can't capture.
