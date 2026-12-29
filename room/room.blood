@@ -88,7 +88,7 @@ pub fn Room.new(code: str, seed: u32) -> Room {
     }
     Room {
         code: code.clone(),
-        game: game.Game.new(seed),
+        game: new_game(seed),
         seats,
         host: -1,
         diameter_cm: 24.0,
@@ -161,7 +161,7 @@ priv fn take_color(mut r: Room, slot: u64, color: u32) -> bool {
 }
 
 priv fn free_seat(mut r: Room, slot: u64) {
-    r.game.leave(slot.to_u32())
+    free_ball(mut r.game, slot.to_u32())
     if r.seats[slot].sitter is .Person && r.people() == 1 { r.empty_since = r.now }
     r.seats[slot] = Seat {}
     r.news = true
@@ -315,7 +315,7 @@ priv fn hear_wish(mut r: Room, slot: u64, wish: Wish) {
     if whole(wish.lives, 1, 9) is .Some(n) { set_lives(mut r.game, n) }
     if is_lobby(r.game) || wish.start is .Some(true) && !is_playing(r.game) { set_bots(mut r) }
     if wish.start is .Some(true) {
-        let _ = r.game.start()
+        start_round(mut r.game)
     } else if wish.lobby is .Some(true) {
         back_to_lobby(mut r.game)
     }
@@ -333,7 +333,7 @@ priv fn hear(mut r: Room, peer: u32, m: [u8], mut outs: Vec<Out>) -> bool {
         hear_wish(mut r, slot, wish)
         true
     } else if m[0] == PING && m.len() == 9 {
-        outs.push(Out { peer, data: pong_message(m, r.game.tick) })
+        outs.push(Out { peer, data: pong_message(m, tick_of(r.game)) })
         true
     } else {
         false
@@ -391,10 +391,10 @@ priv fn advance(mut r: Room, mut outs: Vec<Out>) {
         if r.seats[i].sitter is .Person {
             let buttons = buttons_of(mut r.seats[i])
             let input = r.seats[i].input
-            r.game.input(i.to_u32(), input.x, input.z, buttons)
+            steer(mut r.game, i.to_u32(), input.x, input.z, buttons)
         }
     }
-    r.game.step()
+    step_game(mut r.game)
     r.events.append_copy(news_of(mut r.game))
     if r.news && r.now % LIST_PACE == 0 {
         r.news = false
