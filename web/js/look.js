@@ -12,7 +12,7 @@ import { Builder, CORNER, EFFECT } from './look-build.js';
 import * as glsl from './look-shaders.js';
 
 // Kinds of things and looks of a mark, as the core numbers them ("Things, settled" in docs/plan.md).
-export const KINDS = { hill: 1, loose: 2, ring: 3, mark: 4, line: 5, boards: 6, dome: 7, wall: 8, goal: 9, paddle: 10, piece: 11 };
+export const KINDS = { hill: 1, loose: 2, ring: 3, mark: 4, line: 5, boards: 6, dome: 7, wall: 8, goal: 9, paddle: 10, piece: 11, post: 12 };
 export const LOOKS = { plain: 0, bomb: 1, crown: 2, it: 3, zombie: 4 };
 export const THING = 12; // numbers of one, as gm_things gives them; the last one of a goal, wall or paddle is its turn about the upright axis
 const USUAL = 'neon'; // the theme for a minigame that names none, or one that isn't there

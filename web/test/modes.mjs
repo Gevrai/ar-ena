@@ -517,7 +517,7 @@ for (const key of Object.keys(NAMES).filter(has)) {
       await p.click('go');
       await is(p, 2);
       if (key === 'hoops') {
-        assert.equal((await marks(p, RINGS)).length, 3);
+        assert.equal((await marks(p, RINGS)).length, 1);
         await sleep(500); await shot(p, `${name}-hoops-hand`);
         await throwOne(p, `${name}-hoops-charge`);
         await sleep(300); await shot(p, `${name}-hoops-thrown`);

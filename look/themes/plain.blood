@@ -19,6 +19,8 @@ pub const PADDLE: u32 = 10
 /// Clutter: something solid and low in the way, a disc, a long one with round ends, or a crate. Its top has another colour than
 /// its sides, so that nobody takes it for a ball.
 pub const PIECE: u32 = 11
+/// Slim and upright, from the ground to what it holds.
+pub const POST: u32 = 12
 /// Marks (4 in the core) have a number for each state. From BOMB on they are built around a ball, whose radius is every
 /// half size; COIN fills its box.
 pub const MARK: u32 = 64
@@ -40,7 +42,8 @@ pub fn plain(t: Theme, kind: u32, mut m: shape.Mesh) {
         HILL => hill(t, mut m)
         LINE => line(t, mut m)
         COIN => coin(mut m)
-        RING => hoop(t, mut m)
+        RING => hoop(mut m)
+        POST => post(mut m)
         GOAL => goal(t, mut m)
         PADDLE => paddle(mut m)
         PLACE => place(mut m)
@@ -108,29 +111,18 @@ fn place(mut m: shape.Mesh) {
     m.cap(edge, shape.high_step(-0.05, 0.005, -1.0))
 }
 
-/// The ring follows the box, its net hangs below.
-fn hoop(t: Theme, mut m: shape.Mesh) {
+/// The basket's own colours, the same in every theme: whoever has seen it once knows its size again.
+const BASKET: u32 = 0xff5a1c
+const NET: u32 = 0xffffff
+
+/// The ring follows the box, its net hangs below. What holds it up are posts.
+fn hoop(mut m: shape.Mesh) {
     let edge = m.edge()
-    m.ink(t.glow, shape.GLOW, 0.0)
     // Offsets are for a tube of 0.02; the page scales them to the ring's own.
+    m.ink(shape.color(BASKET), shape.GLOSS, 0.0)
     m.bar(edge, shape.step(-0.02, 0.0), 0.02, m.pick(5, 6, 8), false)
-    // A pole behind it, down to the platform.
-    m.ink(t.trim, shape.GLOSS, 0.0)
-    let sides = m.pick(5, 6, 8)
-    let before: (u16, u16) = (0, 0)
-    for k in 0..=sides {
-        let (s, c) = std.f32.sin_cos((k % sides).to_f32() / sides.to_f32() * std.f32.TAU)
-        let n = shape.at(c, 0.0, s)
-        let hang = shape.Spot { fz: -1.0, uz: -1.0, off: shape.at(c * 0.009, 0.0, s * 0.009 - 0.008) }
-        let high = m.spot(hang, n)
-        m.material = shape.GLOSS + shape.STANDS
-        let low = m.spot(hang, n)
-        m.material = shape.GLOSS
-        if k > 0 { m.face4(before.0, before.1, high, low) }
-        before = (low, high)
-    }
     m.part = shape.CLEAR_PART
-    m.ink(t.glow, shape.CLEAR, 0.7)
+    m.ink(shape.color(NET), shape.CLEAR, 0.8)
     // Threads that cross, narrower below. They keep to the edge, so they fit any ring.
     let n: u64 = m.pick(12, 18, 24).to_u64()
     let rows = 4u64
@@ -141,6 +133,18 @@ fn hoop(t: Theme, mut m: shape.Mesh) {
             }
         }
     }
+}
+
+/// Five stripes of the same height, so that the eye can count how high something is, and a foot that shows where it stands.
+fn post(mut m: shape.Mesh) {
+    let edge = shape.stations(m.pick(2, 2, 3), 1, 1)
+    for k in 0u32..5 {
+        m.ink(shape.color(if k % 2 == 0 { NET } else { BASKET }), shape.GLOSS, 0.0)
+        let low = k.to_f32() * 0.4 - 1.0
+        m.sweep(edge, [shape.high_step(0.0, 0.0, low), shape.high_step(0.0, 0.0, low + 0.4)], false)
+    }
+    m.ink(shape.color(BASKET), shape.GLOSS, 0.0)
+    m.sweep(edge, [shape.high_step(0.025, 0.0, -1.0), shape.high_step(0.025, 0.012, -1.0), shape.high_step(0.0, 0.02, -1.0)], false)
 }
 
 fn thread(mut m: shape.Mesh, k: u64, row: u64, lean: u64, n: u64, rows: u64) {

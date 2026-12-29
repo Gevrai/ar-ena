@@ -8,6 +8,8 @@ pub enum What {
     Landing
     /// Ball `one` fell through ring number `other`, from above.
     Through
+    /// Ball `one` touches the tube of ring number `other`.
+    Rim
 }
 
 /// What the world has to tell after a move; the rules decide what it means.
@@ -75,8 +77,11 @@ pub fn travel(mut bodies: Vec<Body>, blocks: Vec<Block>, rings: Vec<Ring>, wall:
             for k in 1..blocks.len() {
                 let _ = bodies[i].rest_on(blocks[k], feel.radius * bodies[i].size)
             }
-            for ring in rings {
-                bodies[i].meet_ring(ring, feel.radius * bodies[i].size, feel.loose_bounce)
+            for k in 0..rings.len() {
+                let into = bodies[i].meet_ring(rings[k], feel.radius * bodies[i].size, feel.loose_bounce)
+                if into < 0.0 && reports.len() < MOST_REPORTS {
+                    reports.push(Report { what: .Rim, one: i, other: k, speed: -into, x: bodies[i].x, y: bodies[i].y, z: bodies[i].z })
+                }
             }
             if wall is .Some(shape) && bodies[i].fenced { bodies[i].fence(shape, feel.wall_bounce) }
         }

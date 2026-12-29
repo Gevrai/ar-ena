@@ -26,6 +26,14 @@ Not king of the hill, whose hill moves and needs the room. One can jump onto a p
   play"
 - **King of the hill**: "a kind of the hill type game where you jump on platforms and need to stay for a time"
 
+**As it is now (2026-12-29, after the user had played it; the numbers are open to change)**: one ring for everybody, in the middle, in
+the same orange in every theme, on three striped posts that stand on the ground. Why it was hard to see how far the rings were: they were
+three sizes, so small could mean far; nothing visible led from them to the ground; and they glowed evenly, without light and shade. Now
+there is one size to get used to, stripes of equal height, feet on the ground, a ring on the ground straight below and a dotted plumb
+line under the own ball. Three posts, since a backboard has a front, and a pole in the middle would be where the ball comes down.
+A basket gives 1 point, 1 more without touching the ring, and 1 more if the last throw went in too. The ring stays where it is. On a
+large arena ring and posts are up to 2.5 times larger. It needs only the ground, no platform.
+
 ## Chosen by the user from the suggestions, with changes, 2026-12-29
 - **Hot bomb**: one ball is the bomb and passes it on by touching, before it blows up. "funny, shouldn't be too long".
 - **Crown**: holding the crown scores, a hard hit makes the holder drop it.

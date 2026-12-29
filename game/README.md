@@ -169,7 +169,7 @@ What happens in several phases at once, or a round that never ends, is the usual
 | Throwing | `m.controls = USES_THROW` and `m.throw`: balls in hand, throws in a round, speed, lift, closed ring, bounce, rolling (`core/throw.blood`). The rest comes by itself, see "Throwing" |
 | Standing over the arena | the closed ring of `clear: 0.0` already refuses a phone above the platform; below 0 it refuses none |
 | Loose balls | `g.loose[k]` with the body `g.bodies[SLOTS + k]`; to take one away, set its `y` below -1 in `play`; a mode's own ball is kept in by boards only once `landed` is true; `g.add_ball(..)`, `state` for a mark of your own, `g.is_still()`. After `play` places in the list change, `id` doesn't. A state from another phone can hold any loose balls, or none: look before `g.loose[0]` |
-| A ring in the air | `Thing { kind: RING, ring: true, y: .., high: tube, .. }`; `for p in g.passes`: ball `p.ball` fell through `things[p.ring]` |
+| A ring in the air | `Thing { kind: RING, ring: true, y: .., high: tube, .. }`; `for p in g.passes`: ball `p.ball` fell through `things[p.ring]`; `for p in g.rims`: it hit that ring's tube. What stands under it is a `POST`, a solid disc with the ring's `y` as its `high`. Example: `hoops_show` |
 | Turns | `g.give_turn(slot, seconds)`, `g.turn`, `g.turn_left`; with a turn given only that one can throw |
 | Teams | `m.teams = true`; `g.side(i) == g.side(j)` |
 | Several rounds | `m.rounds = 3`, or 0: as many as players, and `g.turn` is somebody else at the start of each. Points stay, the most win in the end. `m.enough` ends a series early, `m.extra` adds rounds while the lead is shared |
@@ -300,7 +300,7 @@ What `docs/plan.md` leaves to the core:
   (half sizes: its outer edge, and half its thickness), 4 mark (bomb, crown, "it", a coin; floats over its owner), 5 the line
   around the platform behind which one throws, 6 boards around the platform, 7 dome (y half size: half its height; the
   floor is `height * (1 - (out / half width)^2)`; state 1: `height * (1 - (z / half length)^2)`), 8 wall, 9 goal (state 1:
-  closed; progress: lives left; half sizes: half the goal's width, and its depth), 10 paddle, 11 clutter. The twelfth value of a
+  closed; progress: lives left; half sizes: half the goal's width, and its depth), 10 paddle, 11 clutter, 12 a slim post. The twelfth value of a
   thing, but a loose ball, is its turn around the upright axis: its x half size lies along (cos, 0, sin).
 - **Events**: 10 to 29 the mode's, 30 throw (strength), 31 turn of a slot, 32 a round of a series is over (slot: who won it),
   33 a press of the hit button that met something (slot: whose, strength: how well), 34 held too long, nothing thrown.
