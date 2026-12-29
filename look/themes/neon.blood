@@ -74,16 +74,18 @@ fn neon_thing(kind: u32, mut m: shape.Mesh) -> bool {
 
 const NEON_SHADER: str = r#"
 vec3 rimc(vec2 p) { return mix(S(.1, .88, 1.), S(1., .18, .72), smoothstep(.15, .85, .5 + .5 * dot(normalize(p / arena.xy + 1e-4), vec2(.75, .66)))); }
+vec4 paint(vec2 p) {
+  float d = edge(p); vec2 q = p * 5.; const vec2 s = vec2(1., 1.7320508); vec4 hc = floor(vec4(q, q - vec2(.5, 1.)) / s.xyxy) + .5, h = vec4(q - hc.xy * s, q - (hc.zw + .5) * s);
+  bool one = dot(h.xy, h.xy) < dot(h.zw, h.zw); vec2 g = abs(one ? h.xy : h.zw), id = one ? hc.xy : hc.zw + 9.; float e6 = .5 - max(dot(g, s * .5), g.x), n6 = fract(sin(dot(id, vec2(12.9, 78.2))) * 43758.5), f = fwidth(e6);
+  float out1 = clamp(1. + d, 0., 1.); vec3 k = mix(S(.035, .045, .13), S(.085, .06, .21), out1) * (.75 + .5 * n6), l = mix(S(.1, .5, 1.), S(.75, .2, .95), .5 + .5 * dot(p / arena.xy, vec2(.6, .5)));
+  k += l * (smoothstep(.016 + f, .012, e6) * .34 * min(1., .03 / f) + smoothstep(.16, 0., e6) * .035) * (.35 + .65 * smoothstep(.2, 1., out1));
+  f = fwidth(d); k += l * .5 * smoothstep(.003 + f, .003, abs(d + .07));
+  vec3 all = k * 1.25 + rimc(p) * (exp(d * 16.) * .55 + exp(d * 4.5) * .1); const vec3 even = vec3(.3333);
+  return vec4(all, dot(k, even) * .35 / max(dot(all, even), 1e-4)); // how much of it a shadow takes away
+}
+vec3 shine(vec4 k, vec3 N, vec3 v) { return k.rgb * (1. - k.a * (1. - sun(p, N))) * open(p) + window(reflect(-v, N)) * .1 * (1. - dark) + fres(N, v) * skyCol * .5; }
 vec3 surface(int m, vec3 N, vec3 v) {
   float nv = abs(dot(N, v));
-  if (m == 8) {
-    float d = edge(p.xz); vec2 q = p.xz * 5.; const vec2 s = vec2(1., 1.7320508); vec4 hc = floor(vec4(q, q - vec2(.5, 1.)) / s.xyxy) + .5, h = vec4(q - hc.xy * s, q - (hc.zw + .5) * s);
-    bool one = dot(h.xy, h.xy) < dot(h.zw, h.zw); vec2 g = abs(one ? h.xy : h.zw), id = one ? hc.xy : hc.zw + 9.; float e6 = .5 - max(dot(g, s * .5), g.x), n6 = fract(sin(dot(id, vec2(12.9, 78.2))) * 43758.5), f = fwidth(e6);
-    float out1 = clamp(1. + d, 0., 1.); vec3 k = mix(S(.035, .045, .13), S(.085, .06, .21), out1) * (.75 + .5 * n6), l = mix(S(.1, .5, 1.), S(.75, .2, .95), .5 + .5 * dot(p.xz / arena.xy, vec2(.6, .5)));
-    k += l * (smoothstep(.016 + f, .012, e6) * .34 * min(1., .03 / f) + smoothstep(.16, 0., e6) * .035) * (.35 + .65 * smoothstep(.2, 1., out1));
-    f = fwidth(d); k += l * .5 * smoothstep(.003 + f, .003, abs(d + .07));
-    k = k * (.9 + .35 * sun(p, N)) + rimc(p.xz) * (exp(d * 16.) * .55 + exp(d * 4.5) * .1); return k * open(p) + window(reflect(-v, N)) * .1 * (1. - dark) + fres(N, v) * skyCol * .5;
-  }
   if (m == 9) return mix(rimc(p.xz), vec3(1.), pow(nv, 2.5) * .75) * 1.2;
   if (m == 10) return lit(c, N, sun(p, N), open(p)) + rimc(p.xz) * exp(p.y * 26.) * .8 + window(reflect(-v, N)) * .12 * (1. - dark);
   if (m == 11) { add = 1.; A = pow(nv, 3.5) * e; return rimc(p.xz); }

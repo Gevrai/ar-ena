@@ -101,3 +101,44 @@ export class Background {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 }
+
+// A picture that the graphics chip paints in pieces, some in each frame, so that nobody has to wait for it. The one that was
+// finished last stays in use meanwhile. mips: it is seen from far, too; most: how much is done for a view at a slant, 1 to 16.
+export const PIECE = 128;
+export class Sheet {
+  constructor(gl, mips, most) { Object.assign(this, { gl, mips, most, seen: null, at: 0, back: null, open: false }); }
+
+  // Begins another one, unless it is the same as the last one. values: whatever belongs to it.
+  want(key, w, h, values) {
+    if (this.open || key === this.key) return;
+    const { gl } = this;
+    this.key = key; this.open = true; this.at = 0;
+    let b = this.back;
+    if (!b || b.w !== w || b.h !== h) {
+      this.dropOne(b);
+      b = this.back = { w, h, t: gl.createTexture(), f: gl.createFramebuffer() };
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, b.t);
+      gl.texStorage2D(gl.TEXTURE_2D, this.mips ? 1 + Math.floor(Math.log2(Math.max(w, h))) : 1, gl.RGBA8, w, h);
+      for (const [k, v] of [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_MIN_FILTER, this.mips ? (this.most > 1 ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR_MIPMAP_NEAREST) : gl.LINEAR]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+      const e = this.mips && gl.getExtension('EXT_texture_filter_anisotropic');
+      if (e && this.most > 1) gl.texParameterf(gl.TEXTURE_2D, e.TEXTURE_MAX_ANISOTROPY_EXT, this.most);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, b.f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, b.t, 0);
+    }
+    b.values = values;
+  }
+
+  // Paints some pieces; draw() covers the target. Leaves its own framebuffer and viewport bound.
+  paint(pieces, draw) {
+    const { gl, back: b } = this, wide = Math.ceil(b.w / PIECE), all = wide * Math.ceil(b.h / PIECE);
+    gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE); gl.bindVertexArray(null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, b.f); gl.viewport(0, 0, b.w, b.h); gl.enable(gl.SCISSOR_TEST);
+    for (; pieces > 0 && this.at < all; pieces--, this.at++) { gl.scissor(this.at % wide * PIECE, Math.floor(this.at / wide) * PIECE, PIECE, PIECE); draw(); }
+    gl.disable(gl.SCISSOR_TEST);
+    if (this.at < all) return;
+    if (this.mips) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, b.t); gl.generateMipmap(gl.TEXTURE_2D); }
+    this.open = false; this.back = this.seen; this.seen = b;
+  }
+
+  dropOne(b) { if (b) { this.gl.deleteTexture(b.t); this.gl.deleteFramebuffer(b.f); } }
+  drop() { this.dropOne(this.back); this.dropOne(this.seen); this.back = this.seen = null; this.open = false; }
+}

@@ -411,26 +411,28 @@ fn haunt_dot(mut m: shape.Mesh, around: f32, up: f32, wide: f32) {
 
 const HAUNT_SHADER: str = r#"
 float haunt_hash(vec2 g) { return fract(sin(dot(g, vec2(127.1, 311.7))) * 43758.5453); }
+vec4 paint(vec2 p) { // worn paving, moss in the joints and from the edge inwards
+  vec4 t = tile(p * .55), fine = tile(p * 1.9);
+  vec2 q = p + (vec2(t.r, tile(p.yx * .55 + .37).r) - .5) * .16;
+  float row = floor(q.y / .36); vec2 u = vec2(q.x / .5 + haunt_hash(vec2(row, 1.)), q.y / .36), g = floor(u), f = fract(u) - .5;
+  vec2 d = (.5 - abs(f)) * vec2(.5, .36); float joint = min(d.x, d.y), aa = fwidth(p.x) + fwidth(p.y);
+  float h = haunt_hash(g), in_ = -edge(p);
+  vec3 k = mix(S(.74, .73, .73), S(.79, .76, .71), h) * (.93 + .14 * haunt_hash(g + 5.));
+  k *= .9 + .22 * fine.g;
+  k *= mix(.93, 1.04, smoothstep(.3, .7, t.r));
+  k = mix(k, k * .55, (1. - smoothstep(.006, .009 + aa, joint)) * .8);
+  k = mix(k, k * 1.12, (1. - smoothstep(0., .02, abs(joint - .022))) * step(0., f.y - f.x) * .6);
+  float wet = tile(p * .9 + .2).r;
+  float moss = smoothstep(.56, .68, wet + .45 * exp(-max(in_, 0.) * 9.) - .12 + .3 * exp(-joint * 45.) - .06);
+  vec3 green = mix(S(.40, .49, .27), S(.56, .62, .34), fine.g);
+  k = mix(k, green, moss * .85);
+  // the rim of the slab, pale all around
+  k = mix(k, S(.86, .86, .88) * (.9 + .2 * fine.g), 1. - smoothstep(.022, .022 + aa, in_));
+  return vec4(k, 1.);
+}
+vec3 shine(vec4 k, vec3 N, vec3 v) { return lit(k.rgb, N, sun(p, N), open(p)); }
 vec3 surface(int m, vec3 N, vec3 v) {
-  float s = sun(p, N), a = open(p); vec4 t = tile(p.xz * .55), fine = tile(p.xz * 1.9);
-  if (m == 8) { // worn paving, moss in the joints and from the edge inwards
-    vec2 q = p.xz + (vec2(t.r, tile(p.zx * .55 + .37).r) - .5) * .16;
-    float row = floor(q.y / .36); vec2 u = vec2(q.x / .5 + haunt_hash(vec2(row, 1.)), q.y / .36), g = floor(u), f = fract(u) - .5;
-    vec2 d = (.5 - abs(f)) * vec2(.5, .36); float joint = min(d.x, d.y), aa = fwidth(p.x) + fwidth(p.z);
-    float h = haunt_hash(g), in_ = -edge(p.xz);
-    vec3 k = mix(S(.74, .73, .73), S(.79, .76, .71), h) * (.93 + .14 * haunt_hash(g + 5.));
-    k *= .9 + .22 * fine.g;
-    k *= mix(.93, 1.04, smoothstep(.3, .7, t.r));
-    k = mix(k, k * .55, (1. - smoothstep(.006, .009 + aa, joint)) * .8);
-    k = mix(k, k * 1.12, (1. - smoothstep(0., .02, abs(joint - .022))) * step(0., f.y - f.x) * .6);
-    float wet = tile(p.xz * .9 + .2).r;
-    float moss = smoothstep(.56, .68, wet + .45 * exp(-max(in_, 0.) * 9.) - .12 + .3 * exp(-joint * 45.) - .06);
-    vec3 green = mix(S(.40, .49, .27), S(.56, .62, .34), fine.g);
-    k = mix(k, green, moss * .85);
-    // the rim of the slab, pale all around
-    k = mix(k, S(.86, .86, .88) * (.9 + .2 * fine.g), 1. - smoothstep(.022, .022 + aa, in_));
-    return lit(k, N, s, a);
-  }
+  float s = sun(p, N), a = open(p);
   vec2 dd = abs(p.xz) - (arena.xy - arena.z); float r = max(length(dd), 1e-3), w = dd.x > 0. && dd.y > 0. ? atan(dd.y, dd.x) * r : dd.x > 0. ? dd.y : 1.5708 * dd.y - dd.x;
   if (m == 9) { // blocks under the slab, moss hanging over them
     float course = step(-.084, p.y), x = w / .23 + course * .5, f = fwidth(w) / .23;

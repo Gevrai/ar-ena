@@ -128,5 +128,6 @@ const loop = now => {
   requestAnimationFrame(loop);
 };
 window.look = look;
+window.picture = () => draw(t * 1000, t); // for tests: the same picture once more
 window.again = () => { window.done = false; window.shown = 0; t = 0; requestAnimationFrame(loop); }; // for tests: another still picture
 requestAnimationFrame(loop);

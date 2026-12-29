@@ -257,19 +257,20 @@ vec3 sprinkles(vec3 k, vec2 x, float keep) {
   float t = floor(j * 5.); vec3 s = t < 1. ? S(1., .30, .50) : t < 2. ? S(1., .76, .18) : t < 3. ? S(.22, .74, .64) : t < 4. ? S(.42, .50, .94) : S(1., .98, .93);
   return mix(k, s, smoothstep(.075 + f * .6, .075 - f * .4, d));
 }
+vec4 paint(vec2 p) {
+  float d = -edge(p); vec3 k = mix(S(1., .83, .87), S(1., .755, .815), smoothstep(.3, .7, tile(p * .55).r));
+  // a thin line of cream in the middle, sprinkles towards the edge
+  float an = atan(p.y, p.x), r = length(p) - .3 - .02 * cos(an * 12.), f = fwidth(r) + .001;
+  k = mix(k, S(1., .97, .95), smoothstep(.009 + f, .009, abs(r)));
+  k = sprinkles(k, p, .7 * smoothstep(.42, .14, d) * step(.075, d));
+  return vec4(k * mix(.86, 1., smoothstep(.03, .09, d)), tile(p * .4).r);
+}
+vec3 shine(vec4 k, vec3 N, vec3 v) {
+  vec3 q = normalize(reflect(-v, N) + vec3(k.a - .5, 0., .5 - k.a) * .09);
+  return lit(k.rgb, N, sun(p, N), open(p)) + (window(q) * .17 + fres(N, v) * .12) * sunCol * mix(1., .6, dark);
+}
 vec3 surface(int m, vec3 N, vec3 v) {
   float s = sun(p, N), a = open(p); vec3 q = reflect(-v, N);
-  if (m == 8) {
-    vec4 t = tile(p.xz * .55); float d = -edge(p.xz);
-    vec3 k = mix(S(1., .83, .87), S(1., .755, .815), smoothstep(.3, .7, t.r));
-    // a thin line of cream in the middle, sprinkles towards the edge
-    float an = atan(p.z, p.x), r = length(p.xz) - .3 - .02 * cos(an * 12.), f = fwidth(r) + .001;
-    k = mix(k, S(1., .97, .95), smoothstep(.009 + f, .009, abs(r)));
-    k = sprinkles(k, p.xz, .7 * smoothstep(.42, .14, d) * step(.075, d));
-    k *= mix(.86, 1., smoothstep(.03, .09, d));
-    vec3 wave = vec3(tile(p.xz * .4).r - .5, 0., tile(p.xz * .4 + .5).r - .5) * .09;
-    return lit(k, N, s, a) + (window(normalize(q + wave)) * .17 + fres(N, v) * .12) * sunCol * mix(1., .6, dark);
-  }
   if (m == 9) {
     vec2 d = abs(p.xz) - (arena.xy - arena.z); float r = max(length(d), 1e-3), w = d.x > 0. && d.y > 0. ? atan(d.y, d.x) * r : d.x > 0. ? d.y : 1.5708 * d.y - d.x;
     float cell = w / .09, h = dice(vec2(floor(cell), 3.)), x = (fract(cell) - .5) * .09, half_ = .019 + .009 * dice(vec2(floor(cell), 8.));
