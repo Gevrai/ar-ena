@@ -74,6 +74,7 @@ priv fn refused_of(t: Table, peer: u32) -> str {
 priv fn nothing_listed() -> Listing {
     Listing {
         host: -9,
+        theme: "",
         mode: 99,
         option: 99,
         length_cm: 0.0,
@@ -614,6 +615,21 @@ test "a minigame brings its size until the host sets one, and again when asked" 
     let own = list_of(mut t, 2)
     assert own.length_cm == 24.0 && own.width_cm == 24.0 && own.corners == 1.0 && own.own_size
     assert t.hub.rooms[0].game.long == 1.0
+}
+
+test "the host picks a theme for everybody, or leaves it to the minigame; nothing but a key gets through" {
+    let (t, _) = full_table(3)
+    assert list_of(mut t, 2).theme == ""
+    say(mut t, 1, WISH, "{\"theme\":\"ice\"}")
+    assert list_of(mut t, 2).theme == "ice"
+    say(mut t, 2, WISH, "{\"theme\":\"wood\"}")
+    for junk in ["\"Ice\"", "\"a b\"", "\"<b>\"", "\"abcdefghijklmnopq\"", "7", "null", "\"\\u00e9\""] {
+        say(mut t, 1, WISH, "{\"theme\":${junk}}")
+    }
+    say(mut t, 1, WISH, "{\"mode\":1}")
+    assert list_of(mut t, 2).theme == "ice"
+    say(mut t, 1, WISH, "{\"theme\":\"\"}")
+    assert list_of(mut t, 2).theme == ""
 }
 
 test "during a round the minigame stays; a new size counts from the next one on" {
