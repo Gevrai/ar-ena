@@ -65,3 +65,10 @@ decided. Never delete an entry; write a new one that replaces it.
 - Proposed order (orchestrator), after the mirrored-code fix because it touches the same files: 1. the accelerometer
   and the last speed to bridge short losses, up to about 0.3 s; 2. following details on the table around the tracker,
   in Blood. A full map of the room as in ARCore is not planned.
+
+## 2026-12-29 — First playable version (orchestrator, open to the user's veto)
+- **The round pauses** when the arena is lost or out of the picture for 2 seconds, or the menu is open, as long as it
+  is only against bots. With other people it can't pause.
+- **Bots get levels of skill**, easy by default: a scripted player who reacts in 0.25 s won only 4 to 10 of 100
+  one-on-one rounds against the first bots.
+- **A dash pressed during the countdown is ignored**, in the core and not only in the page.
