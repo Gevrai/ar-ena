@@ -1,0 +1,95 @@
+namespace room_wasm
+
+// The hub with one room for a host's phone, as JavaScript calls it: docs/plan.md, "Phone to phone". What other phones
+// send comes in here unread, and a trap would end the game for everybody, so everything is checked first.
+// Blood lets only the tests' own bodies call an export, so those that their helpers need are plain functions too.
+
+/// In front of every message from `rm_take`: the connection (u32) and its flags (u8).
+pub const HEAD: u64 = 5
+/// Out of date as soon as the next one is there; may be left out for a slow connection.
+pub const FLEETING: u8 = 1
+/// The connection ends after this one. Without content it only ends it.
+pub const LAST: u8 = 2
+
+struct Desk {
+    hub: room.Hub
+    /// Messages not taken yet, the next one last.
+    waiting: Vec<room.Out>
+}
+
+/// The seed isn't needed: the room takes its luck from the `chance` of the one who opens it.
+@export("rm_open")
+pub fn rm_open(_seed: u32) -> u64 { std.hot.try_box_new(Desk { hub: room.Hub.new(1), waiting: [] }).ok() ?? 0 }
+
+@export("rm_close")
+pub fn rm_close(h: u64) {
+    let _ = std.hot.try_box_drop<Desk>(h)
+}
+
+@export("rm_connect")
+pub fn rm_connect(h: u64, peer: u32, code: [u8], chance: [u8]) -> u32 { connect(h, peer, code, chance) }
+
+priv fn connect(h: u64, peer: u32, code: [u8], chance: [u8]) -> u32 {
+    if peer == 0 || chance.len() < room.CHANCE || code.len() > 16 { return 0 }
+    let wanted = std.text.from_utf8_slice(code) catch { std.Malformed { .. } => return 0 }
+    let .Some(d) = std.hot.try_box_take<Desk>(h) else { return 0 }
+    d.hub.open(peer, wanted, chance)
+    let _ = std.hot.try_box_put(h, move d)
+    1
+}
+
+@export("rm_gone")
+pub fn rm_gone(h: u64, peer: u32) { gone(h, peer) }
+
+priv fn gone(h: u64, peer: u32) {
+    let _ = std.hot.try_with_box_mut<Desk, ()>(h) { d => d.hub.gone(peer) }
+}
+
+@export("rm_receive")
+pub fn rm_receive(h: u64, peer: u32, data: [u8]) { receive(h, peer, data) }
+
+priv fn receive(h: u64, peer: u32, data: [u8]) {
+    let .Some(d) = std.hot.try_box_take<Desk>(h) else { return }
+    d.hub.receive(peer, data)
+    let _ = std.hot.try_box_put(h, move d)
+}
+
+/// Returns the number of steps made.
+@export("rm_step")
+pub fn rm_step(h: u64, ms: f64) -> u32 { std.hot.try_with_box_mut<Desk, u32>(h) { d => d.hub.step(ms) } ?? 0 }
+
+/// The next message, with `HEAD` in front. Returns its length, 0 when there is none. When `out` is too small nothing
+/// is written and the message stays, so that the caller can come back with more space.
+@export("rm_take")
+pub fn rm_take(h: u64, mut out: [u8]) -> u32 { take(h, mut out) }
+
+priv fn take(h: u64, mut out: [u8]) -> u32 {
+    let .Some(d) = std.hot.try_box_take<Desk>(h) else { return 0 }
+    let n = next_message(mut d, mut out)
+    let _ = std.hot.try_box_put(h, move d)
+    n
+}
+
+/// People with a place, for the measurements.
+@export("rm_people")
+pub fn rm_people(h: u64) -> u32 { std.hot.try_with_box_mut<Desk, u32>(h) { d => d.hub.people() } ?? 0 }
+
+priv fn next_message(mut d: Desk, mut out: [u8]) -> u32 {
+    if d.waiting.is_empty() {
+        d.waiting = d.hub.take()
+        d.waiting.reverse()
+    }
+    if d.waiting.is_empty() { return 0 }
+    let i = d.waiting.len() - 1
+    let size = HEAD + d.waiting[i].data.len()
+    if size > out.len() { return size.to_u32() }
+    let m = d.waiting.pop() catch { std.NotFound {} => return 0 }
+    for k in 0u64..4 {
+        out[k] = (m.peer >> (8 * k.to_u32()) & 0xff).to_u8()
+    }
+    out[4] = (if m.fleeting { FLEETING } else { 0 }) | (if m.last { LAST } else { 0 })
+    for k in 0..m.data.len() {
+        out[HEAD + k] = m.data[k]
+    }
+    size.to_u32()
+}

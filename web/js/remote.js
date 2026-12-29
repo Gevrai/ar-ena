@@ -1,4 +1,5 @@
-// A game that runs elsewhere: on the server, later on a host's phone. Same use as LocalGame in game.js; messages as in
+// A game that runs elsewhere: on the server or in a host's phone, reached through a link (link.js).
+// Same use as LocalGame in game.js; messages as in
 // docs/plan.md, "Playing together". Nothing here touches the page, so it also runs in the tests without a browser.
 //
 // The core runs here too, a little ahead of the server: by as much as an input needs to get there. So an input counts
@@ -23,7 +24,6 @@ const SAMPLES = 6;      // states that settle how far ahead to run
 const SILENT = 2500;    // ms without a word: the connection is dead
 const PACE = 100;       // ms between two sizes while a slider moves
 const TRY = 4000;       // ms for one attempt to connect
-export const HOLD = 20000;     // ms the server keeps the place
 const FORESEEN = [HIT, DASH, BACK, JUMP, LAND];
 const encoder = new TextEncoder(), decoder = new TextDecoder();
 const now = () => performance.now();
@@ -68,9 +68,9 @@ export class RemoteGame extends CoreGame {
   }
 
   // ---- The connection
-  // url: address of /api/play without a room. hello: {name, color, pattern}. token: of the old place, or ''.
-  open(url, code, hello, token = '') {
-    Object.assign(this, { url, code, hello, token, wanted: true });
+  // way: where links come from (link.js). hello: {name, color, pattern}. token: of the old place, or ''.
+  open(way, code, hello, token = '') {
+    Object.assign(this, { way, code, hello, token, wanted: true });
     this.lostAt = now();
     this.dog = setInterval(() => this.watch(), 500);
     this.connect();
@@ -84,14 +84,12 @@ export class RemoteGame extends CoreGame {
   }
 
   // Frees what the core holds; the game can't be used afterwards.
-  end() { this.close(); this.x.gm_close(this.h); }
+  end() { this.close(); if (this.way) this.way.close(); this.x.gm_close(this.h); }
 
   drop() {
-    const { ws } = this;
-    this.ws = null;
-    if (!ws) return;
-    ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null;
-    try { ws.close(); } catch (e) { /* it never opened */ }
+    const { link } = this;
+    this.link = null;
+    if (link) link.close();
   }
 
   set(status) { if (this.status !== status) { this.status = status; this.onStatus(status); } }
@@ -101,26 +99,27 @@ export class RemoteGame extends CoreGame {
     this.drop();
     this.triedAt = this.heardAt = now();
     this.welcomed = false;
-    const ws = this.ws = new WebSocket(this.url + (this.code ? '?room=' + encodeURIComponent(this.code) : ''));
-    ws.binaryType = 'arraybuffer';
-    ws.onopen = () => this.tell(HELLO, { v: 1, ...this.hello, token: this.token });
-    ws.onmessage = e => { if (ws === this.ws && typeof e.data !== 'string') this.hear(e.data); };
-    ws.onclose = () => { if (ws === this.ws) this.lost(); };
+    const link = this.way.dial(this.code);
+    if (!link) { this.lost(); return; }
+    this.link = link;
+    link.onopen = () => { if (link === this.link) this.tell(HELLO, { v: 1, ...this.hello, token: this.token }); };
+    link.onmessage = data => { if (link === this.link) this.hear(data); };
+    link.onclose = () => { if (link === this.link) this.lost(); };
   }
 
-  // Try again at once, then every second, as long as the server keeps the place.
+  // Try again at once, then every second, as long as the place is kept.
   lost() {
     const t = now();
     this.drop();
     if (this.status === 'on') { this.lostAt = t; this.reconnects++; this.set('lost'); }
     if (!this.wanted) return;
-    if (t - this.lostAt > (this.sat ? HOLD : 5000)) { this.wanted = false; clearInterval(this.dog); this.set('gone'); return; }
+    if (this.way.over || t - this.lostAt > (this.sat ? this.way.patience : this.way.entry)) { this.wanted = false; clearInterval(this.dog); this.set('gone'); return; }
     clearTimeout(this.again);
     this.again = setTimeout(() => this.connect(), Math.max(t - this.lostAt < 1000 ? 100 : 0, 1000 - (t - this.triedAt)));
   }
 
   watch() {
-    if (!this.ws) return;
+    if (!this.link) return;
     const t = now();
     if (this.welcomed ? t - this.heardAt > SILENT : t - this.triedAt > TRY) { this.lost(); return; }
     if (!this.welcomed) return;
@@ -137,10 +136,10 @@ export class RemoteGame extends CoreGame {
     if (!this.wanted) return;
     const t = now();
     this.lostAt = t;
-    if (!this.ws || this.ws.readyState > 1) { if (this.status === 'on') { this.reconnects++; this.set('lost'); } this.connect(); } else this.heardAt = Math.min(this.heardAt, t - SILENT + 1000);
+    if (!this.link || this.link.over) { if (this.status === 'on') { this.reconnects++; this.set('lost'); } this.connect(); } else this.heardAt = Math.min(this.heardAt, t - SILENT + 1000);
   }
 
-  post(data) { if (this.ws && this.ws.readyState === 1) this.ws.send(data); }
+  post(data) { if (this.link && this.link.ready) this.link.send(data); }
 
   tell(kind, what) {
     const text = encoder.encode(JSON.stringify(what)), b = new Uint8Array(text.length + 1);
@@ -167,7 +166,12 @@ export class RemoteGame extends CoreGame {
     const kind = new Uint8Array(buffer, 0, 1)[0], t = now();
     this.heardAt = t;
     const json = () => JSON.parse(decoder.decode(new Uint8Array(buffer, 1)));
+    // Without a fixed order, a state can come before the welcome or after a newer one.
+    if (kind === STATE || kind === EVENTS || kind === PONG) { if (!this.welcomed) return; }
     if (kind === STATE) {
+      const tick = new DataView(buffer).getUint32(9, true);
+      if (tick <= this.newest) return;
+      this.newest = tick;
       if (this.stateAt) this.gaps.push(t - this.stateAt);
       this.stateAt = t;
       this.state = buffer; // drawn from the next picture on; an older one that wasn't used is out of date
@@ -185,7 +189,7 @@ export class RemoteGame extends CoreGame {
       const w = json();
       this.me = w.slot; this.code = w.room; this.token = w.token;
       this.welcomed = this.sat = true;
-      this.stateAt = 0; this.known = false; this.state = null;
+      this.stateAt = 0; this.known = false; this.state = null; this.newest = -1;
       this.x_ = this.z_ = this.want = 0;
       this.sendInput(); // the first one tells the server where the counters stand
       this.onSeat(w.room, w.token);
@@ -211,7 +215,7 @@ export class RemoteGame extends CoreGame {
     p.setUint32(1, n, true); p.setFloat32(5, this.x_, true); p.setFloat32(9, this.z_, true);
     p.setUint8(13, 0); p.setUint8(14, this.dashes); p.setUint8(15, this.jumps);
     // When the way out is blocked the next one says it all.
-    if (this.ws && this.ws.readyState === 1 && this.ws.bufferedAmount < 1000) this.ws.send(p);
+    if (this.link && this.link.ready && !this.link.blocked) this.link.send(p);
     return i;
   }
 

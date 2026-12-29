@@ -9,7 +9,8 @@ import { Stats, Recorder } from './stats.js';
 import { askMotion, listenMotion, screenAngle } from './motion.js';
 import { Sizer } from './sizer.js';
 import { median } from './mat.js';
-import { HOLD } from './remote.js';
+import { HOLD, server } from './link.js';
+import { Meeting } from './meet.js';
 import * as net from './net.js';
 
 const $ = id => document.getElementById(id);
@@ -65,35 +66,47 @@ const playWith = (code, which = $('way').value === 'flat' ? 'flat' : 'game') => 
   const url = new URL('api/play', location.href), old = kept();
   url.protocol = url.protocol === 'http:' ? 'ws:' : 'wss:';
   url.search = url.hash = '';
-  seat = { url: url.href, code, token: code && old.code === code ? old.token : '', name: $('name').value.trim(),
-    first: { diameter_cm: limit(set.size, 12, 80), tag_mm: limit(set.tag, 20, 200), bots: 0, bot_level: limit(net.load('level', 1), 1, 3), lives: 3 } };
+  seat = { way: server(url.href), code, token: code && old.code === code && !old.phone ? old.token : '', name: $('name').value.trim(),
+    first: first() };
   go(which, false, true);
 };
+const first = () => ({ diameter_cm: limit(set.size, 12, 80), tag_mm: limit(set.tag, 20, 200), bots: 0, bot_level: limit(net.load('level', 1), 1, 3), lives: 3 });
 $('together').onclick = () => playWith('');
 $('joinBox').onsubmit = e => { e.preventDefault(); const code = codeOf($('joinCode').value); if (code.length === 4 && !$('join').disabled) { $('joinCode').blur(); playWith(code); } };
 $('joinCode').value = codeOf(new URLSearchParams(location.search).get('room') || '');
+
+// ---- Phone to phone, for now only with ?p2p: the room runs in the host's phone, which is `way` for himself too.
+const phones = new Meeting({
+  flat: () => $('way').value === 'flat',
+  play(way, code) {
+    const old = kept();
+    seat = { way, phone: true, code, token: old.phone ? old.token : '', name: $('name').value.trim(), first: first() };
+    go($('way').value === 'flat' ? 'flat' : 'game', false, true);
+  },
+});
 
 const REFUSED = {
   full: () => 'This game is full: 16 people are playing.',
   room: () => `There is no game with the code ${seat.code}. It may have ended, or the code is wrong.`,
   busy: () => 'The server has too many games or messages right now. Wait a little, then try again.',
-  version: () => 'This page is older or newer than the game server. Load it again.',
+  version: () => (seat.phone ? 'The two phones have different versions of the page. Load it again on both.' : 'This page is older or newer than the game server. Load it again.'),
 };
 // The game with others ended or never began.
 const parted = (text, buttons) => {
   if (!seat) return;
-  const { code } = seat;
+  const { code, phone } = seat;
   leave();
   $('ar').hidden = false;
-  note(text, ...buttons(code), ['Back to the start', leave]);
+  note(text, ...(phone ? [['Join again', () => { leave(); phones.join(); }]] : buttons(code)), ['Back to the start', leave]);
 };
 const together = {
-  seat(code, token) { seat.code = code; try { sessionStorage.setItem('ar-ena.seat', JSON.stringify({ code, token })); } catch (e) { /* private mode */ } address(code); },
+  seat(code, token) { const { phone } = seat; seat.code = code; try { sessionStorage.setItem('ar-ena.seat', JSON.stringify({ code, token, phone })); } catch (e) { /* private mode */ } if (!phone) address(code); },
   refused(code) {
-    const text = (REFUSED[code] || REFUSED.busy)();
-    parted(text, code => (text === REFUSED.version() ? [['Load the page again', () => location.reload()]] : code ? [['Try again', () => playWith(code, what)]] : [['Try again', () => playWith('', what)]]));
+    const old = code === 'version';
+    parted((REFUSED[code] || REFUSED.busy)(), code => (old ? [['Load the page again', () => location.reload()]] : code ? [['Try again', () => playWith(code, what)]] : [['Try again', () => playWith('', what)]]));
   },
   gone(before) {
+    if (seat && seat.phone) { parted(seat.way.left ? 'The host has ended the game.' : 'The connection to the host’s phone is gone. If the game still runs there, both phones have to exchange their texts again.'); return; }
     parted(before ? `The connection was gone for ${HOLD / 1000} seconds, so your place is free again. The game may still be running.` : 'The game server can’t be reached. Playing together needs it; playing against bots does not.', code => [['Try again', () => playWith(code, what)]]);
   },
   room() { sized(); if ($('panel').hidden) showSettings(); else showRules(); },
@@ -280,7 +293,7 @@ const closeView = () => {
 const leave = () => {
   closeView();
   if (screen) screen.leaveRoom();
-  if (seat) { address(''); $('joinCode').value = seat.code || ''; joinable(); }
+  if (seat && !seat.phone) { address(''); $('joinCode').value = seat.code || ''; joinable(); }
   seat = null;
 };
 document.addEventListener('visibilitychange', () => {

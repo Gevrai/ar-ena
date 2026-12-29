@@ -3,6 +3,7 @@
 // Three phones in one room roll about, turn, dash, jump and hit each other; a bot plays along.
 import { readFile } from 'node:fs/promises';
 import { line, sleep, until } from './tools.mjs';
+import { server as over } from '../js/link.js';
 import { RemoteGame } from '../js/remote.js';
 import { HEAD, EACH, HIT, PLAY } from '../js/game.js';
 
@@ -20,7 +21,7 @@ export const measure = async (delay, late) => {
   for (let i = 0; i < 3; i++) {
     const g = await game();
     let code = i ? phones[0].g.code : '';
-    g.open(url, code, { name: 'Phone ' + i, color: i, pattern: i });
+    g.open(over(url), code, { name: 'Phone ' + i, color: i, pattern: i });
     await until('welcome', () => g.status === 'on' && g.room);
     phones.push({ g, wrong: [], own: [], first: [], old: [], steps: [], ms: [], x: 0, z: 0, jumps: [], hits: 0, late: 0, sent: 0 });
   }
