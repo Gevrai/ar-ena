@@ -72,3 +72,13 @@ decided. Never delete an entry; write a new one that replaces it.
 - **Bots get levels of skill**, easy by default: a scripted player who reacts in 0.25 s won only 4 to 10 of 100
   one-on-one rounds against the first bots.
 - **A dash pressed during the countdown is ignored**, in the core and not only in the page.
+
+## 2026-12-29 — After the first real rounds (user)
+- **Works on the real phone**: steering while walking around, pause when looking away, going on after a screen lock.
+  Feels good already. The dash is "tough to use but fine".
+- **A ball that came back is solid and heavy** instead of passing through others: hard to push, but not slower.
+- **Turning and braking are snappier**: the push is up to 2 times stronger against the present movement, at 180
+  degrees, and less and less down to normal at 0 degrees.
+- **There is a jump.**
+- Details (orchestrator): the heavy ball pushes others with normal strength, so coming back is a protection and not a
+  weapon. A jump clears another ball, steers only a little in the air, and needs the platform under the ball.

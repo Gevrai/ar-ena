@@ -68,14 +68,16 @@ phone and server run the same code. Built to `web/wasm/game.wasm` (no imports, n
 - **Time**: fixed steps of 1/60 s. The same start and inputs give the same result on the same build.
 - **Rules**: up to 16 balls, people or bots. Everybody has 3 lives. Who falls off loses one and comes back after a
   short wait with brief protection. The last with lives wins; then a new round can start.
-- **Moves**: rolling in the direction of the joystick, and a short dash with a cooldown.
+- **Moves**: rolling in the direction of the joystick, a short dash with a cooldown, and a jump over others. The push
+  grows with the angle against the present movement: 1 at 0 degrees, 1.5 at 90, 2 at 180.
+- **Coming back**: protected for a short time, which means solid and heavy: hard to push, pushing others as usual.
 
 ### Exports (`u64` handles; bad input returns 0 and never traps)
 - `gm_open(seed: u32) -> u64`, `gm_close(h)`
-- `gm_join(h, bot: u32) -> u32`: slot + 1, or 0 when full. `gm_leave(h, slot: u32)`.
+- `gm_join(h, bot: u32) -> u32` (0 person, bots 1 easy, 2 medium, 3 hard): slot + 1, or 0 when full. `gm_leave(h, slot: u32)`.
 - `gm_start(h) -> u32`: countdown, then play. Joining during a round means watching until the next one.
-- `gm_input(h, slot: u32, x: f32, z: f32, buttons: u32)`: wanted direction in table axes, length up to 1; bit 0 dash
-  (acts on the press). Kept until the next call.
+- `gm_input(h, slot: u32, x: f32, z: f32, buttons: u32)`: wanted direction in table axes, length up to 1; bit 0 dash,
+  bit 1 jump (both act on the press; ignored during the countdown). Kept until the next call.
 - `gm_step(h, steps: u32) -> u32`: moves on and returns the tick.
 - `gm_view(h, mut out: [f32]) -> u32`: what to draw; returns the number of values, 0 when `out` is too small.
   16 for the game: 0 tick, 1 phase (0 lobby, 1 countdown, 2 play, 3 over), 2 seconds left in the phase, 3 winner's
@@ -83,7 +85,7 @@ phone and server run the same code. Built to `web/wasm/game.wasm` (no imports, n
   slots: 0 used, 1 bot, 2 lives, 3 state (0 out, 1 playing, 2 falling, 3 waiting, 4 protected), 4-6 position,
   7-9 velocity, 10-13 rotation as a quaternion x y z w, 14 dash ready 0 to 1, 15 seconds left in the state.
 - `gm_events(h, mut out: [f32]) -> u32`: events since the last call, 8 values each: kind (1 hit, 2 dash, 3 fall, 4 back,
-  5 out, 6 round won, 7 start), slot, other slot or -1, strength 0 to 1, position x y z, tick. Returns their number.
+  5 out, 6 round won, 7 start, 8 jump, 9 landing with its strength), slot, other slot or -1, strength 0 to 1, position x y z, tick. Returns their number.
 - `gm_save(h, mut out: [u8]) -> u32` and `gm_load(h, data: [u8]) -> u32`: the whole state, compact, with a version
   byte, for the network. `gm_load` takes data from other phones: check everything.
 - `gm_tune(h, what: u32, value: f32) -> u32`: change a constant while playing, to find what feels good.
