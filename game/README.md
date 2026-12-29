@@ -1,40 +1,192 @@
 # game
 
-The core of the game, in Blood, in three layers. Each knows only the ones before it.
+The core of the game, in Blood: rules and physics, the same in a phone, the room and the server. This page begins with
+what is needed to add a minigame ("mode" in the code).
 
-1. `sim/`, a package of its own that knows no rules: rolling balls, hits, arena shapes, solid blocks, randomness,
-   reading and writing of saves. It gets the numbers of the feel at every step and reports hits and landings. The compiler
-   keeps it apart: it doesn't depend on `game`.
-2. `core/`, what all minigames share: `game.blood` (slots, lobby, countdown, dash, jump, falling, coming back, end),
-   `feel.blood` (numbers), `bots.blood` (reacting, lobby, keeping off the edge), `state.blood` (view, events, saves),
-   `modes.blood` (the list of minigames and the places where they differ).
-3. In `core/` too, one file and one test file for each minigame: `sumo.blood`, `hill.blood`. Neither names another.
+## Add a minigame
+1. **Number and key**: the next free number up to 25, never one that was used before (`docs/plan.md`, "Numbers of the
+   minigames"); 26 to 31 are for trials. The key is a short word and names the files.
+2. **`core/<key>.blood`** with `fn <key>() -> Mode`: begin with `plain(number)` and replace what differs. `Mode` in
+   `core/modes.blood` explains every place. All names in the file begin with the key: there is one namespace.
+3. **One line** in `mode_of` (`core/modes.blood`): `2 => .Some(coins())`.
+4. **`core/<key>_tests.blood`**: how it scores, starts, ends, and its events. What holds for every mode is tested by
+   itself (`core/shape_tests.blood`): 16 players on twenty arenas, rounds that end, saves that go on the same.
+5. `blood test`, then **`./build.sh`** and **`node bench.mjs --mode <key>`**, see "Measure".
+6. Add a `LongPlay` line like those in `core/hill_tests.blood` with `sum: 0`, take the number from the failed test, and
+   `node bench.mjs --same` proves that the WebAssembly build plays the same.
+7. The page shows it by itself: name, help, options, controls, scores, things by their kind. Something of its own to
+   draw goes to `web/js/modes/<key>.js`.
 
-A native program uses `game.Game` with `Dep { name: "game" }`: `new`, `join`, `leave`, `shape`, `choose`, `start`, `lobby`,
-`input`, `step`, `view`, `things_of`, `scores`, `take_events`, `save`, `load`, `tune`. `wasm/` holds the exports that
-`docs/plan.md` describes.
+Taking one out: delete its files and its line. `node check-modes.mjs`, which `build.sh` runs too, checks that no other
+file names a mode; `node try.mjs --without <key>` tests the core without it.
 
-## How to add a minigame
-1. `core/<name>.blood` with `fn <name>() -> Mode`: begin with `plain(number)` and replace only what differs. `Mode` in
-   `modes.blood` explains each place. The number is a new one up to 31, never one that was used before.
-2. One line for it in `mode_of` (`modes.blood`).
-3. What it must remember goes into `g.memo`, up to 24 numbers of 16 bits, and one score for each slot. Both are saved in
-   a block of the mode's own at the end, so the saves of the other modes stay as they are. Data can come from other
-   phones: check it in `trusts`.
-4. Up to 8 numbers of its own for `gm_tune`: `numbers`, read with `g.own(k)`.
-5. `core/<name>_tests.blood`. The tests in `shape_tests.blood` run every listed mode on many arenas by themselves.
+### A whole example
+Coins: roll over the coin to get a point, then it lies somewhere else. `node try.mjs` takes these two files from here and
+runs them, so they are true.
 
-To remove one, delete its two files and its line. Tried with king of the hill: 1 line outside its files, all other tests
-pass; an empty third mode: 1 line and a file of 4.
+```blood
+// core/coins.blood
+namespace game
 
-- `./build.sh` writes `web/wasm/game.wasm`; `blood test` runs the tests.
-- `node bench.mjs` measures speed, rounds between bots and a fuzz; `--tune 0=3.5,3=2.6` tries other numbers;
-  `--svg file.svg` draws the paths of a round.
-- `node bench.mjs --hills 200` measures king of the hill; `--mode 1 --option 1 --long 1.6 --corner 0.5` plays the other
-  measurements in that mode and arena; `--same` only compares with the native build.
-- After a wanted change of the rules or numbers, the `LongPlay` lines of the tests and those in `core/sumo_tests.blood`
-  need new checksums: `bench.mjs` prints them. In sumo's, `round` covers the first round alone, without the version byte:
-  it stays when only the lobby changes. They are still the numbers from before there were modes and shapes.
+// Coins: who rolls over the coin gets a point, and it goes somewhere else. The first with enough points wins.
+
+fn coins() -> Mode {
+    let m = plain(26)
+    m.about = coins_about
+    m.ball = coins_ball
+    m.numbers[COINS_GOAL] = Tunable { start: 5.0, least: 1.0, most: 50.0 }
+    m.memo = 2
+    m.trusts = coins_trusts
+    m.scores = true
+    m.goal = coins_goal
+    m.begin = coins_begin
+    m.play = coins_play
+    m.won = coins_won
+    m.show = coins_show
+    m.wish = coins_wish
+    m
+}
+
+const COINS_GOAL: u64 = 0
+/// Event: somebody got the coin.
+const COINS_TAKEN: u32 = 10
+const COINS_SIZE: f32 = 0.08
+
+fn coins_about() -> About {
+    About { key: "coins", name: "Coins", help: "Roll over the coin. The first with five wins.", long: 1.5, corner: 0.5, theme: "wood" }
+}
+
+/// Room to roll: balls a fifth smaller than usual.
+fn coins_ball(players: u32) -> f32 { 0.8 * usual_ball(players) }
+
+/// `memo` holds the coin's place. It may come from another phone, so nothing in it is believed.
+fn coins_at(memo: [u32]) -> (f32, f32) { (sim.of_word(memo[0], sim.PLACE_GRID), sim.of_word(memo[1], sim.PLACE_GRID)) }
+
+fn coins_trusts(memo: [u32]) -> bool {
+    let (x, z) = coins_at(memo)
+    x.abs() <= 1.0 && z.abs() <= LONGEST
+}
+
+fn coins_put(mut g: Game) {
+    let (x, z) = g.any_place(0.15)
+    g.memo[0] = sim.to_word(x, sim.PLACE_GRID)
+    g.memo[1] = sim.to_word(z, sim.PLACE_GRID)
+}
+
+/// In the lobby the coin lies in the middle, where `memo` is 0.
+fn coins_begin(mut g: Game) {
+    if g.phase is .Countdown { coins_put(mut g) }
+}
+
+fn coins_play(mut g: Game) {
+    if !(g.phase is .Play) { return }
+    let (x, z) = coins_at(g.memo)
+    // Beginning somewhere else in every step, so that no slot has the first grab.
+    for k in 0..SLOTS {
+        let i = (g.tick.to_u64() + k) % SLOTS
+        let o = g.bodies[i]
+        if !g.is_up(i) || o.flying || sim.length(o.x - x, o.z - z) > g.radius() + COINS_SIZE { continue }
+        g.award(i, 1)
+        g.tell(COINS_TAKEN, i.to_u32(), NOBODY, 1.0)
+        coins_put(mut g)
+        return
+    }
+}
+
+fn coins_goal(g: Game) -> f32 { g.own(COINS_GOAL) }
+
+fn coins_won(g: Game) -> Option<u32> {
+    let .Some(i) = g.leader() else { return .None }
+    if g.balls[i.to_u64()].score.to_f32() >= g.own(COINS_GOAL) { .Some(i) } else { .None }
+}
+
+fn coins_show(g: Game, mut things: Vec<Thing>) {
+    let (x, z) = coins_at(g.memo)
+    things.push(Thing { kind: MARK, state: 0, shape: sim.disc(COINS_SIZE), x, z, high: 0.02, solid: false })
+}
+
+fn coins_wish(mut g: Game, i: u64) {
+    if g.keeps_off_the_edge(i) || g.hops(i) { return }
+    let (x, z) = coins_at(g.memo)
+    g.go_to(i, x, z)
+}
+```
+
+```blood
+// core/coins_tests.blood
+namespace game
+
+test "a coin gives a point and moves away; enough of them win" {
+    let g = Game.new(5)
+    assert g.choose(26, 0) && g.join(0) is .Some(_) && g.join(0) is .Some(_) && g.start()
+    run(mut g, 180)
+    for n in 1u32..=5 {
+        assert g.phase is .Play
+        g.events.clear()
+        let (x, z) = coins_at(g.memo)
+        put_ball(mut g, 0, x, z, 0.0, 0.0)
+        put_ball(mut g, 1, -x, -z, 0.0, 0.0)
+        run(mut g, 1)
+        let (nx, nz) = coins_at(g.memo)
+        assert g.balls[0].score == n && sim.length(nx - x, nz - z) > 0.0 && events_of(mut g).contains(COINS_TAKEN)
+    }
+    assert g.phase is .Over && g.winner == 0
+}
+```
+
+## Tools
+Everything is a function of the mode or a method of `Game`; each stands with an explanation in the file named.
+
+**Hooks of a mode** (`core/modes.blood`): `begin` before every round and in the lobby, `play` at the end of every step,
+`fell`, `won`, `show`, `wish` (a bot decides). In `play`, `begin` and `show` look at `g.phase`: they run in the lobby too.
+What happens in several phases at once, or a round that never ends, is the usual mistake.
+
+| Need | Tool |
+|---|---|
+| Remember | `g.memo`: 24 numbers of 16 bits, 0 before every round; `m.memo` says how many, `m.trusts` checks foreign ones. `sim.to_word`, `sim.of_word` for places |
+| Points | `g.award(i, n)`, `g.balls[i].score`, `g.total(i)` for a side, `g.leader()`; `m.scores`, `m.goal`, `m.score_unit` (60: seconds) |
+| Numbers for tuning | `m.numbers`, read with `g.own(k)` |
+| Size | `m.ball`: share of today's radius for so many players, `usual_ball(n)` times something; `about` has the arena's `long` and `corner` |
+| Who touched whom, how hard | `for t in g.touches` in `play`: `one`, `other`, `speed` (0: softly; 0.8 is a good push, 2 a dash), each pair once a step. Two that stay together touch in every step: count a pause in `memo` |
+| Something carried | its owner in `memo`, and `things.push(g.mark(i, state, progress))` in `show` |
+| Things | `Thing` in `show`: `kind` is what the page draws; `solid` ones are walls and platforms with `bounce` |
+| Boards around, a dome | `m.walled`, `m.dome` |
+| Throwing | `m.controls = USES_THROW` and `m.throw`: balls in hand, throws in a round, speed, lift, closed ring, bounce, rolling (`core/throw.blood`) |
+| Loose balls | `g.loose[k]` with the body `g.bodies[SLOTS + k]`; `g.add_ball(..)`, `state` for a mark of your own, `g.is_still()`. After `play` places in the list change, `id` doesn't |
+| A ring in the air | `Thing { kind: RING, ring: true, y: .., high: tube, .. }`; `for p in g.passes`: ball `p.ball` fell through `things[p.ring]` |
+| Turns | `g.give_turn(slot, seconds)`, `g.turn`, `g.turn_left`; with a turn given only that one can throw |
+| Teams | `m.teams = true`; `g.side(i) == g.side(j)` |
+| Several rounds | `m.rounds = 3`, or 0: as many as players, and `g.turn` is somebody else at the start of each. Points stay, the most win in the end |
+| Chance | `g.random()`, `g.any_place(margin)`; nothing else, or phones disagree |
+| Events | `g.tell(kind, slot, other, strength)`, `g.tell_at(..)`; 10 to 29 are the mode's own |
+| Is it in play? | `g.is_up(i)` |
+| Bots | `g.keeps_off_the_edge(i)` first, then one of `g.chase(i, j, dashes)`, `g.flee(i) { j => .. }`, `g.go_to(i, x, z)`, `g.hops(i)`, `g.throw_at(i, x, y, z)`; `g.nearest(i) { j => .. }`; `g.intend(..)` for anything else (`core/bots.blood`) |
+
+Without `USES_STICK` nobody has a ball of their own: the slots wait (state 3), and all balls are loose. `trials/` has tiny
+modes for touching, throwing, turns with teams, and the dome: good to copy from.
+
+**Rules for the code**: the same steps give the same result everywhere, so no clock, no outside chance, and everything that
+matters is in `memo`, scores and the core's own fields. Between steps numbers lie on the grids of the saves (`sim/pack.blood`).
+
+## Measure
+- `node bench.mjs --mode <key>`: rounds between bots for several numbers of players and every option: how long, who wins by
+  slot (all should be near 100 / players), without a winner, points, falls, events; then time for a step, size of a save, and a fuzz.
+  `--rounds 200`, `--players 2,8`, `--level 3`, `--long 1.6 --corner 0.5`, `--tune 100=2,3=1.5` change it.
+- `node bench.mjs` does the short form for all modes, and everything that has to hold; `--same` only compares native and wasm.
+- `bench/<key>.mjs`, if there is one, adds measurements of its own, and a scripted `player` for `--duels 1000`.
+- `node try.mjs`: tests, build, native against wasm and fuzz of the shared tools with the trials and the example above.
+- `node bench.mjs --svg file.svg` draws the paths of a round.
+- After a wanted change of the rules or numbers the `LongPlay` and `Same` lines of the tests need new checksums: the failed
+  tests give them.
+
+## Layers
+1. `sim/`, a package of its own that knows no rules: rolling balls, hits, shapes, blocks, rings, chance, saves.
+2. `core/`, what all minigames share: `game.blood` (slots, lobby, countdown, dash, jump, falling, end), `modes.blood` (the
+   list and the places where modes differ), `about.blood`, `throw.blood` (phones, throwing, loose balls), `series.blood`
+   (teams, rounds, turns), `feel.blood` (numbers), `bots.blood`, `state.blood` (view, events, saves).
+3. In `core/` too, the files of each minigame. None names another.
+
+A native program uses `game.Game` with `Dep { name: "game" }`. `wasm/` holds the exports that `docs/plan.md` describes.
 
 ## What the contract leaves open
 - **Lobby**: a wall on the rim, at every height, keeps the balls in; a hard touch ends a dash. It gives no event. States
@@ -55,8 +207,8 @@ pass; an empty third mode: 1 line and a file of 4.
   could go on forever.
 - **Jump**: only with the platform right under the ball and not during a dash; no dash in the air. In the air speed
   stays. A ball that lands on another stops falling and both slide apart. Coming back ends with a landing event too.
-- **State size**: 26 bytes, 32 for each person, 37 for each bot, 5 for each changed number. King of the hill adds 17, and 2
-  for each ball: 667 bytes with 16 bots. The most possible is 854 (`MAX_STATE`).
+- **State size**: 27 bytes, 32 for each person, 37 for each bot (22 less without balls of their own), 5 for each changed
+  number, what the mode remembers, 10 for each known phone, 17 for each loose ball. `MAX_STATE` is the most possible.
 - **Changed numbers of a mode** are saved only while that mode is chosen.
 - **A long platform** shrinks faster, by (1 + long) / 2, and in length further when its width has reached the least.
 - **Starting places off the disc** lie on a line 0.38 from the edge, in even steps, turned so that everybody's nearest

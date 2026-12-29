@@ -44,7 +44,7 @@ fn events_of(mut g: Game) -> Vec<u32> {
 fn how_many(kinds: Vec<u32>, kind: u32) -> u64 { [k for k in kinds if k == kind].len() }
 
 fn bytes_of(g: Game) -> Vec<u8> {
-    let out: [u8; 1024] = [0; 1024]
+    let out: [u8; 2048] = [0; 2048]
     let n = g.save(mut out).to_u64()
     [out[i] for i in 0..n]
 }
@@ -662,7 +662,7 @@ test "the largest state fits into the promised size" {
         assert g.tune(k.to_u32(), TABLE[k].least) && g.tune(k.to_u32(), TABLE[k].most) || k == LIVES
         assert g.feel[k] != TABLE[k].start
     }
-    assert bytes_of(g).len() == MAX_STATE - MODE_BLOCK
+    assert bytes_of(g).len() == MAX_STATE - MODE_BLOCK - MOST_MORE
     let copy = Game.new(1)
     assert copy.load(bytes_of(g))
     let short: [u8; 100] = [0; 100]
@@ -718,7 +718,7 @@ test "a step needs no memory" {
     let g = some_game(14, 10)
     let view: [f32; 272] = [0.0; 272]
     let events: [f32; 1024] = [0.0; 1024]
-    let state: [u8; 1024] = [0; 1024]
+    let state: [u8; 2048] = [0; 2048]
     // The budget stops the program at the first allocation.
     play_without_memory(mut g, mut view, mut events, mut state)
     assert g.tick == 5014

@@ -1,0 +1,216 @@
+namespace game
+
+// Tiny minigames that only prove the shared tools. They aren't in the game: `node try.mjs` puts them into a copy of the
+// core, with a line for each in the list there. Numbers 26 to 31 are for such trials.
+
+/// Tag: "it" passes on by touching, the others collect points, smaller balls, a round for everybody as the first "it".
+fn trial_tag() -> Mode {
+    let m = plain(28)
+    m.about = { => About { key: "trial_tag", name: "Trial of touching", help: "Don't be it.", options: ["Hard hits only"], trial: true } }
+    m.options = 2
+    m.ball = { n => 0.65 * usual_ball(n) }
+    m.rounds = 0
+    m.memo = 2
+    m.trusts = { memo => memo[0] <= NOBODY && memo[1] <= 60 }
+    m.scores = true
+    m.goal = { _ => 0.0 }
+    m.begin = trial_tag_begins
+    m.play = trial_tag_play
+    m.left = trial_tag_left
+    m.won = { g => if g.played >= 600 { g.leader() } else { .None } }
+    m.longest = 10.0
+    m.show = trial_tag_show
+    m.wish = trial_tag_wish
+    m
+}
+
+const IT: u64 = 0
+const SAFE: u64 = 1
+
+fn trial_tag_begins(mut g: Game) { g.memo[IT] = g.turn }
+
+fn trial_tag_left(g: Game) -> f32 { (10.0 - g.played.to_f32() / 60.0).max(0.0) }
+
+fn trial_tag_play(mut g: Game) {
+    if !(g.phase is .Play) { return }
+    let it = g.memo[IT]
+    if it == NOBODY || !g.balls[it.to_u64()].used {
+        g.memo[IT] = g.nearest(0) { _ => true }
+        return
+    }
+    if g.memo[SAFE] > 0 { g.memo[SAFE] -= 1 }
+    for t in g.touches {
+        if t.one >= SLOTS || t.other >= SLOTS || g.memo[SAFE] > 0 || g.option == 1 && t.speed < 0.8 { continue }
+        if t.one.to_u32() != it && t.other.to_u32() != it { continue }
+        g.memo[IT] = if t.one.to_u32() == it { t.other.to_u32() } else { t.one.to_u32() }
+        g.memo[SAFE] = 60
+        g.tell(10, g.memo[IT], it, 1.0)
+        break
+    }
+    if g.played % 60 == 0 {
+        for i in 0..SLOTS {
+            if g.balls[i].used && i.to_u32() != g.memo[IT] { g.award(i, 1) }
+        }
+    }
+}
+
+fn trial_tag_show(g: Game, mut things: Vec<Thing>) {
+    if g.memo[IT] < NOBODY && !(g.phase is .Lobby) { things.push(g.mark(g.memo[IT].to_u64(), 0, g.memo[SAFE].to_f32() / 60.0)) }
+}
+
+fn trial_tag_wish(mut g: Game, i: u64) {
+    if g.keeps_off_the_edge(i) { return }
+    let it = g.memo[IT]
+    if i.to_u32() != it {
+        g.flee(i) { j => j.to_u32() == it }
+        return
+    }
+    let prey = g.nearest(i) { _ => true }
+    if prey < NOBODY { g.chase(i, prey.to_u64(), true) }
+}
+
+/// Hoop: a ring over the middle, two points for a ball that falls through, a closed ring around the platform.
+fn trial_hoop() -> Mode {
+    let m = plain(29)
+    m.about = { => About { key: "trial_hoop", name: "Trial of throwing", help: "Through the ring.", trial: true } }
+    m.controls = USES_THROW
+    m.throw = { _ => Throw { hands: 2, clear: 0.5, stay: 5.0 } }
+    m.ball = { n => 0.8 * usual_ball(n) }
+    m.scores = true
+    m.goal = { _ => 10.0 }
+    m.show = trial_hoop_show
+    m.play = trial_hoop_play
+    m.won = { g => if g.total((g.leader() ?? return .None).to_u64()) >= 10 { g.leader() } else { .None } }
+    m.longest = 60.0
+    m.wish = { g, i =>
+        let _ = g.throw_at(i, 0.0, 0.8, 0.0)
+    }
+    m
+}
+
+fn trial_hoop_show(_g: Game, mut things: Vec<Thing>) {
+    things.push(Thing { kind: RING, state: 0, shape: sim.disc(0.35), x: 0.0, z: 0.0, y: 0.78, high: 0.04, ring: true })
+}
+
+fn trial_hoop_play(mut g: Game) {
+    if !(g.phase is .Play) { return }
+    for p in g.passes {
+        let k = p.ball - SLOTS
+        if g.loose[k].state == 1 || g.loose[k].owner == NOBODY { continue }
+        g.loose[k].state = 1
+        g.award(g.loose[k].owner.to_u64(), 2)
+        g.tell(10, g.loose[k].owner, NOBODY, 1.0)
+    }
+}
+
+/// Boules: a long pitch with boards, small balls, a target ball; whose side lies farther away throws next. Two rounds,
+/// teams.
+fn trial_boules() -> Mode {
+    let m = plain(30)
+    m.about = { => About { key: "trial_boules", name: "Trial of turns", help: "Nearest to the target.", long: 3.0, corner: 0.15, theme: "garden", trial: true } }
+    m.most = 6
+    m.controls = USES_THROW
+    m.throw = { _ => Throw { hands: 3, throws: 3, slow: 1.5, fast: 6.0, bounce: 0.3, drag: 1.5 } }
+    m.ball = { n => 0.5 * usual_ball(n) }
+    m.walled = true
+    m.teams = true
+    m.rounds = 2
+    m.scores = true
+    m.memo = 1
+    m.trusts = { memo => memo[0] < 256 }
+    m.begin = trial_boules_begins
+    m.play = trial_boules_play
+    m.won = trial_boules_won
+    m.left = { g => g.turn_left.to_f32() / 60.0 }
+    m.wish = { g, i =>
+        // A state from another phone may lack the target ball.
+        if g.loose.is_empty() { return }
+        let o = g.bodies[SLOTS]
+        let _ = g.throw_at(i, o.x, 0.0, o.z)
+    }
+    m
+}
+
+fn trial_boules_begins(mut g: Game) {
+    if g.phase is .Lobby { return }
+    let x = g.random() - 0.5
+    let z = (g.random() - 0.5) * g.long
+    let _ = g.add_ball(NOBODY, x, 0.1, z, 0.0, 0.0, 0.0)
+}
+
+/// How far a side's best ball lies from the target.
+fn trial_gap(g: Game, i: u64) -> f32 {
+    let best: f32 = 90.0
+    for k in 1..g.loose.len() {
+        if g.loose[k].owner == NOBODY || g.side(g.loose[k].owner.to_u64()) != g.side(i) { continue }
+        best = best.min(sim.length(g.bodies[SLOTS + k].x - g.bodies[SLOTS].x, g.bodies[SLOTS + k].z - g.bodies[SLOTS].z))
+    }
+    best
+}
+
+/// Who still has a ball and lies farthest.
+fn trial_next(g: Game) -> u32 {
+    let next = NOBODY
+    let most: f32 = -1.0
+    for i in 0..SLOTS {
+        let b = g.balls[i]
+        if !b.used || b.lives == 0 || b.throws >= 3 { continue }
+        // Of a side the one with the fewest throws.
+        let gap = trial_gap(g, i) - b.throws.to_f32() * 0.0001
+        if gap > most {
+            most = gap
+            next = i.to_u32()
+        }
+    }
+    next
+}
+
+fn trial_boules_play(mut g: Game) {
+    if !(g.phase is .Play) || g.loose.is_empty() || !g.is_still() { return }
+    let turn = g.turn
+    if turn < NOBODY && g.turn_left > 0 && g.balls[turn.to_u64()].throws == g.memo[0] { return }
+    // Too late counts as a throw.
+    if turn < NOBODY && g.balls[turn.to_u64()].throws == g.memo[0] { g.balls[turn.to_u64()].throws += 1 }
+    let next = trial_next(g)
+    g.give_turn(next, 8.0)
+    if next < NOBODY {
+        g.memo[0] = g.balls[next.to_u64()].throws
+    } else if trial_best(g) is .Some(i) {
+        g.award(i.to_u64(), 1)
+    }
+}
+
+fn trial_boules_won(g: Game) -> Option<u32> {
+    if g.loose.is_empty() || !g.is_still() || trial_next(g) < NOBODY || g.turn < NOBODY { return .None }
+    trial_best(g)
+}
+
+/// Whose ball lies nearest.
+fn trial_best(g: Game) -> Option<u32> {
+    let best = NOBODY
+    for i in 0..SLOTS {
+        if g.balls[i].used && g.balls[i].lives > 0 && (best == NOBODY || trial_gap(g, i) < trial_gap(g, best.to_u64())) { best = i.to_u32() }
+    }
+    .Some(best)
+}
+
+/// Dome: the platform is curved, balls of nobody run down, a wall that bounces, and boards.
+fn trial_dome() -> Mode {
+    let m = plain(31)
+    m.about = { => About { key: "trial_dome", name: "Trial of the dome", help: "Balls run down.", trial: true } }
+    m.dome = 0.25
+    m.throw = { _ => Throw { bounce: 0.5, drag: 0.4 } }
+    m.show = { _, things =>
+        things.push(Thing { kind: WALL, state: 0, shape: sim.Shape { hx: 0.3, hz: 0.04, corner: 0.04 }, x: 0.0, z: 0.6, high: 0.45, bounce: 0.9 })
+    }
+    m.play = { g =>
+        if g.phase is .Play && g.played % 90 == 1 {
+            let _ = g.add_ball(NOBODY, g.random() * 0.2 - 0.1, 1.0, g.random() * 0.2 - 0.1, 0.0, 0.0, 0.0)
+        }
+    }
+    m.longest = 30.0
+    m.wish = { g, i =>
+        if !g.keeps_off_the_edge(i) { g.intend(i, 0, 0.0, 0.0, 0) }
+    }
+    m
+}

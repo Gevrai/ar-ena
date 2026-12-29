@@ -14,7 +14,7 @@ test "the calls of a page play a round" {
     let events: [f32; 80] = [0.0; 80]
     assert gm_events(h, mut events) > 0
     assert events[0] == 7.0 && events[1] == -1.0 && events[7] == 180.0
-    let state: [u8; 1024] = [0; 1024]
+    let state: [u8; 2048] = [0; 2048]
     let n = gm_save(h, mut state).to_u64()
     assert n > 80
     let other = gm_open(2)
@@ -46,7 +46,7 @@ test "bad arguments give 0 and never stop the program" {
     let h = gm_open(0)
     let _ = gm_join(h, 5)
     let view: [f32; 272] = [0.0; 272]
-    let bytes: [u8; 1024] = [255; 1024]
+    let bytes: [u8; 2048] = [255; 2048]
     let size = gm_save(h, mut bytes)
     for bad in [0u64, 1, 12345, std.u64.MAX, h + 1, h ^ 0x100000000] {
         assert gm_join(bad, 0) == 0 && gm_start(bad) == 0 && gm_lobby(bad) == 0 && gm_step(bad, 5) == 0

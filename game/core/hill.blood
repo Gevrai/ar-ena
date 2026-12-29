@@ -6,6 +6,7 @@ namespace game
 
 fn hill() -> Mode {
     let m = plain(1)
+    m.about = hill_about
     m.options = 2
     m.numbers = [
         // Half its width in ball radii: room for two or three.
@@ -37,6 +38,16 @@ fn hill() -> Mode {
     m
 }
 
+fn hill_about() -> About {
+    About {
+        key: "hill",
+        name: "King of the hill",
+        help: "Jump onto the hill and push the others off. Only who is alone up there collects time.",
+        options: ["The hill moves"],
+        theme: "neon",
+    }
+}
+
 const HILL_SIZE: u64 = 0
 const HILL_HEIGHT: u64 = 1
 const HILL_GOAL: u64 = 2
@@ -53,8 +64,7 @@ pub const HILL_LOST: u32 = 12
 pub const HILL_WILL_MOVE: u32 = 13
 pub const HILL_MOVED: u32 = 14
 
-/// The kind of thing, and its states.
-pub const HILL: u32 = 1
+/// The states of the thing.
 const FREE: u32 = 0
 const HELD: u32 = 1
 const CONTESTED: u32 = 2
@@ -237,7 +247,7 @@ fn hill_count(mut g: Game, mut h: Hill) {
     }
     h.state = state
     h.owner = owner
-    if owner < NOBODY { g.balls[owner.to_u64()].score = std.num.min(g.balls[owner.to_u64()].score + 1, 65535) }
+    if owner < NOBODY { g.award(owner.to_u64(), 1) }
 }
 
 /// The best next place is about this far away.
