@@ -88,7 +88,8 @@ pub fn Theme.build(t: Theme, a: shape.Arena, detail: u32) -> shape.Mesh {
     let m = shape.Mesh.new(detail)
     m.part = shape.TABLE_PART
     m.ink(shape.WHITE, shape.TABLE, 0.0)
-    m.cap(a.edge(m), shape.step(0.9, 0.002 - t.high))
+    let reach: f32 = if detail == 0 { 0.7 } else { 0.9 } // as REACH in web/js/look.js
+    m.cap(a.edge(m), shape.step(reach, 0.002 - t.high))
     m.part = shape.SOLID_PART
     let build = t.arena
     build(a, mut m)

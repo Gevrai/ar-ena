@@ -3,10 +3,11 @@
 // calls. Models and surfaces come from Blood (look-build.js). Lengths are in the game's unit, half the arena's width; y = 0
 // is the platform's top.
 import { mul } from './mat.js';
-import { HEAD, EACH, SLOTS, THINGS, LOBBY, OUT, FALLING, WAITING, PROTECTED, DASH, HIT, FALL, BACK, LAND } from './game.js';
+import { HEAD, EACH, SLOTS, THINGS, LOBBY, OUT, FALLING, WAITING, PROTECTED, DASH, HIT, FALL, BACK, LAND, OVER } from './game.js';
 import { COLORS } from './skins.js';
 import { Labels } from './labels.js';
 import { Table } from './table.js';
+import { Sheet, PIECE } from './gpu.js';
 import { Builder, CORNER, EFFECT } from './look-build.js';
 import * as glsl from './look-shaders.js';
 
@@ -27,11 +28,19 @@ const WARN = 0.8;  // from the throwing line; from there on its wall shows
 const LEVEL = [0, 0, 0, 1], PLAIN = 1; // a belt: rolling has to show
 const BALL = 16, MARK = 12, MOST = 320, MOST_THINGS = 48, MOST_BALLS = 96;
 const WHITE = [1, 1, 1], STEEL = [0.85, 0.92, 1], PINK = [1, 0.35, 0.8], INK = [0.03, 0.04, 0.09], NO_HOT = [0, 0, 0, 0], GOLD = [1, 0.78, 0.2], IVORY = [1, 0.98, 0.93], COAL = [0.13, 0.13, 0.16], GREEN = [0.55, 1, 0.35], AMBER = [1, 0.75, 0.2];
-const SHADOWS = [0, 512, 1024], PICTURES = [256, 512, 512], BUMPS = [128, 256, 256]; // by level
+const SHADOWS = [0, 512, 1024], PICTURES = [256, 512, 512], BUMPS = [128, 256, 256], SLANT = [1, 2, 4]; // by level
+// The painted pictures (Sheet): how wide, by level. They are painted again when an edge has moved by STEP, in half widths.
+const FLOORS = [512, 1024, 1024], TABLES = [256, 384, 512], LONGEST = 2048, STEP = 0.012, REACH = [0.7, 0.9, 0.9];
+const AT_ONCE = 6; // pieces of them in each frame while there is nothing else to see
+const STAYS = [KINDS.boards, KINDS.dome, KINDS.wall, KINDS.goal]; // their shadows on the table are painted
 
 // Levels by the measured time between pictures, in ms. Pictures of the camera often come only 30 times a second, and
 // drawing less doesn't change that: so slower than this is slow, and a change that didn't help isn't tried again.
-const SLOW = 38, SAMPLE = 45;
+const SLOW = 38, SAMPLE = 45, WINDOW = 700;
+const AGAIN = 5 * 60000, DAY = 86400000; // a level that was too slow is tried again after so long, and on another day
+const KEPT = 'ar-ena.detail';            // what this phone manages, for the next time
+const kept = () => { try { return JSON.parse(localStorage.getItem(KEPT)) || {}; } catch (e) { return {}; } };
+const keep = v => { try { localStorage.setItem(KEPT, JSON.stringify(v)); } catch (e) { /* private mode */ } };
 
 // Compiles without holding up the page where the browser can: ask `ready` once a frame.
 class Program {
@@ -62,25 +71,35 @@ const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const lookFrom = (dir, far) => { const z = dir, x = unit(cross([0, 0, 1], z)), y = cross(z, x); return new Float32Array([x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, 0, 0, -far, 1]); };
 const sphere = (S, T) => {
-  const v = [], at = (i, j) => { const a = i / S * 2 * Math.PI, f = j / T * Math.PI; return [Math.sin(f) * Math.cos(a), Math.cos(f), Math.sin(f) * Math.sin(a)]; };
-  for (let j = 0; j < T; j++) for (let i = 0; i < S; i++) {
-    if (j) v.push(...at(i, j), ...at(i + 1, j), ...at(i, j + 1));
-    if (j < T - 1) v.push(...at(i + 1, j), ...at(i + 1, j + 1), ...at(i, j + 1));
+  const v = [], index = [];
+  for (let j = 0; j <= T; j++) for (let i = 0; i < S; i++) {
+    const a = i / S * 2 * Math.PI, f = j / T * Math.PI, p = j * S + i, q = j * S + (i + 1) % S;
+    v.push(Math.sin(f) * Math.cos(a), Math.cos(f), Math.sin(f) * Math.sin(a));
+    if (j && j < T) index.push(p, q, p + S);
+    if (j < T - 1) index.push(q, q + S, p + S);
   }
-  return new Float32Array(v);
+  return { corners: new Float32Array(v), index: new Uint16Array(index) };
 };
 // From -1 to 1 in n by n pieces, so that marks can lie on a curved floor.
-const square = n => new Float32Array(Array.from({ length: n * n }, (_, i) => [0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1].map((v, k) => ((k % 2 ? i / n | 0 : i % n) + v) / n * 2 - 1)).flat());
+const square = n => ({ corners: new Float32Array(Array.from({ length: n * n }, (_, i) => [0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1].map((v, k) => ((k % 2 ? i / n | 0 : i % n) + v) / n * 2 - 1)).flat()) });
 const beyond = (x, z, hx, hz, c) => { const a = Math.abs(x) - hx + c, b = Math.abs(z) - hz + c; return (a > 0 && b > 0 ? Math.hypot(a, b) : Math.max(a, b)) - c; };
 
+const FLOOR = 8; // the floor's material, a theme's first own one
+const PROGRAMS = { // corners, dots, whether a theme's, more
+  scene: [glsl.SCENE_VS, glsl.sceneFs, true], floor: [glsl.PAINTED_VS, glsl.floorFs, true], paint: [glsl.COVER_VS, glsl.paintFs, true], tablePaint: [glsl.COVER_VS, glsl.tablePaintFs, true],
+  table: [glsl.PAINTED_VS, glsl.TABLE_FS], ball: [glsl.BALL_VS, glsl.BALL_FS], mirror: [glsl.BALL_VS, glsl.BALL_FS, false, '\n#define MIRROR'], mark: [glsl.MARK_VS, glsl.MARK_FS],
+  wall: [glsl.WALL_VS, glsl.WALL_FS], shade: [glsl.SHADOW_VS, glsl.SHADOW_FS], shadeBall: [glsl.SHADOW_BALL_VS, glsl.SHADOW_FS] };
+
 export class Look {
-  // level: 0 to 2 to begin with; fixed: it stays. room: metres of free table around the arena that decoration may use.
-  constructor(gl, { theme = 'neon', level = 1, fixed = false, room = 0.04 } = {}) {
-    this.gl = gl; this.level = level; this.fixed = fixed; this.room = room; this.wanted = [theme];
+  // level: 0 to 2 to begin with, or what this phone managed the last time; fixed: it stays. room: metres of free table around the arena that decoration may use.
+  constructor(gl, { theme = 'neon', level, fixed = false, room = 0.04 } = {}) {
+    const old = level === undefined ? kept() : {};
+    this.gl = gl; this.level = level ?? ([1, 2].includes(old.level) ? old.level : 0); if (Date.now() - old.day < DAY) this.top = old.top; this.fixed = fixed; this.room = room; this.wanted = [theme];
     this.parallel = gl.getExtension('KHR_parallel_shader_compile');
     this.aniso = gl.getExtension('EXT_texture_filter_anisotropic');
     this.builder = new Builder();
-    this.values = { time: 0, dark: 0, dome: 0, arena: [1, 1, 1], eye: [0, 1, 0], cm: 0.08 };
+    this.values = { time: 0, dark: 0, dome: 0, arena: [1, 1, 1], eye: [0, 1, 0], cm: 0.08, pv: new Float32Array(16) };
+    this.nothing = gl.createVertexArray();
     this.balls = this.instanced(sphere(24, 14), 3, [4, 4, 4, 4], MOST_BALLS);
     this.marks = this.instanced(square(4), 2, [4, 4, 4], MOST);
     this.labels = new Labels(gl);
@@ -97,12 +116,12 @@ export class Look {
     this.rolling = new Map(); this.phones = [];
     this.high = 0; this.radius = 1; this.dark = null; this.shape = { long: 1, corner: 1, room: 0.2 };
     this.times = []; this.tried = {}; this.error = null; this.calls = this.triangles = 0;
-    this.now = null;    // what is drawn: { theme, level, about, arena, things }
+    this.now = null;    // what is drawn: { theme, level, detail (of the meshes and pictures: as high as the level or higher), arena, things, tile, floor, table }
     this.next = null;   // what is being made
     this.lost = false;
     this.list = null;
     this.ask('themes').then(list => { this.list = list; });
-    for (const l of [0, 1]) this.program('ball', l);
+    this.program('ball');
     this.program('mark');
     this.clear();
   }
@@ -141,10 +160,11 @@ export class Look {
 
   // ---- What the graphics chip holds
 
-  instanced(mesh, size, each, most) {
-    const gl = this.gl, o = { vao: gl.createVertexArray(), count: mesh.length / size, n: 0, stride: each.reduce((a, b) => a + b, 0) };
+  instanced({ corners, index }, size, each, most) {
+    const gl = this.gl, o = { vao: gl.createVertexArray(), index: !!index, count: index ? index.length : corners.length / size, n: 0, stride: each.reduce((a, b) => a + b, 0) };
     gl.bindVertexArray(o.vao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, mesh, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, corners, gl.STATIC_DRAW);
+    if (index) { gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, index, gl.STATIC_DRAW); }
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, size, gl.FLOAT, false, 0, 0);
     o.data = new Float32Array(o.stride * most); o.buf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, o.buf); gl.bufferData(gl.ARRAY_BUFFER, o.data.byteLength, gl.DYNAMIC_DRAW);
@@ -184,26 +204,27 @@ export class Look {
     gl.vertexAttribPointer(0, 4, gl.SHORT, true, CORNER, 0); gl.vertexAttribPointer(1, 4, gl.SHORT, true, CORNER, 8);
     gl.vertexAttribPointer(2, 3, gl.BYTE, true, CORNER, 16); gl.vertexAttribIPointer(3, 1, gl.UNSIGNED_BYTE, CORNER, 19); gl.vertexAttribPointer(4, 4, gl.UNSIGNED_BYTE, true, CORNER, 20);
     gl.bindVertexArray(null);
-    return { vao, corners, indices, parts: m.parts, effects: m.effects };
+    return { vao, corners, indices, table: [0, m.parts[0]], whole: [m.parts[0], m.parts[1]], solid: m.solid, clear: m.clear, effects: m.effects };
   }
   dropMesh(m) { const gl = this.gl; gl.deleteVertexArray(m.vao); gl.deleteBuffer(m.corners); gl.deleteBuffer(m.indices); }
 
-  texture(w, h, data, repeat) {
+  // level: what makes a picture sharp at a slant costs much.
+  texture(w, h, data, repeat, level = 0) {
     const gl = this.gl, t = gl.createTexture(), wrap = repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE;
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
     gl.generateMipmap(gl.TEXTURE_2D);
-    for (const [k, v] of [[gl.TEXTURE_WRAP_S, wrap], [gl.TEXTURE_WRAP_T, wrap], [gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
-    if (this.aniso) gl.texParameterf(gl.TEXTURE_2D, this.aniso.TEXTURE_MAX_ANISOTROPY_EXT, 4);
+    for (const [k, v] of [[gl.TEXTURE_WRAP_S, wrap], [gl.TEXTURE_WRAP_T, wrap], [gl.TEXTURE_MIN_FILTER, !level ? gl.LINEAR_MIPMAP_NEAREST : gl.LINEAR_MIPMAP_LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    if (this.aniso && level) gl.texParameterf(gl.TEXTURE_2D, this.aniso.TEXTURE_MAX_ANISOTROPY_EXT, SLANT[level]);
     return t;
   }
 
   // A calculated picture, or nothing while it is being made.
-  picture(theme, size) {
-    const key = theme + ':' + size;
+  picture(theme, level) {
+    const key = theme + ':' + level, size = (theme ? PICTURES : BUMPS)[level];
     if (!(key in this.pictureOf)) {
       this.pictureOf[key] = null;
-      this.ask('picture', theme, size).then(px => { if (!this.lost) this.pictureOf[key] = this.texture(size, size, px, true); });
+      this.ask('picture', theme, size).then(px => { if (!this.lost) this.pictureOf[key] = this.texture(size, size, px, true, level); });
     }
     return this.pictureOf[key];
   }
@@ -220,15 +241,22 @@ export class Look {
     return (this.shadowOf[size] = { t, f });
   }
 
-  // Programs: `scene` belongs to a theme, the others to all. Level 1 and 2 share theirs.
-  program(what, level = 0, theme) {
-    const full = Math.min(level, 1), key = [what, full, what === 'scene' ? theme.number : ''].join(':'), lines = `#define LEVEL ${full}`;
-    if (!this.programs[key]) {
-      const [vs, fs, more] = { scene: () => [glsl.SCENE_VS, glsl.sceneFs(theme.about.shader)], ball: () => [glsl.BALL_VS, glsl.BALL_FS], mirror: () => [glsl.BALL_VS, glsl.BALL_FS, '\n#define MIRROR'],
-        mark: () => [glsl.MARK_VS, glsl.MARK_FS], wall: () => [glsl.WALL_VS, glsl.WALL_FS], shade: () => [glsl.SHADOW_VS, glsl.SHADOW_FS], shadeBall: () => [glsl.SHADOW_BALL_VS, glsl.SHADOW_FS] }[what]();
-      this.programs[key] = new Program(this.gl, vs, fs, lines + (more || ''));
-    }
-    return this.programs[key];
+  // Programs: some belong to a theme, the others to all.
+  program(what, level = 0, theme, material) {
+    const [vs, fs, own, more] = PROGRAMS[what], common = !own || (what === 'scene' && glsl.COMMON(material)), key = [what, level, material, common ? '' : theme.number].join(':');
+    return this.programs[key] = this.programs[key] || new Program(this.gl, vs, own ? fs(theme.about.shader, material) : fs, `#define LEVEL ${level}${more || ''}`);
+  }
+  // For one material of a mesh.
+  made(o, material, level = o.level) { return this.program(material === FLOOR ? 'floor' : 'scene', level, o.theme, material); }
+  // All of a level. True when all are there: all are begun at once; without the browser's help they are looked at one
+  // in each frame.
+  programsOf(o, level) {
+    const need = [['paint', level, o.theme], ['tablePaint', level, o.theme], ['table'], ['ball', level]];
+    if (level) need.push(['shade'], ['shadeBall']);
+    if (level === 2 && o.theme.about.numbers[1] > 0) need.push(['mirror', 2]);
+    const all = [o.arena, ...Object.values(o.things)].flatMap(m => (m ? [...m.solid, ...m.clear] : [])).map(([material]) => this.made(o, material, level));
+    for (const p of [...need.map(a => this.program(...a)), ...all].filter(p => !p.u)) if (!p.ready(this.parallel) || !this.parallel) return false;
+    return true;
   }
 
   // ---- Getting a theme ready, a little in each frame
@@ -237,35 +265,31 @@ export class Look {
     if (this.error) { const e = this.error; this.error = null; throw e; }
     if (!this.list) return;
     const found = [...this.wanted, USUAL].map(key => this.list.find(t => t.key === key)).find(t => t) || this.list[0], { shape } = this;
-    const same = o => o && o.theme.number === found.number && o.level === this.level;
+    const right = o => o && o.theme.number === found.number, same = o => right(o) && (o.level === this.level || (!this.fixed && o.detail >= this.level));
     if (!same(this.now) && !same(this.next)) {
       if (this.next) this.release(this.next);
-      this.next = { theme: { number: found.number, key: found.key, about: null }, level: this.level, things: {} };
-      const n = this.next;
+      const { level } = this, n = this.next = { theme: { number: found.number, key: found.key, about: null }, level, detail: level, things: {}, floor: new Sheet(this.gl, true, SLANT[level]), table: new Sheet(this.gl), tried: false };
       this.ask('about', found.number).then(a => { n.theme.about = a; });
     } else if (same(this.now) && this.next) { this.release(this.next); this.next = null; }
+    // Less detail with what is there already, or more of it again: only the shaders change.
+    for (const o of [this.now, this.next]) if (same(o) && o.level !== this.level && o.theme.about && this.programsOf(o, this.level)) o.level = this.level;
     for (const o of [this.now, this.next]) if (o) this.build(o, shape);
     const n = this.next;
     if (!n) { this.expect(); return; }
     if (!n.arena || !n.theme.about) return;
-    const need = [['scene', n.level, n.theme], ['ball', n.level]];
-    if (n.level) need.push(['shade'], ['shadeBall']);
-    if (n.level === 2 && n.theme.about.numbers[1] > 0) need.push(['mirror', 2]);
-    // All are begun at once; without the browser's help they are looked at one in each frame.
-    const programs = need.map(a => this.program(...a)), open = programs.filter(p => !p.u);
-    let done = true;
-    for (const p of open) if (!p.ready(this.parallel) || !this.parallel) { done = false; break; }
-    if (!done || !this.picture(0, BUMPS[n.level]) || !this.picture(found.number, PICTURES[n.level]) || [KINDS.boards, ...this.standing.map(t => t.kind)].filter(kind => !this.thing(n, kind)).length) return;
+    n.tile = this.picture(found.number, n.detail);
+    const programs = this.programsOf(n, n.level), things = [KINDS.boards, ...this.standing.map(t => t.kind)].filter(kind => !this.thing(n, kind));
+    n.whole = programs && !!this.picture(0, n.detail) && !!n.tile && !things.length; // now draw() paints its pictures and tries everything once
+    if (!n.whole || !n.floor.seen || !n.table.seen || !n.tried) return;
     if (this.now) this.release(this.now);
     this.now = n; this.next = null; this.times.length = 0;
-    this.values.tileT = this.picture(found.number, PICTURES[n.level]);
     if (this.told !== found.number) { this.told = found.number; const k = n.theme.about.numbers, color = i => Array.from(k.slice(i, i + 3)); this.onshow({ number: found.number, key: found.key, main: color(27), trim: color(30), glow: color(33) }); }
   }
 
   // What a round may bring is made before, one kind in each frame, so that nothing holds it up or comes late.
   expect() {
     const { now } = this, kind = now && EXPECTED.find(k => !(k in now.things));
-    if (kind) this.thing(now, kind);
+    if (kind) this.thing(now, kind); else if (now && now.level > 0 && !this.fixed) this.programsOf(now, now.level - 1); // to be quick when it gets too slow
   }
 
   // The arena's mesh for the shape of now. One at a time; the old one is drawn meanwhile, and its edge is right already.
@@ -273,7 +297,7 @@ export class Look {
     const same = m => m && m.long === s.long && m.corner === s.corner && m.room === s.room;
     if (o.asked || same(o.made)) return;
     const want = o.asked = { ...s };
-    this.ask('arena', o.theme.number, s.long, s.corner, o.level, s.room).then(m => {
+    this.ask('arena', o.theme.number, s.long, s.corner, o.detail, s.room).then(m => {
       o.asked = null; o.made = want;
       if (!m || o.gone || this.lost) return;
       if (o.arena) this.dropMesh(o.arena);
@@ -282,7 +306,7 @@ export class Look {
   }
 
   thing(o, kind) {
-    if (!(kind in o.things)) { o.things[kind] = null; this.ask('thing', o.theme.number, kind, o.level).then(m => { if (m && !o.gone && !this.lost) o.things[kind] = this.mesh(m); }); }
+    if (!(kind in o.things)) { o.things[kind] = null; this.ask('thing', o.theme.number, kind, o.detail).then(m => { if (m && !o.gone && !this.lost) o.things[kind] = this.mesh(m); }); }
     return o.things[kind];
   }
 
@@ -290,31 +314,49 @@ export class Look {
     o.gone = true;
     if (o.arena) this.dropMesh(o.arena);
     Object.values(o.things).forEach(m => m && this.dropMesh(m));
+    o.floor.drop(); o.table.drop();
     const { gl } = this, stay = this.now === o ? this.next : this.now;
     if (stay && stay.theme.number === o.theme.number) return;
     // Its shaders and picture go too: another theme may never come back to it.
-    for (const k in this.programs) if (k.startsWith('scene:') && k.endsWith(':' + o.theme.number)) { this.programs[k].drop(); delete this.programs[k]; }
+    for (const k in this.programs) if (k.endsWith(':' + o.theme.number)) { this.programs[k].drop(); delete this.programs[k]; }
     for (const k in this.pictureOf) if (k.startsWith(o.theme.number + ':') && this.pictureOf[k]) { gl.deleteTexture(this.pictureOf[k]); delete this.pictureOf[k]; }
   }
 
-  // One level down when pictures come too slowly, one up in the lobby when there is time.
+  // One level down when pictures come too slowly, within a second; one up in the lobby when there is clearly time.
   measure(now, calm) {
     const dt = now - this.last;
     this.last = now;
-    if (this.fixed || this.next || !(dt > 0 && dt < 1000)) return;
+    if (this.fixed || !(dt > 0 && dt < 1000)) return;
     this.times.push(dt);
-    if (this.times.length < SAMPLE && (this.times.length < 6 || this.times.reduce((a, b) => a + b) < 3000)) return;
-    const mid = this.times.sort((a, b) => a - b)[this.times.length >> 1], { level, tried } = this;
+    const all = this.times.reduce((a, b) => a + b);
+    if (this.times.length < 6 || (this.times.length < SAMPLE && all < WINDOW)) return;
+    const sorted = this.times.sort((a, b) => a - b), mid = sorted[sorted.length >> 1], steady = sorted[Math.floor(sorted.length * 0.8)] < mid * 1.4, { level, tried } = this;
     this.times = [];
+    if (this.top !== undefined && now > this.again) { this.top = undefined; this.stuck = false; }
+    const limit = top => { this.top = top; this.wait = 2 * (this.wait || AGAIN / 2); this.again = now + this.wait; };
+    if (this.next) { // painting takes some time, too
+      if (mid > 1.5 * SLOW && level > 0 && !this.stuck) { limit(level - 1); this.level--; this.from = undefined; }
+      return;
+    }
     tried[level] = mid;
     if (this.from !== undefined) {
       const before = tried[this.from], from = this.from;
       this.from = undefined;
-      if (from < level && mid > before * 1.15) { this.top = from; this.level = from; return; } // going up made it slower
+      if (from < level && mid > before * 1.15) { limit(from); this.level = from; return; } // going up made it slower
       if (from > level && mid > before * 0.9 && before < 2 * SLOW) { this.stuck = true; this.top = from; } // going down didn't help: something else is slow
     }
     if (this.stuck) { if (calm && level < this.top) this.level++; return; } // so back again, and no more changes
-    if (mid > SLOW && level > 0 && !this.stuck) { this.from = level; this.top = level - 1; this.level--; } else if (mid < SLOW * 0.9 && calm && level < (this.top ?? 2)) { this.from = level; this.level++; }
+    const room = mid < SLOW * 0.9 && steady && calm && level < (this.top ?? 2);
+    this.good = room ? (this.good || 0) + 1 : 0;
+    if (mid > SLOW && level > 0) { this.from = level; limit(level - 1); this.level--; } else if (this.good > 1) { this.good = 0; this.from = level; this.level++; }
+  }
+
+  // For the next time on this phone.
+  remember() {
+    const was = this.level + ':' + this.top;
+    if (this.fixed || this.from !== undefined || was === this.saved) return;
+    this.saved = was;
+    keep({ level: this.level, top: this.top, day: Date.now() });
   }
 
   // ---- One frame
@@ -331,9 +373,10 @@ export class Look {
     const { data } = this.balls, o = this.balls.n * BALL;
     if (o + BALL > data.length) return;
     this.balls.n++;
+    if (seen < 1) this.fading = true;
     data[o] = x; data[o + 1] = y; data[o + 2] = z; data[o + 3] = r;
     for (let k = 0; k < 4; k++) data[o + 4 + k] = q[at + k];
-    for (let k = 0; k < 3; k++) data[o + 8 + k] = color[k];
+    for (let k = 0; k < 3; k++) data[o + 8 + k] = color[k] ** 2.2; // as light
     data[o + 11] = seen; data[o + 12] = own; data[o + 13] = hit; data[o + 14] = heavy; data[o + 15] = pattern;
   }
 
@@ -369,7 +412,7 @@ export class Look {
     const r = g[5], { labels, table } = this;
     labels.begin(table.names, table.colors, table.badges);
     this.values.arena = [g[4], g[8] || 1, g[8] ? g[9] : g[4]];
-    this.balls.n = this.marks.n = 0;
+    this.balls.n = this.marks.n = 0; this.fading = false;
     for (let i = 0; i < SLOTS; i++) {
       const s = HEAD + i * EACH, state = g[s + 3];
       if (!g[s] || state === OUT || state === WAITING) continue;
@@ -488,7 +531,7 @@ export class Look {
       const c = kind === KINDS.hill && state === CONTESTED ? (now % 300 < 150 ? WHITE : [1, 0.2, 0.15]) : kind === KINDS.hill && state !== HELD ? glow.map(v => 0.4 + 0.6 * v) : color;
       list.push({ ...t, kind: next ? PLACE : kind, owner: [...c, share] });
     }
-    list.forEach(t => { t.mesh = this.now && this.thing(this.now, t.kind); });
+    list.forEach(t => { const m = this.now && this.thing(this.now, t.kind); t.mesh = m && m.solid.concat(m.clear).every(([k]) => this.made(this.now, k).ready(this.parallel)) ? m : null; });
   }
 
   // Puts a mark on its owner's ball, or on the ground at its place. False: its owner has no ball to be seen.
@@ -523,24 +566,33 @@ export class Look {
       const v = extra && name in extra ? extra[name] : V[name];
       if (type === gl.SAMPLER_2D || type === gl.SAMPLER_2D_SHADOW) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, v || this.white); gl.uniform1i(at, unit++); } else if (v === undefined) continue;
       else if (type === gl.FLOAT) gl.uniform1f(at, v); else if (type === gl.FLOAT_VEC2) gl.uniform2fv(at, v); else if (type === gl.FLOAT_VEC3) gl.uniform3fv(at, v);
-      else if (type === gl.FLOAT_VEC4) gl.uniform4fv(at, v); else if (type === gl.FLOAT_MAT4) gl.uniformMatrix4fv(at, false, v);
+      else if (type === gl.FLOAT_VEC4) gl.uniform4fv(at, v); else if (type === gl.FLOAT_MAT3) gl.uniformMatrix3fv(at, false, v); else if (type === gl.FLOAT_MAT4) gl.uniformMatrix4fv(at, false, v);
     }
   }
 
-  // One part of a mesh (0 on the table, 1 solid, 2 see-through) where t stands; the program is in use already.
-  part(p, m, t, k) {
-    const gl = this.gl, n = m.parts[k];
+  // Some triangles of a mesh, [the first index, how many], where t stands; the program is in use already.
+  part(p, m, t, [from, n]) {
+    const gl = this.gl;
     if (!n) return;
     for (const [name, , at] of p.u) {
       if (name === 'box') gl.uniform4f(at, t.hx, t.hy, t.hz, Math.min(t.corner, t.hx, t.hz)); else if (name === 'mid') gl.uniform3f(at, t.x, t.y, t.z); else if (name === 'turn') gl.uniform2f(at, Math.cos(t.turn), Math.sin(t.turn));
       else if (name === 'grow') gl.uniform1f(at, t.grow); else if (name === 'dome') gl.uniform1f(at, t.dome || 0); else if (name === 'owner') gl.uniform4fv(at, t.owner);
     }
     gl.bindVertexArray(m.vao);
-    gl.drawElements(gl.TRIANGLES, n, gl.UNSIGNED_SHORT, (k > 0 ? m.parts[0] : 0) * 2 + (k > 1 ? m.parts[1] : 0) * 2);
+    gl.drawElements(gl.TRIANGLES, n, gl.UNSIGNED_SHORT, from * 2);
     this.calls++; this.triangles += n / 3;
   }
 
-  copies(o) { if (!o.n) return; const gl = this.gl; gl.bindVertexArray(o.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, o.count, o.n); this.calls++; this.triangles += o.count / 3 * o.n; }
+  // What is made of one material, of several things.
+  pieces(o, list, which, own) {
+    const all = new Set(list.flatMap(t => t.mesh[which].map(([k]) => k)));
+    for (const k of all) {
+      if (k === FLOOR) this.use(this.made(o, k), { ...this.sheet(o.floor), ...own }); else this.use(this.made(o, k), own);
+      for (const t of list) for (const [material, ...range] of t.mesh[which]) if (material === k) this.part(this.made(o, k), t.mesh, t, range);
+    }
+  }
+
+  copies(o) { if (!o.n) return; const gl = this.gl; gl.bindVertexArray(o.vao); if (o.index) gl.drawElementsInstanced(gl.TRIANGLES, o.count, gl.UNSIGNED_SHORT, 0, o.n); else gl.drawArraysInstanced(gl.TRIANGLES, 0, o.count, o.n); this.calls++; this.triangles += o.count / 3 * o.n; }
 
   light(k, dark, scale) { return (at, i) => (k[6 + at + i] * (1 - dark) + k[15 + at + i] * dark) * scale; }
 
@@ -557,7 +609,7 @@ export class Look {
     // The full size of the arena, unless it was given: while it doesn't shrink, or the first one seen.
     const hz = g[8] || 1, corner = g[8] ? g[9] : g[4], full = g[4] >= 0.9999, room = Math.round(Math.min(0.5, Math.max(0.08, this.room / metres)) * 50) / 50;
     if (this.given && !full) this.shape = { ...this.given, room }; else if (full || !this.seen) { this.seen = true; this.given = null; const k = full ? 1 : 1 / g[4], fit = (v, a, b) => Math.min(b, Math.max(a, Math.round(v * 1000) / 1000)); this.shape = { long: fit(hz * k, 1, 3), corner: fit(corner * k, 0.1, 1), room }; } else this.shape.room = room;
-    this.measure(now, g[1] === LOBBY);
+    this.measure(now, g[1] === LOBBY || g[1] === OVER); this.remember();
     const target = gl.getParameter(gl.FRAMEBUFFER_BINDING), port = more.port || gl.getParameter(gl.VIEWPORT), table = this.table.fill(g, me, now, aim, more);
     this.work();
     const N = this.now, k = N ? N.theme.about.numbers : null, H = k ? k[0] : 0.1;
@@ -573,41 +625,85 @@ export class Look {
     V.eye = [0, 1, 2].map(i => -(v[i * 4] * v[12] + v[i * 4 + 1] * v[13] + v[i * 4 + 2] * v[14]) / (metres * metres));
     V.cm = 0.01 / metres; V.proj = proj; this.metres = metres; this.radius = g[4]; this.phones = table.phones;
     V.right = [view[0], view[4], view[8]]; V.up = [view[1], view[5], view[9]];
-    V.noiseT = this.pictureOf['0:' + BUMPS[N ? N.level : 1]] || this.white;
+    V.noiseT = this.pictureOf['0:' + (N ? N.detail : 0)] || this.white; V.tileT = N && N.tile;
     this.arrange(more.things || g.subarray(THINGS + 1), more.n ?? g[THINGS], this.high, g, now);
     const dome = this.standing.find(t => t.kind === KINDS.dome);
     V.dome = dome ? dome.dome : 0;
     this.fill(g, me, now, aim, table, more);
     this.upload(this.balls); this.upload(this.marks);
-    const own = this.lights(k);
     const hill = this.standing.find(t => t.kind === KINDS.hill);
     if (hill) V.hot = [hill.x, hill.z, Math.min(hill.hx, hill.hz), Math.min(1, hill.hy * 20)];
-
-    gl.disable(gl.CULL_FACE); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.depthFunc(gl.LEQUAL);
     const ground = { x: 0, y: 0, z: 0, hx: g[4], hy: 0, hz, corner, turn: 0, grow: 1, owner: [1, 1, 1, -1] }, solid = this.standing.filter(t => t.mesh);
-    if (N && N.level) this.shadows(N, ground, solid);
+    if (this.next && this.next.whole) this.paint(this.next, N ? 1 : AT_ONCE);
+    if (N) this.paint(N, 1);
+    const own = this.lights(k);
+    gl.disable(gl.CULL_FACE); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.depthFunc(gl.LEQUAL);
+    if (N && N.level) this.shadows(SHADOWS[N.level], N.arena, ground, solid, true);
     gl.bindFramebuffer(gl.FRAMEBUFFER, target); gl.viewport(port[0], port[1], port[2], port[3]);
-    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    const ball = this.program('ball', N ? N.level : 0), mark = this.program('mark'), scene = N && this.program('scene', N.level, N.theme);
-    const mostly = ball.ready(this.parallel) && mark.ready(this.parallel);
-    const all = () => { if (N) { this.use(scene); this.part(scene, N.arena, ground, 1); solid.forEach(t => this.part(scene, t.mesh, t, 1)); } if (mostly) { this.use(ball, own); this.copies(this.balls); } };
-    if (N) { gl.depthMask(false); this.use(scene); this.part(scene, N.arena, ground, 0); gl.depthMask(true); }
-    if (strength < 1) { gl.colorMask(false, false, false, false); all(); gl.colorMask(true, true, true, true); all(); } // depth first, so that hidden parts don't shine through
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    if (this.next && this.next.whole) this.rehearse(this.next);
+    const ball = this.program('ball', N ? N.level : 0), mark = this.program('mark');
+    const mostly = ball.ready(this.parallel) && mark.ready(this.parallel), clear = strength < 1, arena = N && { ...ground, mesh: N.arena };
+    // What is solid needs no blending, and hides what is drawn later: so what is near comes first, then the arena, then the
+    // table. Only a ball that fades away while it falls needs what lies behind it.
+    const balls = () => { if (mostly) { gl.enable(gl.BLEND); this.use(ball, own); this.copies(this.balls); } };
+    const pieces = list => { if (clear) gl.enable(gl.BLEND); else gl.disable(gl.BLEND); this.pieces(N, list, 'solid'); };
+    const all = () => { if (!this.fading) balls(); if (N) pieces([...solid, arena]); if (this.fading) balls(); };
+    if (clear) { gl.colorMask(false, false, false, false); all(); gl.colorMask(true, true, true, true); all(); } // depth first, so that hidden parts don't shine through
     else if (N && N.level === 2 && k[1] > 0 && !dome) {
-      this.use(scene); this.part(scene, N.arena, ground, 1);
-      gl.enable(gl.CULL_FACE); gl.cullFace(gl.FRONT); gl.depthFunc(gl.ALWAYS); gl.depthMask(false);
+      pieces([arena]);
+      gl.enable(gl.BLEND); gl.enable(gl.CULL_FACE); gl.cullFace(gl.FRONT); gl.depthFunc(gl.ALWAYS); gl.depthMask(false);
       this.use(this.program('mirror', 2), { ...own, mirror: k[1] }); this.copies(this.balls);
       gl.disable(gl.CULL_FACE); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
-      this.use(scene); solid.forEach(t => this.part(scene, t.mesh, t, 1));
-      this.use(ball, own); this.copies(this.balls);
+      pieces(solid); balls();
     } else all();
+    gl.enable(gl.BLEND);
+    if (N) { gl.depthMask(false); const t = this.program('table'); this.use(t, this.sheet(N.table)); this.part(t, N.arena, ground, N.arena.table); }
     gl.depthMask(false);
     if (mostly) { this.use(mark); this.copies(this.marks); }
-    if (N) { this.use(scene); this.part(scene, N.arena, ground, 2); solid.forEach(t => this.part(scene, t.mesh, t, 2)); }
+    if (N) this.pieces(N, [arena, ...solid], 'clear');
     gl.depthFunc(gl.LESS);
     this.fence(H, more.still);
     if (this.labels.draw(proj, v, metres, strength, window.innerWidth, window.innerHeight)) this.calls++;
     gl.depthMask(true); gl.enable(gl.DEPTH_TEST); gl.bindVertexArray(null); gl.activeTexture(gl.TEXTURE0);
+  }
+
+  sheet({ seen }) { return { floorT: seen.t, ...seen.values }; }
+
+  // The floor's colours, and shadow and light on the table, are painted before, some pieces in each frame: again only for
+  // another shape, or when what stands there or the light has changed. Mist on the table drifts, but not at level 0.
+  paint(o, pieces) {
+    const V = this.values, [hx, hz, corner] = V.arena, { detail, level, theme, floor, table } = o, noiseT = this.pictureOf['0:' + detail], { long } = this.shape, { shader, numbers } = theme.about;
+    if (!o.arena) return;
+    const step = v => Math.round(v / STEP), shape = [hx, hz, corner].map(step).join(), was = [hx, 0, hz, Math.min(corner, hx, hz)], high = wide => Math.min(LONGEST, Math.round(wide * long / PIECE) * PIECE);
+    floor.want(shape, FLOORS[detail], high(FLOORS[detail]), { was, ext: [hx + 0.01, hz + 0.01], arena: V.arena });
+    if (floor.open) { const p = this.program('paint', level, theme); floor.paint(pieces, () => this.cover(p, { ...floor.back.values, size: [floor.back.w, floor.back.h], tileT: o.tile, noiseT })); }
+    const stay = this.standing.filter(t => STAYS.includes(t.kind) && o.things[t.kind]).map(t => ({ ...t, mesh: o.things[t.kind] }));
+    if (o.drifts === undefined) o.drifts = /\btime\b/.test(shader.slice(shader.indexOf('vec3 spill')));
+    const other = [shape, level, Math.round(V.dark * 40), o.drifts && level ? Math.floor(V.time * 10) : 0, ...stay.map(t => [t.kind, t.x, t.y, t.z, t.hx, t.hy, t.hz, t.turn].map(v => Math.round(v * 50)))].join();
+    const wide = TABLES[detail], reach = v => v + REACH[detail];
+    table.want(other, wide, Math.min(LONGEST, Math.round(wide * reach(long) / reach(1) / PIECE) * PIECE), { was, ext: [reach(hx), reach(hz)], arena: V.arena, dark: V.dark, time: V.time, stay });
+    if (!table.open) return;
+    const { values, w, h } = table.back, [x, z, c] = values.arena;
+    this.lights(numbers);
+    if (level) this.shadows(SHADOWS[level], o.arena, { x: 0, y: 0, z: 0, hx: x, hy: 0, hz: z, corner: c, turn: 0, grow: 1 }, values.stay, false);
+    const p = this.program('tablePaint', level, theme);
+    table.paint(pieces, () => this.cover(p, { ...values, size: [w, h], high: numbers[0], tileT: o.tile, noiseT }));
+  }
+  cover(p, values) { const { gl } = this; this.use(p, values); gl.bindVertexArray(this.nothing); gl.drawArrays(gl.TRIANGLES, 0, 3); }
+
+  // Graphics chips get a shader wholly ready only when it draws for the first time, which can take longer than a frame:
+  // a new theme draws everything once at no size, one after the other, before it is shown.
+  rehearse(o) {
+    if (!o.floor.seen || !o.table.seen || o.tried) return;
+    const { gl } = this, unseen = { pv: new Float32Array(16), tileT: o.tile }, arena = { x: 0, y: 0, z: 0, hx: 1, hy: 0, hz: 1, corner: 1, turn: 0, grow: 1, owner: [1, 1, 1, -1], mesh: o.arena };
+    const all = o.steps = o.steps || [...o.arena.solid.map(r => ['solid', r]), ...o.arena.clear.map(r => ['clear', r]), null], step = all.shift();
+    if (step) { gl.depthMask(step[0] === 'solid'); if (step[0] === 'solid') gl.disable(gl.BLEND); else gl.enable(gl.BLEND); this.pieces(o, [{ ...arena, mesh: { ...o.arena, solid: [step[1]], clear: [step[1]] } }], step[0], unseen); } else {
+      const table = this.program('table');
+      gl.enable(gl.BLEND); gl.depthMask(false); this.use(table, { ...this.sheet(o.table), ...unseen }); this.part(table, o.arena, arena, o.arena.table);
+      o.tried = true;
+    }
+    gl.depthMask(true);
   }
 
   // The wall on the throwing line, for who comes near it.
@@ -629,20 +725,23 @@ export class Look {
     if (!k) k = [0.1, 0, 0, -0.7, 1, -0.4, 1, 1, 1, 0.5, 0.5, 0.55, 0.3, 0.3, 0.35, 0.6, 0.6, 0.6, 0.3, 0.3, 0.35, 0.2, 0.2, 0.2, 0, 0, 0];
     const at = i => [0, 1, 2].map(j => k[6 + i + j] * (1 - d) + k[15 + i + j] * d);
     V.sunDir = unit([k[3], k[4], k[5]]); V.sunCol = at(0); V.skyCol = at(3); V.gndCol = at(6);
+    const to = unit([V.sunDir[0], 0.75, V.sunDir[2]]), across = unit(cross([0, 1, 0], to)); // where the window is, for things that shine
+    V.frame = [...across, ...cross(to, across), ...to];
     const pale = c => { const l = 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]; return c.map(v => (v * 0.3 + l * 0.7) * (1 + 0.4 * d)); };
     return { sunCol: pale(V.sunCol), skyCol: pale(V.skyCol), gndCol: pale(V.gndCol), bounce: [k[24], k[25], k[26]] };
   }
 
-  shadows(N, ground, solid) {
-    const gl = this.gl, V = this.values, size = SHADOWS[N.level], sh = this.shadow(size), { long } = this.shape;
+  // The shadow map: size dots, of the arena, what stands there, and the balls if wanted.
+  shadows(size, arena, ground, solid, balls) {
+    const gl = this.gl, V = this.values, sh = this.shadow(size), { long } = this.shape;
     // Seen from the sun: along x a little more than the width, along z more than the length.
     const from = lookFrom(V.sunDir, 6), reach = [1.75, Math.max(1.75, long + 0.75)];
     V.shadowM = mul(ortho(reach[0], reach[1], 1, 11), from); V.shadowT = sh.t; V.soft = 1.7 / size;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, sh.f); gl.viewport(0, 0, size, size); gl.clear(gl.DEPTH_BUFFER_BIT); gl.disable(gl.BLEND);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, sh.f); gl.viewport(0, 0, size, size); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT); gl.disable(gl.BLEND);
     gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 2);
     const p = this.program('shade'), b = this.program('shadeBall'), with1 = { pv: V.shadowM };
-    this.use(p, with1); this.part(p, N.arena, ground, 1); solid.forEach(t => this.part(p, t.mesh, t, 1));
-    this.use(b, with1); this.copies(this.balls);
+    this.use(p, with1); this.part(p, arena, ground, arena.whole); solid.forEach(t => this.part(p, t.mesh, t, t.mesh.whole));
+    if (balls) { this.use(b, with1); this.copies(this.balls); }
     gl.disable(gl.POLYGON_OFFSET_FILL);
   }
 

@@ -105,7 +105,7 @@ for (const t of themes) {
 }
 
 if (!process.argv.includes('--models')) {
-  const { Browser, serve, until, sleep } = await import('./tools.mjs'), port = 20038;
+  const { Browser, serve, until, sleep } = await import('./tools.mjs'), port = +process.env.TEST_PORT || 20038;
   const site = await serve(here('../'), port), b = await Browser.open([]);
   try {
     const p = await b.page(`http://localhost:${port}/a/look.html#still=1&level=0&theme=${themes[0].key}`, { width: 200, height: 260 });

@@ -3,7 +3,7 @@ import { Browser, serve, until } from './tools.mjs';
 import { writeFile, mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
-const [out, ...jobs] = process.argv.slice(2), port = 20038;
+const [out, ...jobs] = process.argv.slice(2), port = +process.env.TEST_PORT || 20038;
 await mkdir(out, { recursive: true });
 const site = await serve(fileURLToPath(new URL('../', import.meta.url)), port), b = await Browser.open([]);
 try {

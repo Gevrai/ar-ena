@@ -385,24 +385,25 @@ vec3 meadow(vec3 k, vec2 x) {
   float a = atan(q.y, q.x), r = length(q) - .075 - .025 * cos(a * 5.);
   return mix(k, S(.94, .70, .56), (1. - smoothstep(-f, f, r)) * .5 * step(.02, length(q)));
 }
+vec4 paint(vec2 p) { // the printed page
+  float d = -edge(p);
+  vec3 k = mix(S(.885, .855, .725), S(.80, .835, .665), smoothstep(.40, .60, tile(p * .32).r));
+  k = meadow(k, p);
+  // a winding path, faintly
+  float way = p.x - .28 * sin(p.y * 2.3) - .05 * sin(p.y * 7.);
+  k = mix(k, S(.93, .875, .72), stroke(way, .055) * .7);
+  k = mix(k, S(.66, .52, .36), stroke(abs(way) - .062, .004) * .35);
+  // the margin of the page, with a double line around the picture
+  k = mix(k, S(.955, .93, .855), smoothstep(.062, .056, d));
+  k = mix(k, S(.62, .25, .20), max(stroke(d - .064, .006), stroke(d - .082, .0025)) * .85);
+  // the fold of the book across the middle
+  float fold = p.y / .075; k *= 1. - .13 * exp(-fold * fold) + .05 * exp(-(fold - 1.4) * (fold - 1.4));
+  return vec4(k * (.95 + .1 * tile(p * .8).g), 1.);
+}
+vec3 shine(vec4 k, vec3 N, vec3 v) { return lit(k.rgb, N, sun(p, N), open(p)); }
 vec3 surface(int m, vec3 N, vec3 v) {
   float s = sun(p, N), a = open(p); vec4 t = tile(p.xz * .8);
   float fib = .95 + .1 * t.g;
-  if (m == 8) { // the printed page
-    float d = -edge(p.xz);
-    vec3 k = mix(S(.885, .855, .725), S(.80, .835, .665), smoothstep(.40, .60, tile(p.xz * .32).r));
-    k = meadow(k, p.xz);
-    // a winding path, faintly
-    float way = p.x - .28 * sin(p.z * 2.3) - .05 * sin(p.z * 7.);
-    k = mix(k, S(.93, .875, .72), stroke(way, .055) * .7);
-    k = mix(k, S(.66, .52, .36), stroke(abs(way) - .062, .004) * .35);
-    // the margin of the page, with a double line around the picture
-    k = mix(k, S(.955, .93, .855), smoothstep(.062, .056, d));
-    k = mix(k, S(.62, .25, .20), max(stroke(d - .064, .006), stroke(d - .082, .0025)) * .85);
-    // the fold of the book across the middle
-    float fold = p.z / .075; k *= 1. - .13 * exp(-fold * fold) + .05 * exp(-(fold - 1.4) * (fold - 1.4));
-    return lit(k * fib, N, s, a);
-  }
   if (m == 9) { // the concertina
     vec2 d = abs(p.xz) - (arena.xy - arena.z); float r = max(length(d), 1e-3), w = d.x > 0. && d.y > 0. ? atan(d.y, d.x) * r : d.x > 0. ? d.y : 1.5708 * d.y - d.x;
     float u = w / .13, x = fract(u) - .5, f = fwidth(u) + 1e-4, half_ = step(0., x);

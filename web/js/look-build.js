@@ -4,6 +4,19 @@
 const URL_WASM = new URL('../wasm/look.wasm', import.meta.url);
 export const CORNER = 24, EFFECT = 11; // bytes of a corner, numbers of an effect
 
+// Every material has a program, so the triangles of a part are put in that order. Returns [material, the first index, how
+// many] for each.
+const sorted = (corners, all, from, n) => {
+  const part = all.subarray(from, from + n), piles = new Map();
+  for (let i = 0; i < n; i += 3) {
+    const k = corners[part[i] * CORNER + 19] & 31;
+    if (!piles.has(k)) piles.set(k, []);
+    piles.get(k).push(part[i], part[i + 1], part[i + 2]);
+  }
+  let at = 0;
+  return [...piles].map(([k, list]) => { part.set(list, at); at += list.length; return [k, from + at - list.length, list.length]; });
+};
+
 export class Models {
   static async load(bytes) {
     if (!bytes) {
@@ -40,7 +53,8 @@ export class Models {
     const { x } = this;
     try {
       const [bytes, a, b, c, effects] = this.read(Uint32Array, 5, p => x.lk_sizes(h, p, 5)), n = a + b + c;
-      return { parts: [a, b, c], corners: this.read(Uint8Array, bytes, p => x.lk_corners(h, p, bytes)), indices: this.read(Uint16Array, n, p => x.lk_indices(h, p, n)),
+      const corners = this.read(Uint8Array, bytes, p => x.lk_corners(h, p, bytes)), indices = this.read(Uint16Array, n, p => x.lk_indices(h, p, n));
+      return { parts: [a, b, c], solid: sorted(corners, indices, a, b), clear: sorted(corners, indices, a + b, c), corners, indices,
         effects: this.read(Float32Array, effects * EFFECT, p => x.lk_effects(h, p, effects * EFFECT), EFFECT) };
     } finally { x.lk_close(h); }
   }

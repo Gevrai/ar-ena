@@ -169,16 +169,23 @@ fn garden_thing(kind: u32, mut m: shape.Mesh) -> bool {
 }
 
 const GARDEN_SHADER: str = r#"
-float leaves(vec3 p) { vec2 q = p.xz - sunDir.xz / sunDir.y * p.y; q += .012 * vec2(sin(time * .7 + q.y * 3.), cos(time * .6 + q.x * 4.)); return mix(.62, 1., smoothstep(.45, .56, bumps(q * .11 + .31).r * .62 + bumps(q * .5 + .1).r * .4)); }
+float leaves(vec3 p) {
+  vec2 q = p.xz - sunDir.xz / sunDir.y * p.y;
+  #if LEVEL == 0
+  return mix(.62, 1., smoothstep(.44, .56, bumps(q * .2 + .31).r));
+  #endif
+  q += .012 * vec2(sin(time * .7 + q.y * 3.), cos(time * .6 + q.x * 4.)); return mix(.62, 1., smoothstep(.45, .56, bumps(q * .11 + .31).r * .62 + bumps(q * .5 + .1).r * .4));
+}
+vec4 paint(vec2 p) {
+  // finer than half a ball, and pale, so that small boules stand out; the patches of a second size hide that it repeats
+  vec4 t = tile(p * 2.7), big = tile(p * .19 + .4);
+  vec3 k = t.b < .5 ? mix(S(.80, .70, .55), S(.86, .78, .65), t.g) : t.b < .8 ? mix(S(.72, .60, .46), S(.78, .68, .54), t.g) : mix(S(.66, .59, .51), S(.84, .79, .71), t.g);
+  k = mix(k, S(.79, .70, .55), .45) * (.62 + .5 * t.r) * (.8 + .4 * big.a) * (.97 + .05 * sin((p.x + .05 * sin(p.y * 3.)) * 62.));
+  return vec4(k, smoothstep(0., .08, -edge(p))); // the shade beside the boards
+}
+vec3 shine(vec4 k, vec3 N, vec3 v) { return lit(k.rgb, N, sun(p, N) * leaves(p), open(p) * mix(.7, 1., k.a)); }
 vec3 surface(int m, vec3 N, vec3 v) {
   float s = sun(p, N) * leaves(p), a = open(p);
-  if (m == 8) {
-    // finer than half a ball, and pale, so that small boules stand out; the patches of a second size hide that it repeats
-    vec4 t = tile(p.xz * 2.7), big = tile(p.xz * .19 + .4);
-    vec3 k = t.b < .5 ? mix(S(.80, .70, .55), S(.86, .78, .65), t.g) : t.b < .8 ? mix(S(.72, .60, .46), S(.78, .68, .54), t.g) : mix(S(.66, .59, .51), S(.84, .79, .71), t.g);
-    k = mix(k, S(.79, .70, .55), .45) * (.62 + .5 * t.r) * (.8 + .4 * big.a) * (.97 + .05 * sin((p.x + .05 * sin(p.z * 3.)) * 62.));
-    return lit(k, N, s, a * mix(.7, 1., smoothstep(0., .08, -edge(p.xz))));
-  }
   if (m == 9) {
     bool side = abs(N.y) < .6, along = side ? abs(N.x) > abs(N.z) : abs(p.x) - arena.x > abs(p.z) - arena.y; vec2 w = side ? vec2(along ? p.z : p.x, p.y) : along ? p.zx : p.xz;
     float g1 = grain(w * vec2(.12, 2.2) + c.r), g2 = grain(w * vec2(.7, 13.)); return lit(c * (.55 + .6 * g1 + .35 * (g2 - .5)), N, s, a);

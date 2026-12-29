@@ -161,17 +161,20 @@ fn ice_thing(kind: u32, mut m: shape.Mesh) -> bool {
 
 const ICE_SHADER: str = r#"
 float mark(float d, float w) { float f = fwidth(d) + .001; return smoothstep(w + f, w, abs(d)); }
+vec4 paint(vec2 p) {
+  vec4 t = tile(p * .5); float r = length(p), d = edge(p), far = arena.y - arena.x; vec3 k = mix(S(.60, .77, .90), S(.84, .93, .98), clamp(.1 + 1.1 * t.g, 0., 1.));
+  // lines: around the edge, across the middle, and in long rinks one before each end
+  k = mix(k, S(.86, .16, .22), max(mark(d + .07, .010), mark(p.y, .008) * step(.3, r) * step(d, -.07)));
+  k = mix(k, S(.12, .38, .78), max(mark(r - .3, .011), step(r, .033)));
+  if (far > .3) k = mix(k, S(.12, .38, .78), mark(abs(p.y) - far * .5 - .1, .018) * step(d, -.07));
+  return vec4(k + min(t.r, 1.) * .13, t.b);
+}
+vec3 shine(vec4 k, vec3 N, vec3 v) {
+  vec3 q = normalize(reflect(-v, N) + vec3(k.a - .5, 0., .5 - k.a) * .06);
+  return lit(k.rgb, N, mix(.35, 1., sun(p, N)), open(p)) + (window(q) * .25 + fres(N, v) * .3) * mix(1., .5, dark);
+}
 vec3 surface(int m, vec3 N, vec3 v) {
   float s = sun(p, N), a = open(p); vec3 q = reflect(-v, N);
-  if (m == 8) {
-    vec4 t = tile(p.xz * .5); float r = length(p.xz), d = edge(p.xz), far = arena.y - arena.x; vec3 k = mix(S(.60, .77, .90), S(.84, .93, .98), clamp(.1 + 1.1 * t.g, 0., 1.));
-    // lines: around the edge, across the middle, and in long rinks one before each end
-    k = mix(k, S(.86, .16, .22), max(mark(d + .07, .010), mark(p.z, .008) * step(.3, r) * step(d, -.07)));
-    k = mix(k, S(.12, .38, .78), max(mark(r - .3, .011), step(r, .033)));
-    if (far > .3) k = mix(k, S(.12, .38, .78), mark(abs(p.z) - far * .5 - .1, .018) * step(d, -.07));
-    k += min(t.r, 1.) * .13;
-    return lit(k, N, mix(.35, 1., s), a) + (window(normalize(q + vec3(t.b - .5, 0., t.g - .5) * .06)) * .25 + fres(N, v) * .3) * mix(1., .5, dark);
-  }
   if (m == 9) { // the band of lights, running around
     float x = (abs(N.x) > abs(N.z) ? p.z * sign(N.x) : -p.x * sign(N.z)) * 7. - time * .55, w = fract(x); vec3 k = mix(S(.05, .12, .27), S(.13, .36, .82), step(.5, w));
     k = mix(k, S(1., .85, .3), smoothstep(.08, .05, abs(w - .25)) * smoothstep(.02, .015, abs(p.y + .12))); return k * (.6 + .5 * a) + lit(k, N, s, a) * .3;
