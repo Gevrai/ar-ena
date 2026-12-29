@@ -173,10 +173,10 @@ float leaves(vec3 p) { vec2 q = p.xz - sunDir.xz / sunDir.y * p.y; q += .012 * v
 vec3 surface(int m, vec3 N, vec3 v) {
   float s = sun(p, N) * leaves(p), a = open(p);
   if (m == 8) {
-    // two sizes of the same picture against each other hide that it repeats
-    vec4 t = tile(p.xz * 1.25), big = tile(p.xz * .19 + .4);
+    // finer than half a ball, and pale, so that small boules stand out; the patches of a second size hide that it repeats
+    vec4 t = tile(p.xz * 2.7), big = tile(p.xz * .19 + .4);
     vec3 k = t.b < .5 ? mix(S(.80, .70, .55), S(.86, .78, .65), t.g) : t.b < .8 ? mix(S(.72, .60, .46), S(.78, .68, .54), t.g) : mix(S(.66, .59, .51), S(.84, .79, .71), t.g);
-    k = mix(k, S(.79, .70, .55), .45) * (.45 + .72 * t.r) * (.8 + .4 * big.a) * (.97 + .05 * sin((p.x + .05 * sin(p.z * 3.)) * 62.));
+    k = mix(k, S(.79, .70, .55), .45) * (.62 + .5 * t.r) * (.8 + .4 * big.a) * (.97 + .05 * sin((p.x + .05 * sin(p.z * 3.)) * 62.));
     return lit(k, N, s, a * mix(.7, 1., smoothstep(0., .08, -edge(p.xz))));
   }
   if (m == 9) {

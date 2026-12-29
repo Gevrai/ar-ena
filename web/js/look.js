@@ -12,7 +12,7 @@ import * as glsl from './look-shaders.js';
 // on they are carried by the ball of their owner and need no place of their own.
 export const KINDS = { hill: 1, ring: 2, wall: 3, goal: 4, paddle: 5, place: 6, dome: 7, bomb: 10, crown: 11, it: 12, zombie: 13 };
 export const THING = 12; // numbers of one, as gm_things gives them; the last one is its turn about the upright axis
-const FENCE = 0, NEXT = 3, CONTESTED = 2, HELD = 1;
+const EYES = 8, FENCE = 0, NEXT = 3, CONTESTED = 2, HELD = 1;
 
 const SINK = 700, TRAIL = 350, FLASH = 320; // ms
 const BALL = 16, MARK = 12, MOST = 320, MOST_THINGS = 24;
@@ -330,10 +330,12 @@ export class Look {
   }
 
   effects(m, x, y, z, grow, now) {
-    const e = m.effects;
+    const e = m.effects, { eye } = this.values;
     for (let i = 0; i < e.length; i += EFFECT) {
       const life = e[i + 9] > 0 ? (now / 1000 / e[i + 9] + i * 0.37) % 1 : 0, a = e[i + 9] > 0 ? Math.sin(life * Math.PI) : 0.85 + 0.15 * Math.sin(now * 0.011 + i);
-      this.mark(x + e[i + 1] * grow, y + e[i + 2] * grow + e[i + 8] * life, z + e[i + 3] * grow, e[i + 7] * grow * (1 + life), [e[i + 4], e[i + 5], e[i + 6]], e[i + 10] * a, e[i], i * 0.21);
+      // Eyes lie on the ball's side towards the camera, so they look at everybody.
+      const to = [eye[0] - x, eye[1] - y, eye[2] - z], front = e[i] === EYES ? 0.125 * grow / Math.hypot(...to) : 0;
+      this.mark(x + e[i + 1] * grow + to[0] * front, y + e[i + 2] * grow + e[i + 8] * life + to[1] * front, z + e[i + 3] * grow + to[2] * front, e[i + 7] * grow * (1 + life), [e[i + 4], e[i + 5], e[i + 6]], e[i + 10] * a, e[i], i * 0.21);
     }
   }
 
@@ -351,7 +353,7 @@ export class Look {
         if (!owned || !g[s] || g[s + 3] === OUT || g[s + 3] === WAITING) continue;
         const r = g[5];
         t = { x: g[s + 4], y: g[s + 5], z: g[s + 6], hx: r, hy: r, hz: r, corner: r, turn: 0, grow: r / 0.12 };
-        list.push({ ...t, kind, owner: [...color, -1] });
+        list.push({ ...t, kind, slot, owner: [...color, -1] });
         continue;
       }
       if (kind === KINDS.hill && state === NEXT) kind = KINDS.place;
@@ -399,7 +401,7 @@ export class Look {
     if (gl.isContextLost()) return;
     this.calls = this.triangles = 0;
     // The full size of the arena, unless it was given: while it doesn't shrink, or the first one seen.
-    const hz = g[8] || 1, corner = g[9] || g[4], full = g[4] >= 0.9999, room = Math.round(Math.min(0.5, Math.max(0.08, this.room / metres)) * 50) / 50;
+    const hz = g[8] || 1, corner = g[8] ? g[9] : g[4], full = g[4] >= 0.9999, room = Math.round(Math.min(0.5, Math.max(0.08, this.room / metres)) * 50) / 50;
     if (this.given) this.shape = { ...this.given, room }; else if (full || !this.seen) { this.seen = true; const k = full ? 1 : 1 / g[4], fit = (v, a, b) => Math.min(b, Math.max(a, Math.round(v * 1000) / 1000)); this.shape = { long: fit(hz * k, 1, 3), corner: fit(corner * k, 0.1, 1), room }; } else this.shape.room = room;
     this.measure(now, g[1] === LOBBY);
     const target = gl.getParameter(gl.FRAMEBUFFER_BINDING), port = gl.getParameter(gl.VIEWPORT);
@@ -446,7 +448,10 @@ export class Look {
     if (mostly) { this.use(mark); this.copies(this.marks); }
     if (N) { this.use(scene); this.part(scene, N.arena, ground, 2); solid.forEach(t => this.part(scene, t.mesh, t, 2)); }
     gl.depthFunc(gl.LESS);
-    if (this.labels.draw(proj, v, metres, strength, g, me, window.innerWidth, window.innerHeight)) this.calls++;
+    // Names stand above what a ball carries.
+    let named = g;
+    for (const t of this.standing) if (t.kind === KINDS.bomb || t.kind === KINDS.crown) { if (named === g) named = g.slice(); named[HEAD + t.slot * EACH + 5] += t.hy * (t.kind === KINDS.bomb ? 1 : 0.7); }
+    if (this.labels.draw(proj, v, metres, strength, named, me, window.innerWidth, window.innerHeight)) this.calls++;
     gl.depthMask(true); gl.enable(gl.DEPTH_TEST); gl.bindVertexArray(null); gl.activeTexture(gl.TEXTURE0);
   }
 

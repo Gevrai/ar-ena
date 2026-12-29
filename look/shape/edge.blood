@@ -123,7 +123,11 @@ pub fn Mesh.sweep(mut m: Mesh, edge: Vec<Station>, profile: Vec<Step>, counts: b
 
 fn Mesh.on(mut m: Mesh, s: Station, p: Step, n: Flat) -> u16 {
     let off = at(s.ux * p.out, p.y, s.uz * p.out)
-    m.spot(Spot { fx: s.fx, fz: s.fz, ux: s.ux, uz: s.uz, off, share: p.share }, at(s.ux * n.x, n.y, s.uz * n.x))
+    let old = m.material
+    m.material = old | FOLLOWS
+    let i = m.spot(Spot { fx: s.fx, fz: s.fz, ux: s.ux, uz: s.uz, off, share: p.share }, at(s.ux * n.x, n.y, s.uz * n.x))
+    m.material = old
+    i
 }
 
 /// The flat top inside the edge, facing up.

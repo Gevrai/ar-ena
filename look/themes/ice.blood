@@ -122,11 +122,11 @@ fn ice_thing(kind: u32, mut m: shape.Mesh) -> bool {
             let edge = m.edge()
             m.ink(WHITE_BOARD, BOARDS, 0.0)
             m.sweep(edge, [
-                shape.high_step(0.035, 0.0, -1.0), shape.high_step(0.035, 0.0, -0.3), shape.high_step(0.0, 0.0, -0.3),
-                shape.high_step(0.0, 0.0, -1.0),
+                shape.high_step(0.032, 0.0, -1.0), shape.high_step(0.032, 0.0, -0.3), shape.high_step(0.003, 0.0, -0.3),
+                shape.high_step(0.003, 0.0, -1.0),
             ], false)
             m.ink(shape.color(0x2468c8), shape.GLOSS, 0.0)
-            m.bar(edge, shape.high_step(0.018, 0.0, -0.3), 0.02, m.pick(4, 5, 7), false)
+            m.bar(edge, shape.high_step(0.018, 0.0, -0.3), 0.022, m.pick(4, 5, 7), false)
             m.part = shape.CLEAR_PART
             m.ink(shape.color(0xe6f4ff), shape.CLEAR, 0.12)
             m.sweep(edge, [shape.high_step(0.018, 0.0, -0.2), shape.high_step(0.018, 0.0, 1.0)], false)

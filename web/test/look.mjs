@@ -16,7 +16,8 @@ const place = (m, box) => {
   const v = new DataView(m.corners.buffer, m.corners.byteOffset, m.corners.byteLength), list = [];
   for (let o = 0; o < v.byteLength; o += CORNER) {
     const f = i => v.getInt16(o + i * 2, true) / 32767, mat = v.getUint8(o + 19);
-    list.push({ x: f(0) * 2 * (box.hx - box.c) + f(2) * box.c + f(4) * 4, y: f(5) * 4 + f(7) * box.hy, z: f(1) * 2 * (box.hz - box.c) + f(3) * box.c + f(6) * 4, n: [16, 17, 18].map(i => v.getInt8(o + i) / 127), mat, free: !f(0) && !f(1) && !f(2) && !f(3) });
+    const over = mat & 128 ? Math.max(0, -(f(4) * f(2) + f(6) * f(3)) * 4 - box.c) : 0;
+    list.push({ x: f(0) * 2 * (box.hx - box.c - over) + f(2) * (box.c + over) + f(4) * 4, y: f(5) * 4 + f(7) * box.hy, z: f(1) * 2 * (box.hz - box.c - over) + f(3) * (box.c + over) + f(6) * 4, n: [16, 17, 18].map(i => v.getInt8(o + i) / 127), mat, free: !f(0) && !f(1) && !f(2) && !f(3) });
   }
   return list;
 };
@@ -120,6 +121,9 @@ if (!process.argv.includes('--models')) {
       for (const j of jobs) { const r = await run(`theme=${t.key}&strength=1&${j}`); errors += r.error ? 1 : 0; seen.push(r.seen); }
       check(`${t.key}: drawn at every level without errors`, !errors && seen.slice(0, 3).every(s => s > 0.05), JSON.stringify({ errors, seen }));
     }
+    // A round can shrink until the corners are sharp: 0 is a radius too, not a missing one.
+    await run('theme=wood&level=0&long=2.5&corner=0.2&shrink=0.25&strength=1&dark=0&things=&walls=0');
+    check('sharp corners stay sharp', await p.eval('look.values.arena[2] === 0 && look.values.arena[0] === 0.75'));
     const strip = await p.eval('(() => { const i = look.pictures(3, 32); let n = 0; for (let k = 3; k < i.data.length; k += 4) n += i.data[k] > 0; return [i.width, i.height, n / (i.width * i.height), look.gl.getError()]; })()');
     check('pictures of the skins', strip[0] === 512 && strip[1] === 32 && strip[2] > 0.5 && strip[2] < 0.75 && !strip[3], JSON.stringify(strip));
     check('nothing in the browser\'s log', !p.errors.length, p.errors.join('\n').slice(0, 800));

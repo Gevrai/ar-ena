@@ -43,6 +43,7 @@ const PLACE = `layout(location=0) in vec4 hang; layout(location=1) in vec4 off; 
   vec2 turned(vec2 p) { return vec2(p.x * turn.x + p.y * turn.y, p.y * turn.x - p.x * turn.y); }
   vec3 place() {
     int k = int(mat); vec2 c = box.xz - box.w, q = hang.xy * 2. * c + hang.zw * box.w + off.xz * 4. * grow; float y = off.y * 4. * grow;
+    if ((k & 128) != 0) { float over = max(0., -dot(off.xz, hang.zw) * 4. * grow - box.w); q += (hang.zw - hang.xy * 2.) * over; } // a bend tighter than the profile is inside of it
     if ((k & 32) != 0) q = heldIn(q);
     l = vec3(q.x, y, q.y); if ((k & 64) == 0) y += off.w * box.y + mid.y;
     return vec3(turned(q) + mid.xz, y).xzy;

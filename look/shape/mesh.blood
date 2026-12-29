@@ -35,6 +35,9 @@ pub const OWN: u32 = 8
 pub const HELD: u32 = 32
 /// Added to a material: the height counts from the platform and not from the thing's middle.
 pub const STANDS: u32 = 64
+/// Set by what follows the edge: where a bend is tighter than the profile is inside of it, the corner moves inwards as a
+/// whole instead of crossing over itself.
+const FOLLOWS: u32 = 128
 
 /// The parts of a mesh, in the order they are drawn: what lies on the table, everything solid, everything see-through.
 pub const TABLE_PART: u64 = 0
@@ -132,7 +135,7 @@ pub fn Mesh.spot(mut m: Mesh, s: Spot, normal: Point) -> u16 {
     m.corners.push_byte(narrow(normal.x))
     m.corners.push_byte(narrow(normal.y))
     m.corners.push_byte(narrow(normal.z))
-    m.corners.push_byte((m.material & 127).to_u8())
+    m.corners.push_byte((m.material & 255).to_u8())
     m.corners.push_byte(byte(m.color.r))
     m.corners.push_byte(byte(m.color.g))
     m.corners.push_byte(byte(m.color.b))

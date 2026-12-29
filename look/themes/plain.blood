@@ -221,7 +221,7 @@ fn dome(mut m: shape.Mesh) {
         for i in 0..edge.len() {
             let (a, na) = on_dome(edge[i], k.to_f32() / steps.to_f32())
             let (b, nb) = on_dome(edge[i], (k + 1).to_f32() / steps.to_f32())
-            m.ink(shape.WHITE, shape.HALO, 0.34)
+            m.ink(shape.WHITE, shape.CLEAR, 0.05)
             let q0 = m.spot(a, na)
             let q1 = m.spot(b, nb)
             if i > 0 { m.face4(p0, p1, q1, q0) }
@@ -271,19 +271,21 @@ fn bomb(mut m: shape.Mesh) {
     collar(mut m, [shape.ring(0.42, 0.88), shape.ring(0.42, 1.0), shape.ring(0.0, 1.0)], around)
     // Share goes up to 1: what is higher is an offset, small against the ball.
     m.ink(shape.color(0xd8c39a), shape.MATT, 0.0)
-    let edge = shape.regular(5, 0.008, 0.0)
+    let edge = shape.regular(5, 0.013, 0.0)
     for k in 0u64..5 {
         let a = edge[k]
         let b = edge[(k + 1) % 5]
         let n = shape.at(a.x + b.x, 0.0, a.y + b.y).unit()
         let c0 = m.spot(fuse(b, 0.0), n)
         let c1 = m.spot(fuse(a, 0.0), n)
-        let c2 = m.spot(fuse(a, 0.035), n)
-        let c3 = m.spot(fuse(b, 0.035), n)
+        let c2 = m.spot(fuse(a, 0.05), n)
+        let c3 = m.spot(fuse(b, 0.05), n)
         m.face4(c0, c1, c2, c3)
     }
-    m.effects.push(shape.Effect { kind: shape.FLAME, place: shape.at(0.012, 0.045, 0.0), color: FIRE, size: 0.04 })
-    m.effects.push(shape.Effect { kind: shape.SHINE, place: shape.at(0.012, 0.045, 0.0), color: FIRE, size: 0.12, strength: 0.8 })
+    // Effects count from the middle of a ball with radius 0.12.
+    let spark = shape.at(0.018, 0.2, 0.0)
+    m.effects.push(shape.Effect { kind: shape.FLAME, place: spark, color: FIRE, size: 0.065 })
+    m.effects.push(shape.Effect { kind: shape.SHINE, place: spark, color: FIRE, size: 0.17, strength: 0.8 })
 }
 
 fn fuse(p: shape.Flat, y: f32) -> shape.Spot { shape.Spot { share: 1.0, off: shape.at(p.x + y * 0.35, y, p.y) } }
@@ -312,12 +314,12 @@ fn crown(mut m: shape.Mesh) {
             if side == 0 { m.face4(a, b, d, e) } else { m.face4(e, d, b, a) }
         }
     }
-    m.effects.push(shape.Effect { kind: shape.SHINE, place: shape.at(0.0, 0.03, 0.0), color: GOLD, size: 0.16, strength: 0.45 })
+    m.effects.push(shape.Effect { kind: shape.SHINE, place: shape.at(0.0, 0.15, 0.0), color: GOLD, size: 0.18, strength: 0.45 })
 }
 
 /// A tilted band like a planet's: seen from every side.
 fn it(mut m: shape.Mesh) {
-    m.ink(FIRE, shape.GLOW, 0.0)
+    m.ink(shape.color(0xff3a08), shape.GLOW, 0.0)
     let n = m.pick(16, 24, 32)
     let up = shape.at(0.0, 1.0, 0.0)
     let p0: u16 = 0
@@ -326,19 +328,19 @@ fn it(mut m: shape.Mesh) {
         let (s, c) = std.f32.sin_cos((k % n).to_f32() / n.to_f32() * std.f32.TAU)
         // Beyond 1 a share can't go: the band is a part of the ball's own width plus an offset.
         let q0 = m.spot(shape.Spot { ux: c, uz: s, share: c * 0.35, off: shape.at(c * 0.02, 0.0, s * 0.02) }, up)
-        let q1 = m.spot(shape.Spot { ux: c, uz: s, share: c * 0.35, off: shape.at(c * 0.05, 0.0, s * 0.05) }, up)
+        let q1 = m.spot(shape.Spot { ux: c, uz: s, share: c * 0.35, off: shape.at(c * 0.075, 0.0, s * 0.075) }, up)
         if k > 0 { m.face4(p0, q0, q1, p1) }
         p0 = q0
         p1 = q1
     }
-    m.effects.push(shape.Effect { kind: shape.SHINE, place: shape.at(0.0, 0.0, 0.0), color: FIRE, size: 0.22, strength: 0.5 })
+    m.effects.push(shape.Effect { kind: shape.SHINE, place: shape.at(0.0, 0.0, 0.0), color: FIRE, size: 0.28, strength: 0.8 })
 }
 
 /// Two eyes that look at everybody, in green light.
 fn zombie(mut m: shape.Mesh) {
     let green = shape.color(0x8dff5a)
-    m.effects.push(shape.Effect { kind: EYES, place: shape.at(0.0, 0.04, 0.0), color: green, size: 0.07 })
-    m.effects.push(shape.Effect { kind: shape.SHINE, place: shape.at(0.0, 0.0, 0.0), color: green, size: 0.24, strength: 0.6 })
+    m.effects.push(shape.Effect { kind: EYES, place: shape.at(0.0, 0.02, 0.0), color: shape.WHITE, size: 0.085 })
+    m.effects.push(shape.Effect { kind: shape.SHINE, place: shape.at(0.0, 0.0, 0.0), color: green, size: 0.3, strength: 0.9 })
 }
 
 const EYES: u32 = 8
