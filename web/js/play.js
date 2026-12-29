@@ -236,11 +236,12 @@ export class GameScreen {
     return turned ? [b, a] : [a, b];
   }
 
-  // The shares of the screen's height that panels take from its top and bottom, while the size is being set.
+  // The shares of the screen's height that panels take from its top and bottom, while the size is being set; above the lower
+  // one there is a word more.
   get covered() {
     if (!this.sizing_) return [0, 0];
     const h = window.innerHeight, bar = $('lobby').hidden ? 0 : $('bar').getBoundingClientRect().bottom;
-    return [Math.min(0.4, bar / h), Math.min(0.5, 1 - $('arenaSheet').getBoundingClientRect().top / h)];
+    return [Math.min(0.4, bar / h), Math.min(0.5, 1 - ($('arenaSheet').getBoundingClientRect().top - 24) / h)];
   }
 
   choosing(on) { $('soloSheet').hidden = !on; $('choose').setAttribute('aria-expanded', String(on)); $('card').classList.toggle('choosing', on); if (on) this.panels(); }

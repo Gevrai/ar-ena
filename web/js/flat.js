@@ -40,7 +40,7 @@ export class FlatView {
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     const near = 0.02, far = 20;
     const projection = new Float32Array([LENS * s / w, 0, 0, 0, 0, LENS * s / h, 0, 0, 0, top - low, (far + near) / (near - far), -1, 0, 0, 2 * far * near / (near - far), 0]);
-    const view = mul(poseOf([Math.sin(TILT / 2), 0, 0, Math.cos(TILT / 2)], [0, 0, -distance(this.host.half(), this.heading, w / free) * (1 + 0.8 * low)]), rotY(-this.heading));
+    const view = mul(poseOf([Math.sin(TILT / 2), 0, 0, Math.cos(TILT / 2)], [0, 0, -distance(this.host.half(), this.heading, w / free) * (1 + 0.5 * low)]), rotY(-this.heading));
     this.host.onFrame({ state: 1, flat: true, view, projection, strength: 1, t, port: [0, 0, w, h] });
   }
 }

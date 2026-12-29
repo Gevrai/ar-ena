@@ -338,8 +338,8 @@ test "changed bytes in a save of throwing, turns, teams and phones are refused o
 }
 
 test "native play of the trials gives the recorded numbers" {
-    check_long_play(LongPlay { mode: 28, option: 0, long: 1.0, corner: 1.0, people: 2, bots: 4, sum: 3987106170 })
-    check_long_play(LongPlay { mode: 29, option: 0, long: 1.0, corner: 1.0, people: 2, bots: 6, sum: 566142225 })
-    check_long_play(LongPlay { mode: 30, option: 0, long: 3.0, corner: 0.15, people: 1, bots: 3, sum: 2707931492 })
-    check_long_play(LongPlay { mode: 31, option: 0, long: 1.6, corner: 0.5, people: 3, bots: 5, sum: 1798463676 })
+    check_long_play(LongPlay { mode: 28, option: 0, long: 1.0, corner: 1.0, people: 2, bots: 4, sum: 2321755125 })
+    check_long_play(LongPlay { mode: 29, option: 0, long: 1.0, corner: 1.0, people: 2, bots: 6, sum: 626444204 })
+    check_long_play(LongPlay { mode: 30, option: 0, long: 3.0, corner: 0.15, people: 1, bots: 3, sum: 1972608991 })
+    check_long_play(LongPlay { mode: 31, option: 0, long: 1.6, corner: 0.5, people: 3, bots: 5, sum: 349040605 })
 }

@@ -259,7 +259,8 @@ h1 { margin: 0; font-size: 44px; line-height: 1.1; letter-spacing: 1px; color: #
 #ar.sizing #pad { visibility: hidden; }
 #ar.sizing #minigame, #ar.sizing #waiting, #ar.sizing .teamRow, #ar.sizing #lastResult, #ar.sizing #stats { display: none; }
 @media (orientation: landscape) and (max-height: 480px) {
-  /* One row of sliders, one of buttons. */
+  /* One row of sliders, one of buttons; above, only the tabs. */
+  #ar.sizing #room, #ar.sizing #invite, #ar.sizing #copy, #ar.sizing #share { display: none; }
   #arenaSheet { display: flex; flex-wrap: wrap; width: min(calc(100% - 12px - var(--edge-left) - var(--edge-right)), 760px); }
   #arenaSheet .slide { flex: 1 1 0; min-width: 0; } #arenaSheet .slide + .slide { margin-left: 14px; }
   #arenaSheet .slide .name { flex-basis: auto; margin-right: 6px; }

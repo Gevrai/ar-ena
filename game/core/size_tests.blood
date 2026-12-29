@@ -72,7 +72,8 @@ test "when the longer side becomes the shorter one, the balls stay where they ar
     }
 }
 
-test "in the lobby of every size sixteen have room, and start apart" {
+test "in the lobby of every size sixteen have room, and start on the arena" {
+    let started: u32 = 0
     for size in SIZES {
         for mode in 0u32..32 {
             let .Some(m) = mode_of(mode) else { continue }
@@ -86,15 +87,18 @@ test "in the lobby of every size sixteen have room, and start apart" {
                 check_place(g)
             }
             if m.most < 16 || !g.start() || !g.has_balls() { continue }
+            started += 1
             for i in 0u64..16 {
                 let o = g.bodies[i]
                 if !g.platform().holds(o.x, o.z) { std.test.fail_msg("mode $mode on ${size.0} ${size.1} ${size.2}: $i starts beside the arena") }
             }
         }
     }
+    assert started >= SIZES.len().to_u32() * 3
 }
 
 test "rounds of every mode end on every size, and loaded games go on the same" {
+    let played: u32 = 0
     for at in 0u64..SIZES.len() {
         for mode in 0u32..32 {
             let .Some(m) = mode_of(mode) else { continue }
@@ -116,9 +120,11 @@ test "rounds of every mode end on every size, and loaded games go on the same" {
                     run(mut c, 60)
                     assert bytes_of(b) == bytes_of(c)
                 }
+                played += 1
             }
         }
     }
+    assert played >= SIZES.len().to_u32() * 9
 }
 
 /// As `LongPlay`, on an arena of a size; `bench.mjs` finds these lines, too.
