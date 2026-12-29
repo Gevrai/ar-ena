@@ -218,9 +218,12 @@ const HAS_TURNS: u32 = 4
 const HAS_LOOSE: u32 = 8
 /// And one more, which adds nothing.
 const IS_TURNED: u32 = 16
+/// These two, what the host has added; the clutter's pieces come last of all.
+const HAS_WALLS: u32 = 32
+const HAS_CLUTTER: u32 = 64
 const TEAMS: u64 = 4
 const TURNS: u64 = 6
-const MOST_MORE: u64 = TEAMS + 2 + SLOTS * PHONE_SIZE + TURNS + 1 + MOST_LOOSE * LOOSE_SIZE
+const MOST_MORE: u64 = TEAMS + 2 + SLOTS * PHONE_SIZE + TURNS + 1 + MOST_LOOSE * LOOSE_SIZE + 1 + MOST_PIECES * PIECE_SIZE
 /// Enough for every possible state.
 pub const MAX_STATE: u64 = HEAD + SLOTS * (SLOT + BOT) + TUNABLES * CHANGE + MODE_BLOCK + MOST_MORE
 
@@ -274,6 +277,11 @@ pub fn Game.save(g: Game, mut out: [u8]) -> u32 {
     if !g.loose.is_empty() {
         more = more | HAS_LOOSE
         size += 1 + g.loose.len() * LOOSE_SIZE
+    }
+    if g.extras & WALLS != 0 { more = more | HAS_WALLS }
+    if g.extras & CLUTTER != 0 {
+        more = more | HAS_CLUTTER
+        size += 1 + g.pieces.len() * PIECE_SIZE
     }
     if out.len() < size { return 0 }
     let at: u64 = 0
@@ -346,6 +354,12 @@ pub fn Game.save(g: Game, mut out: [u8]) -> u32 {
             g.loose[k].save(g.bodies[SLOTS + k], mut out, mut at)
         }
     }
+    if g.extras & CLUTTER != 0 {
+        sim.put(mut out, mut at, 1, g.pieces.len().to_u32())
+        for p in g.pieces {
+            p.save(mut out, mut at)
+        }
+    }
     at.to_u32()
 }
 
@@ -413,9 +427,11 @@ pub fn Game.load(mut g: Game, data: [u8]) -> bool {
     let corner = sim.get_far(data, mut at, sim.PLACE_GRID)
     let unit = sim.get(data, mut at, 2).to_f32() / UNIT_GRID
     let more = sim.get(data, mut at, 1)
-    if more > 31 { return false }
+    if more > 127 { return false }
     let .Some(mode) = mode_of(kind & 31) else { return false }
     let option = kind >> 5
+    let extras = (if more & HAS_WALLS != 0 { WALLS } else { 0 }) | (if more & HAS_CLUTTER != 0 { CLUTTER } else { 0 })
+    if extras & ~mode.allows != 0 { return false }
     if option >= mode.options || !(wide >= NARROWEST - 0.001 && long >= wide && long <= LARGEST && corner >= SHARPEST * wide - 0.001 && corner <= wide) { return false }
     if unit < 1.0 { return false }
     let arena = sim.Shape { hx: wide, hz: long, corner }
@@ -539,6 +555,15 @@ pub fn Game.load(mut g: Game, data: [u8]) -> bool {
             loose_bodies.push(o)
         }
     }
+    let pieces: Vec<Piece> = []
+    if extras & CLUTTER != 0 {
+        let n = sim.get(data, mut at, 1).to_u64()
+        if n > MOST_PIECES { return false }
+        for _ in 0..n {
+            let .Some(p) = Piece.load(data, mut at) else { return false }
+            pieces.push(p)
+        }
+    }
     if at != data.len() { return false }
     for k in 0..TUNABLES {
         g.feel[k] = feel[k]
@@ -570,6 +595,9 @@ pub fn Game.load(mut g: Game, data: [u8]) -> bool {
     g.turned = more & IS_TURNED != 0
     g.mode = mode.id
     g.option = option
+    g.extras = extras
+    g.pieces.clear()
+    g.pieces.append_copy(pieces)
     for k in 0..MODE_NUMBERS {
         g.tuned[mode.id.to_u64() * MODE_NUMBERS + k] = own[k]
     }
@@ -621,4 +649,26 @@ fn Ball.load(data: [u8], keeps: Keeps, mut at: u64, mut o: sim.Body) -> Option<B
     if !(keeps is .Body) && (!(state is .Waiting | .Out) || b.left > 0 || o.flying || o.dropping || o.coast > 0) { return .None }
     if o.dropping && !(o.flying && state is .Playing) { return .None }
     if good { .Some(b) } else { .None }
+}
+
+/// A place, then half its sides and its height with the mark for its corners, a byte each.
+fn Piece.save(p: Piece, mut out: [u8], mut at: u64) {
+    sim.put_far(mut out, mut at, p.x, sim.PLACE_GRID)
+    sim.put_far(mut out, mut at, p.z, sim.PLACE_GRID)
+    sim.put(mut out, mut at, 1, (p.hx * PIECE_GRID + 0.5).to_u32())
+    sim.put(mut out, mut at, 1, (p.hz * PIECE_GRID + 0.5).to_u32())
+    sim.put(mut out, mut at, 1, (p.high * PIECE_GRID + 0.5).to_u32() | (if p.edged { 128u32 } else { 0 }))
+}
+
+fn Piece.load(data: [u8], mut at: u64) -> Option<Piece> {
+    let x = sim.get_far(data, mut at, sim.PLACE_GRID)
+    let z = sim.get_far(data, mut at, sim.PLACE_GRID)
+    let hx = sim.get(data, mut at, 1)
+    let hz = sim.get(data, mut at, 1)
+    let top = sim.get(data, mut at, 1)
+    let high = top & 127
+    if !(x.abs() <= LARGEST && z.abs() <= LARGEST) || hx < 4 || hz < 4 || high < 4 { return .None }
+    .Some(Piece {
+        x, z, hx: hx.to_f32() / PIECE_GRID, hz: hz.to_f32() / PIECE_GRID, high: high.to_f32() / PIECE_GRID, edged: top & 128 != 0,
+    })
 }

@@ -304,11 +304,12 @@ function same() {
 // The LongPlay and SizePlay lines of all test files, the same way.
 function longPlays() {
   for (const text of testFiles()) {
-    for (const m of text.matchAll(/(?:LongPlay \{ mode: (\S+), option: (\S+), long|SizePlay \{ mode: (\S+), option: (\S+), x: (\S+), y: (\S+), scale): (\S+), corner: (\S+), people: (\d+), bots: (\d+), sum: (\d+) \}/g)) {
-      const [id, choice, ...on] = m.slice(1, -3).filter(Boolean).map((v) => parseFloat(v)), [people, bots, sum] = m.slice(-3).map(Number)
+    for (const m of text.matchAll(/(?:check_extras\((\d), )?(?:LongPlay \{ mode: (\S+), option: (\S+), long|SizePlay \{ mode: (\S+), option: (\S+), x: (\S+), y: (\S+), scale): (\S+), corner: (\S+), people: (\d+), bots: (\d+), sum: (\d+) \}/g)) {
+      const [id, choice, ...on] = m.slice(2, -3).filter(Boolean).map((v) => parseFloat(v)), [people, bots, sum] = m.slice(-3).map(Number)
       if (!abouts.has(id)) { console.log(`minigame ${id} isn't in this build`); process.exitCode = 1; continue }
       const h = x.gm_open(bots), throws = abouts.get(id).controls.includes('throw')
       if (!x.gm_mode(h, id, choice) || !(on.length > 2 ? x.gm_size(h, ...on) : x.gm_shape(h, ...on))) throw new Error('mode or shape')
+      if (m[1]) x.gm_extras(h, +m[1])
       for (let i = 0; i < people + bots; i++) x.gm_join(h, i < people ? 0 : 1 + i % 3)
       let c = bots, hash = 2166136261
       for (let k = 0; k < 4000; k++) {

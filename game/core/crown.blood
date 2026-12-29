@@ -7,6 +7,7 @@ namespace game
 fn crown() -> Mode {
     let m = plain(3)
     m.about = crown_about
+    m.allows = WALLS | CLUTTER
     m.ball = crown_ball
     m.numbers = [
         // Seconds with the crown that win with two players; with n it is 4 / (n + 2) of that.
@@ -239,8 +240,9 @@ fn crown_knock(mut g: Game, mut c: Crown) {
             x *= 0.9
             z *= 0.9
         }
-        c.x = sim.near(x, sim.PLACE_GRID)
-        c.z = sim.near(z, sim.PLACE_GRID)
+        let (px, pz) = g.beside_pieces(sim.near(x, sim.PLACE_GRID), sim.near(z, sim.PLACE_GRID))
+        c.x = px
+        c.z = pz
         c.from_x = sim.near(me.x.max(-g.wide).min(g.wide), sim.PLACE_GRID)
         c.from_z = sim.near(me.z.max(-g.long).min(g.long), sim.PLACE_GRID)
         c.fly = CROWN_AIR

@@ -7,6 +7,7 @@ namespace game
 fn hill() -> Mode {
     let m = plain(1)
     m.about = hill_about
+    m.allows = WALLS
     m.options = 2
     m.numbers = [
         // Half its width in ball radii: room for two or three.

@@ -111,6 +111,12 @@ pub fn gm_mode(h: u64, mode: u32, option: u32) -> u32 {
     as_number(std.hot.try_with_box_mut<game.Game, bool>(h) { g => g.choose(mode, option) })
 }
 
+/// What the host adds: 1 walls, 2 clutter. In the lobby only, after `gm_mode`; what the minigame doesn't allow stays off.
+@export("gm_extras")
+pub fn gm_extras(h: u64, extras: u32) -> u32 {
+    as_number(std.hot.try_with_box_mut<game.Game, bool>(h) { g => g.add_extras(extras) })
+}
+
 @export("gm_things")
 pub fn gm_things(h: u64, mut out: [f32]) -> u32 {
     let .Some(g) = std.hot.try_box_take<game.Game>(h) else { return 0 }

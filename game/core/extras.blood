@@ -1,0 +1,195 @@
+namespace game
+
+// What a host can add to a minigame that allows it (`Mode.allows`): walls around the arena, and clutter on it.
+
+/// Boards on the edge that no ball gets over, not even with a jump: nobody falls. Only for a mode that ends without falls.
+pub const WALLS: u32 = 1
+/// Solid pieces on the arena, elsewhere in every round. One can jump onto them.
+pub const CLUTTER: u32 = 2
+
+/// One of them: a disc or a rounded box. All its numbers lie on the grids of the saves.
+@derive(Copy)
+pub struct Piece {
+    pub x: f32
+    pub z: f32
+    /// Half its sides, and its height.
+    pub hx: f32
+    pub hz: f32
+    pub high: f32
+    /// Corners like a crate's; else its ends are round.
+    pub edged: bool
+}
+
+/// More would cost weak phones too much; on a large arena they are larger instead.
+const MOST_PIECES: u64 = 12
+/// Bytes of one in a save.
+const PIECE_SIZE: u64 = 9
+const PIECE_GRID: f32 = 200.0
+/// The arena has one for so many squares of the largest ball's radius.
+const PIECE_ROOM: f32 = 110.0
+/// Between two of them, and to the edge, there is always more than the largest ball's width, in its radii: so nobody is
+/// ever shut in.
+const PIECE_GAP: f32 = 2.4
+/// Free around every starting place and the middle, from the ball's centre.
+const PIECE_AWAY: f32 = 1.5
+/// Nobody plays farther out than this on a large arena.
+const PIECE_REACH: f32 = 4.0
+
+fn Piece.shape(p: Piece) -> sim.Shape {
+    let least = p.hx.min(p.hz)
+    sim.Shape { hx: p.hx, hz: p.hz, corner: if p.edged { least * 0.35 } else { least } }
+}
+
+/// From a place to its edge, below 0 inside.
+fn Piece.gap(p: Piece, x: f32, z: f32) -> f32 { p.shape().edge(x - p.x, z - p.z).out - p.hx }
+
+/// The room between two pieces.
+fn between(a: Piece, b: Piece) -> f32 {
+    let ca = a.shape().corner
+    let cb = b.shape().corner
+    let dx = ((a.x - b.x).abs() - (a.hx - ca) - (b.hx - cb)).max(0.0)
+    let dz = ((a.z - b.z).abs() - (a.hz - ca) - (b.hz - cb)).max(0.0)
+    sim.length(dx, dz) - ca - cb
+}
+
+pub fn Game.has_walls(g: Game) -> bool { g.extras & WALLS != 0 || g.rules().walled }
+
+/// Walls and clutter, `WALLS | CLUTTER`, in the lobby only; what the mode doesn't allow stays off.
+pub fn Game.add_extras(mut g: Game, extras: u32) -> bool {
+    if !(g.phase is .Lobby) { return false }
+    let wanted = extras & g.rules().allows
+    if wanted == g.extras { return true }
+    g.extras = wanted
+    g.begin()
+    g.out_of_pieces()
+    true
+}
+
+/// The largest ball this mode can have, whoever joins.
+fn Game.largest_ball(g: Game) -> f32 {
+    let ball = g.rules().ball
+    g.feel[BALL] * ball(2).max(0.2)
+}
+
+/// Lays the clutter for the lobby or, once everybody stands on their place, for a round. Without it nothing is drawn by chance.
+fn Game.strew(mut g: Game) {
+    g.pieces.clear()
+    if g.extras & CLUTTER == 0 { return }
+    // In the lobby it doesn't touch the game's own chance, so that it stays while a slider moves.
+    let chance = if g.phase is .Lobby { sim.seeded(sim.mixed(g.chance, 41)) } else { g.draw() }
+    let r = g.largest_ball()
+    let platform = g.platform()
+    let many = 4.0 * platform.hx * platform.hz / (r * r * PIECE_ROOM)
+    let most = std.num.max(std.num.min(many.to_u64(), MOST_PIECES), 1)
+    let larger = std.f32.sqrt(many / most.to_f32()).max(1.0).min(2.0)
+    for k in 0u32..160 {
+        if g.pieces.len() >= most { return }
+        // Smaller ones when it gets hard to find room.
+        let size = r * larger * (1.0 - 0.5 * k.to_f32() / 160.0)
+        let kind = share_of(mut chance)
+        let a = size * (0.75 + 0.75 * share_of(mut chance))
+        let b = if kind < 0.45 { a } else { size * (0.65 + 0.35 * share_of(mut chance)) }
+        let turned = share_of(mut chance) < 0.5
+        let p = Piece {
+            x: 0.0, z: 0.0,
+            hx: piece_near(if turned { a } else { b }), hz: piece_near(if turned { b } else { a }),
+            high: piece_near(r * (1.3 + 0.4 * share_of(mut chance))), edged: kind >= 0.7 || kind < 0.12,
+        }
+        let hx = platform.hx - p.hx - r * PIECE_GAP
+        let hz = platform.hz - p.hz - r * PIECE_GAP
+        let x = share_of(mut chance) * 2.0 - 1.0
+        let z = share_of(mut chance) * 2.0 - 1.0
+        if hx <= 0.0 || hz <= 0.0 { continue }
+        p.x = sim.near(x * hx.min(PIECE_REACH), sim.PLACE_GRID)
+        p.z = sim.near(z * hz.min(PIECE_REACH), sim.PLACE_GRID)
+        if g.takes(p, platform, r) { g.pieces.push(p) }
+    }
+}
+
+fn share_of(mut chance: u32) -> f32 { (sim.draw(mut chance) >> 8).to_f32() / 16777216.0 }
+
+fn piece_near(v: f32) -> f32 { sim.near(v.max(0.02).min(1.2), PIECE_GRID) }
+
+/// May this piece lie there?
+fn Game.takes(g: Game, p: Piece, platform: sim.Shape, r: f32) -> bool {
+    // The corners of a round arena: from every corner of the piece there has to be room.
+    let free = platform.inset(r * PIECE_GAP)
+    let c = p.shape().corner
+    for (sx, sz) in [(1.0f32, 1.0f32), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)] {
+        if platform.edge(p.x + sx * (p.hx - c), p.z + sz * (p.hz - c)).out + c > platform.hx - r * PIECE_GAP { return false }
+    }
+    if !free.holds(p.x, p.z) || p.gap(0.0, 0.0) < r * PIECE_AWAY { return false }
+    for other in g.pieces {
+        if between(p, other) < r * PIECE_GAP { return false }
+    }
+    if g.phase is .Lobby { return true }
+    for i in 0..SLOTS {
+        if g.balls[i].used && p.gap(g.bodies[i].x, g.bodies[i].z) < r * PIECE_AWAY { return false }
+    }
+    true
+}
+
+/// The nearest place that is at least a ball's radius beside every piece, for something that shall lie on the ground.
+fn Game.beside_pieces(g: Game, x: f32, z: f32) -> (f32, f32) {
+    let r = g.radius()
+    for p in g.pieces {
+        let edge = p.shape().edge(x - p.x, z - p.z)
+        let gap = edge.out - p.hx
+        // The pieces are farther apart than this moves it.
+        if gap < r { return (sim.near(x + edge.ux * (r - gap), sim.PLACE_GRID), sim.near(z + edge.uz * (r - gap), sim.PLACE_GRID)) }
+    }
+    (x, z)
+}
+
+/// Balls in the lobby make way for clutter that has just come.
+fn Game.out_of_pieces(mut g: Game) {
+    if g.pieces.is_empty() { return }
+    for i in 0..SLOTS {
+        if !g.balls[i].used || !(g.balls[i].state is .Playing) || g.bodies[i].flying { continue }
+        let (x, z) = g.beside_pieces(g.bodies[i].x, g.bodies[i].z)
+        g.bodies[i].x = x
+        g.bodies[i].z = z
+        g.bodies[i].y = g.radius()
+        g.bodies[i].settle()
+    }
+}
+
+// For bots.
+
+/// They see a piece in their way from this far, in ball radii.
+const PIECE_SEEN: f32 = 5.0
+
+/// Is a place on a piece, or too near to it for this ball? How much, 0 to 1; a third when it touches.
+fn Game.in_the_way(g: Game, x: f32, z: f32) -> f32 {
+    let most: f32 = 0.0
+    for p in g.pieces {
+        most = most.max(1.0 - p.gap(x, z).max(0.0) / (g.radius() * 1.5))
+    }
+    most
+}
+
+/// The way for bot `i` that wants to go along (x, z) to something `far` away: around the piece that is first in its way.
+/// The third is true when there is one.
+fn Game.way_around(g: Game, i: u64, x: f32, z: f32, far: f32) -> (f32, f32, bool) {
+    let size = sim.length(x, z)
+    let me = g.bodies[i]
+    let r = g.radius()
+    if g.pieces.is_empty() || size < 0.05 || me.y > r * 2.0 { return (x, z, false) }
+    let ux = x / size
+    let uz = z / size
+    let look = far.min(r * PIECE_SEEN)
+    for k in 1u32..=8 {
+        let way = look * k.to_f32() / 8.0
+        for p in g.pieces {
+            if p.gap(me.x + ux * way, me.z + uz * way) >= r * 1.05 { continue }
+            // Along its side, the way that leads on more; between equal ones as it rolls already.
+            let edge = p.shape().edge(me.x - p.x, me.z - p.z)
+            let on = -edge.uz * (ux + me.vx * 0.4) + edge.ux * (uz + me.vz * 0.4)
+            let s: f32 = if on >= 0.0 { size } else { -size }
+            // Away from it when it touches, a little towards it when there is room.
+            let out = std.f32.clamp((r * 1.3 - (edge.out - p.hx)) / r, -0.6, 0.5) * size
+            return (-edge.uz * s + edge.ux * out, edge.ux * s + edge.uz * out, true)
+        }
+    }
+    (x, z, false)
+}

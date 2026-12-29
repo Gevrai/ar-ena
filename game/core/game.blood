@@ -145,6 +145,9 @@ pub struct Game {
     /// The number of the mode in `mode_of`.
     pub mode: u32
     pub option: u32
+    /// What the host has added, `WALLS` and `CLUTTER`, and the pieces of the clutter.
+    pub extras: u32
+    pub pieces: Vec<Piece>
     pub phones: Vec<Phone>
     pub loose: Vec<Loose>
     /// The round of a series, from 1 on, and who has had a turn, a bit for each slot. Both 0 without a series.
@@ -192,6 +195,8 @@ pub fn Game.new(seed: u32) -> Game {
         turned: false,
         mode: FIRST_MODE,
         option: 0,
+        extras: 0,
+        pieces: Vec.with_capacity<Piece>(MOST_PIECES),
         phones: Vec.filled<Phone>(SLOTS, Phone {}),
         loose: Vec.with_capacity<Loose>(MOST_LOOSE),
         round: 0,
@@ -313,6 +318,7 @@ fn Game.reshape(mut g: Game, wide: f32, long: f32, corner: f32, unit: f32, turne
         g.bodies[i].fence(g.walls(), 0.0)
         g.bodies[i].settle()
     }
+    g.out_of_pieces()
 }
 
 /// Centimetres of a unit at scale 1: half of the usual 24.
@@ -350,6 +356,8 @@ pub fn Game.choose(mut g: Game, id: u32, option: u32) -> bool {
     let .Some(mode) = mode_of(id) else { return false }
     if !(g.phase is .Lobby) || option >= mode.options { return false }
     let had_balls = g.has_balls()
+    // Every minigame begins without them.
+    if g.mode != id { g.extras = 0 }
     g.mode = id
     g.option = option
     g.begin()
@@ -382,6 +390,8 @@ fn Game.begin(mut g: Game) {
     g.drop_loose(NOBODY)
     let begin = g.rules().begin
     begin(mut g)
+    // For a round it comes when everybody stands on their place.
+    if g.phase is .Lobby { g.strew() } else { g.pieces.clear() }
     g.set_scene()
 }
 
@@ -397,7 +407,11 @@ fn Game.set_scene(mut g: Game) {
     if rules.dome > 0.0 {
         things.push(Thing { kind: DOME, state: if rules.ridge { 1 } else { 0 }, shape: platform, x: 0.0, z: 0.0, high: rules.dome, solid: false })
     }
-    if rules.walled { things.push(Thing { kind: BOARDS, state: 0, shape: platform, x: 0.0, z: 0.0, high: g.radius() * 1.5, solid: false }) }
+    for k in 0..g.pieces.len() {
+        let p = g.pieces[k]
+        things.push(Thing { kind: PIECE, state: (k % 3).to_u32(), shape: p.shape(), x: p.x, z: p.z, high: p.high, bounce: 0.3 })
+    }
+    if g.has_walls() { things.push(Thing { kind: BOARDS, state: 0, shape: platform, x: 0.0, z: 0.0, high: g.radius() * 1.5, solid: false }) }
     if g.uses(USES_THROW) && g.throwing().clear > 0.0 {
         things.push(Thing { kind: LINE, state: 0, shape: platform.inset(-g.throwing().clear), x: 0.0, z: 0.0, high: 0.0, solid: false })
     }
@@ -652,6 +666,10 @@ fn Game.line_up(mut g: Game) {
             z: sim.near(z, sim.PLACE_GRID),
         }
     }
+    if g.extras & CLUTTER != 0 {
+        g.strew()
+        g.set_scene()
+    }
 }
 
 /// A press counts for this many steps, so that one just before the dash is ready or the ball lands isn't lost.
@@ -787,7 +805,7 @@ fn Game.travel(mut g: Game) {
         g.bodies[i].heavy = b.state is .Protected
         g.bodies[i].met = 0
     }
-    let walled = g.rules().walled
+    let walled = g.has_walls()
     let loose_size = g.rules().loose_size
     for k in 0..g.loose.len() {
         g.bodies[SLOTS + k].fenced = walled && g.loose[k].landed

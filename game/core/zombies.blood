@@ -7,6 +7,7 @@ namespace game
 fn zombies() -> Mode {
     let m = plain(5)
     m.about = zombies_about
+    m.allows = WALLS | CLUTTER
     m.least = 3
     m.rounds = 0
     m.ball = zombies_ball
@@ -380,7 +381,7 @@ fn zombies_run(mut g: Game, i: u64) {
             gap = gap.min(sim.length(it.x + it.vx * 0.3 - x, it.z + it.vz * 0.3 - z))
         }
         let (ox, oz) = platform.off(x, z)
-        let score = gap - (platform.edge(x, z).out - free).max(0.0) * 3.0 - sim.length(ox, oz) * 0.25
+        let score = gap - (platform.edge(x, z).out - free).max(0.0) * 3.0 - sim.length(ox, oz) * 0.25 - g.in_the_way(x, z) * 0.5
         if score > best {
             best = score
             bx = ux

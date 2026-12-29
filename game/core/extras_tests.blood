@@ -1,0 +1,252 @@
+namespace game
+
+/// A game with walls or clutter, the lobby filled with bots.
+fn with_extras(mode: u32, extras: u32, size: (f32, f32, f32), corner: f32, bots: u32, seed: u32) -> Game {
+    let g = Game.new(seed)
+    let _ = g.choose(mode, 0)
+    let _ = g.size(size.0, size.1, size.2, corner)
+    let _ = g.add_extras(extras)
+    for i in 0..bots {
+        let _ = g.join(1 + i % 3)
+    }
+    g
+}
+
+/// All minigames that allow these.
+fn that_allow(extras: u32) -> Vec<u32> { [id for id in mode_numbers() if (mode_of(id) ?? plain(0)).allows & extras == extras] }
+
+/// Every piece is on the arena, and beside it, between any two and around the middle the largest ball has room.
+fn check_pieces(g: Game, name: str) needs { std.test.Asserts } {
+    let r = g.largest_ball()
+    let platform = g.platform()
+    if g.pieces.len() > MOST_PIECES { std.test.fail_msg("$name: too many") }
+    for k in 0..g.pieces.len() {
+        let p = g.pieces[k]
+        assert p.high > r * 1.2 && p.high < 0.36
+        for n in 0u32..32 {
+            let (x, z) = p.shape().around(n.to_f32() / 32.0)
+            if platform.edge(p.x + x, p.z + z).out > platform.hx - r * 2.1 { std.test.fail_msg("$name: piece $k is too near to the edge") }
+            if sim.length(p.x + x, p.z + z) < r * 1.4 { std.test.fail_msg("$name: piece $k lies in the middle") }
+            for j in 0..g.pieces.len() {
+                if j != k && g.pieces[j].gap(p.x + x, p.z + z) < r * 2.1 { std.test.fail_msg("$name: no way between $j and $k") }
+            }
+        }
+    }
+}
+
+test "clutter on every size and shape: ways everywhere, starting places free, another one in every round, the same from the same seed" {
+    for mode in that_allow(CLUTTER) {
+        for size in SIZES {
+            for corner in [1.0f32, 0.5, 0.1] {
+                for seed in 1u32..=12 {
+                    let n = 3 + seed
+                    let g = with_extras(mode, CLUTTER, size, corner, n, seed)
+                    let name = "mode $mode on ${size.0} ${size.1} ${size.2} $corner, seed $seed"
+                    check_pieces(g, name)
+                    let lobby = bytes_of(g)
+                    assert g.start()
+                    check_pieces(g, name)
+                    if g.pieces.is_empty() {
+                        // On the smallest many balls, or the larger ones of some, leave no room.
+                        if g.long > 0.7 || g.largest_ball() < 0.1 && n < 8 { std.test.fail_msg("$name: no clutter") }
+                    }
+                    for i in 0..n.to_u64() {
+                        for p in g.pieces {
+                            if p.gap(g.bodies[i].x, g.bodies[i].z) < g.radius() * 1.2 { std.test.fail_msg("$name: $i starts at a piece") }
+                        }
+                    }
+                    let same = Game.new(99)
+                    assert same.load(lobby) && bytes_of(same) == lobby && same.start() && bytes_of(same) == bytes_of(g)
+                    let before = bytes_of(g)
+                    assert g.stop() && g.start() && bytes_of(g) != before
+                }
+            }
+        }
+    }
+}
+
+test "how much clutter there is follows the arena, and it is uneven" {
+    let few = 0u64
+    let many = 0u64
+    for seed in 1u32..=30 {
+        let g = with_extras(4, CLUTTER, (24.0, 36.0, 1.0), 0.6, 4, seed)
+        assert g.start() && g.pieces.len() >= 2
+        few += g.pieces.len()
+        let large = with_extras(4, CLUTTER, (60.0, 90.0, 1.0), 0.6, 4, seed)
+        assert large.start() && large.pieces.len() >= 8
+        many += large.pieces.len()
+        let a = large.pieces[0]
+        assert large.pieces.any { p => p.hx != a.hx || p.hz != a.hz }
+    }
+    assert few >= 90 && many > few * 2
+}
+
+test "only what a minigame allows, only in the lobby, and off again with another one" {
+    for mode in mode_numbers() {
+        let g = Game.new(3)
+        let allows = (mode_of(mode) ?? plain(0)).allows
+        assert g.choose(mode, 0)
+        let plain_state = bytes_of(g)
+        assert g.add_extras(255) && g.extras == allows && g.pieces.is_empty() == (allows & CLUTTER == 0)
+        let copy = Game.new(4)
+        assert copy.load(bytes_of(g)) && bytes_of(copy) == bytes_of(g) && copy.extras == allows
+        assert g.add_extras(0) && bytes_of(g) == plain_state && g.pieces.is_empty()
+        let _ = g.add_extras(3)
+        assert g.choose(if mode == 0 { 1 } else { 0 }, 0) && g.extras == 0 && g.pieces.is_empty()
+    }
+    let g = with_extras(4, WALLS, (24.0, 24.0, 1.0), 1.0, 3, 1)
+    assert g.start() && !g.add_extras(0) && g.extras == WALLS
+}
+
+test "a broken state with extras changes nothing" {
+    let g = with_extras(4, 3, (24.0, 36.0, 1.0), 0.6, 3, 5)
+    assert g.start()
+    let good = bytes_of(g)
+    assert good.len() <= MAX_STATE && !g.pieces.is_empty()
+    let copy = Game.new(1)
+    for cut in 1u64..=PIECE_SIZE + 1 {
+        assert !copy.load(good[..good.len() - cut])
+    }
+    let wrong = good.clone()
+    // The last piece without a width.
+    wrong[good.len() - 3] = 0
+    assert !copy.load(wrong) && copy.load(good)
+}
+
+test "nobody gets over the walls, with every jump and dash" {
+    for mode in that_allow(WALLS) {
+        for corner in [1.0f32, 0.3, 0.1] {
+            let g = with_extras(mode, (mode_of(mode) ?? plain(0)).allows, (40.0, 30.0, 1.0), corner, 0, 7)
+            for _ in 0u32..8 {
+                let _ = g.join(0)
+            }
+            assert g.start()
+            run(mut g, 180)
+            for k in 0u32..3000 {
+                for s in 0u32..3 {
+                    fumble(mut g, 8, k * 3 + s)
+                }
+                // Straight outwards, with a jump right before the edge.
+                let i = (k / 60 % 8).to_u64()
+                let edge = g.platform().edge(g.bodies[i].x, g.bodies[i].z)
+                g.input(i.to_u32(), edge.ux, edge.uz, if k % 60 > 40 { k & 3 } else { 0 })
+                g.step()
+                check_place(g)
+                for e in events_of(mut g) {
+                    assert e != FALL
+                }
+                if g.phase is .Over { break }
+                for j in 0u64..8 {
+                    if g.is_up(j) { assert g.platform().holds(g.bodies[j].x, g.bodies[j].z) }
+                }
+            }
+        }
+    }
+}
+
+test "rounds with walls, clutter and both end on every size, with bots that don't get stuck" {
+    let steered: u32 = 0
+    let stuck: u32 = 0
+    for extras in 1u32..=3 {
+        for mode in that_allow(extras) {
+            for at in 0..SIZES.len() {
+                let bots = std.num.max((mode_of(mode) ?? plain(0)).least, 2 + (at.to_u32() + mode) % 5)
+                let g = with_extras(mode, extras, SIZES[at], if at % 3 == 0 { 1.0 } else { 0.2 }, bots, mode * 7 + at.to_u32())
+                assert g.start()
+                // Since when each bot pushes against something without getting anywhere.
+                let since: [u32; 16] = [0; 16]
+                let from: [(f32, f32); 16] = [(0.0, 0.0); 16]
+                let steps: u32 = 0
+                while !(g.phase is .Over) {
+                    g.step()
+                    steps += 1
+                    if steps > 60 * 310 * g.rounds() { std.test.fail_msg("mode $mode with $extras on ${SIZES[at].0} ${SIZES[at].1} ${SIZES[at].2} doesn't end") }
+                    if extras & CLUTTER != 0 {
+                        check_place(g)
+                        for i in 0..SLOTS {
+                            let o = g.bodies[i]
+                            let near = g.is_up(i) && g.in_the_way(o.x, o.z) > 0.0 && o.y < g.radius() * 1.5
+                            if !(g.phase is .Play) || !near || sim.length(o.sx, o.sz) < 0.5 || sim.length(o.x - from[i].0, o.z - from[i].1) > g.radius() {
+                                since[i] = 0
+                                from[i] = (o.x, o.z)
+                                continue
+                            }
+                            since[i] += 1
+                            steered += 1
+                            if since[i] == 90 { stuck += 1 }
+                        }
+                    }
+                    if steps % 2000 != 300 { continue }
+                    let b = Game.new(1)
+                    assert b.load(bytes_of(g)) && bytes_of(b) == bytes_of(g)
+                    let c = Game.new(2)
+                    assert c.load(bytes_of(g))
+                    run(mut b, 60)
+                    run(mut c, 60)
+                    assert bytes_of(b) == bytes_of(c)
+                }
+            }
+        }
+    }
+    assert steered > 1000
+    std.test.assert_eq("bots stuck at a piece for 1.5 s", stuck, 0)
+}
+
+test "a bot finds its way around a piece, and up to who stands on one" {
+    for edged in [false, true] {
+        for k in 0u32..24 {
+            let g = with_extras(4, CLUTTER, (60.0, 60.0, 1.0), 1.0, 2, k + 1)
+            assert g.start()
+            run(mut g, 180)
+            g.pieces.clear()
+            g.pieces.push(Piece { x: 0.0, z: 0.0, hx: 0.25, hz: 0.1, high: 0.15, edged })
+            g.set_scene()
+            let (x, z) = sim.disc(0.8).around(k.to_f32() / 24.0)
+            put_ball(mut g, 0, x, z, 0.0, 0.0)
+            put_ball(mut g, 1, 0.0, 1.8, 0.0, 0.0)
+            let steps: u32 = 0
+            while sim.length(g.bodies[0].x + x, g.bodies[0].z + z) > 0.25 {
+                if steps % 10 == 0 { g.go_to(0, -x, -z) }
+                g.act(0, true)
+                g.travel()
+                steps += 1
+                if steps > 240 { std.test.fail_msg("from $x $z it gets only to ${g.bodies[0].x} ${g.bodies[0].z}") }
+            }
+        }
+    }
+    let up: u32 = 0
+    for k in 0u32..10 {
+        let g = with_extras(4, CLUTTER, (60.0, 60.0, 1.0), 1.0, 1, k + 1)
+        let _ = g.join(0)
+        assert g.start()
+        run(mut g, 180)
+        g.pieces.clear()
+        g.pieces.push(Piece { x: 0.0, z: 0.0, hx: 0.2, hz: 0.2, high: 0.14, edged: false })
+        g.set_scene()
+        put_ball(mut g, 0, 0.6, 0.0, 0.0, 0.0)
+        put_ball(mut g, 1, 0.0, 0.0, 0.0, 0.0)
+        g.bodies[1].y = 0.14 + g.radius()
+        g.memo[0] = 0
+        for _ in 0u32..360 {
+            g.step()
+            if g.memo[0] == 1 { break }
+        }
+        if g.memo[0] == 1 { up += 1 }
+    }
+    // The easy ones among them need longer.
+    assert up >= 6
+}
+
+fn check_extras(extras: u32, p: SizePlay) needs { std.test.Asserts } {
+    let g = Game.new(p.bots)
+    assert g.choose(p.mode, p.option) && g.size(p.x, p.y, p.scale, p.corner) && g.add_extras(extras)
+    std.test.assert_eq("mode ${p.mode} with $extras", long_play(mut g, p.people, p.bots), p.sum)
+}
+
+test "native play with walls and clutter gives the recorded numbers" {
+    check_extras(1, SizePlay { mode: 1, option: 1, x: 24.0, y: 24.0, scale: 1.0, corner: 1.0, people: 1, bots: 4, sum: 2408497592 })
+    check_extras(3, SizePlay { mode: 2, option: 0, x: 60.0, y: 40.0, scale: 1.0, corner: 0.5, people: 1, bots: 4, sum: 2554546235 })
+    check_extras(2, SizePlay { mode: 3, option: 0, x: 24.0, y: 31.0, scale: 1.0, corner: 0.6, people: 2, bots: 4, sum: 245848121 })
+    check_extras(1, SizePlay { mode: 4, option: 0, x: 24.0, y: 36.0, scale: 1.0, corner: 0.6, people: 1, bots: 5, sum: 2870911473 })
+    check_extras(3, SizePlay { mode: 5, option: 0, x: 150.0, y: 80.0, scale: 0.7, corner: 0.1, people: 3, bots: 13, sum: 176979819 })
+}
