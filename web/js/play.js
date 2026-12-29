@@ -345,7 +345,6 @@ export class GameScreen {
   won(slot, tick) {
     this.ended = tick;
     const won = slot === this.source.me;
-    hear.won(slot, this.watching);
     if (won) { this.result = { place: 1 }; buzz([60, 60, 60, 60, 200]); }
     const { scores } = this.source, list = this.about.score === 'lives' ? [] : this.slots.map(i => [i, Math.floor(scores[i] + 0.001), scores[i]]).sort((a, b) => (b[0] === slot) - (a[0] === slot) || b[2] - a[2]);
     if (!this.result) this.result = { place: this.watching ? 0 : Math.max(2, list.findIndex(([i]) => i === this.source.me) + 1) };
@@ -409,7 +408,7 @@ export class GameScreen {
     } else { controls.rest(); this.wish = 0; }
     const g = this.g = source.view(f.t), list = source.events();
     const before = this.phase, { about } = source;
-    hear.picture(source, g, now, this.there && f.view ? placeOf(f.view, metres, this.drawing.tall) : null, this.paused);
+    hear.picture(source, g, now, this.paused);
     this.phase = g[1]; this.tick = g[0]; this.long = g[8];
     if (about !== this.about || g[11] !== this.variant) this.turnTo(about, g[11]);
     this.slots = this.taken(g);

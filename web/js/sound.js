@@ -8,7 +8,9 @@ const HELD = new Set(['go', 'win', 'lose', 'boom', 'goal']);
 const clamp = x => Math.max(0, Math.min(1, x || 0));
 
 export class Sound {
-  constructor() {
+  // only: the names of the sounds that will be played; the others are not rendered. Without it all are.
+  constructor(only) {
+    this.only = only;
     this.renderer = null; // made with the first theme, so that the start of the page waits for nothing
     this.about = null; this.theme = null; this.mode = 0; this.me = 0;
     this.data = []; this.buffers = []; this.voices = []; this.rolls = []; this.last = {};
@@ -66,6 +68,7 @@ export class Sound {
       const number = Math.max(0, about.themes.indexOf(theme)), data = [];
       // One sound at a time: a later load() stops this one.
       for (let i = 0; i < about.sounds.length; i++) {
+        if (this.only && !this.only.includes(about.sounds[i].name)) { data.push([]); continue; }
         data.push(await this.renderer.ask('sound', number, i, about.sounds[i].takes));
         if (theme !== this.theme) return;
       }
@@ -121,7 +124,7 @@ export class Sound {
     // While nothing can be heard nothing is queued, or it would all come at once later.
     if (!ctx || ctx.state !== 'running' || this.muted || document.hidden || !this.ready) return;
     const i = this.about.sounds.findIndex(s => s.name === name);
-    if (i < 0 || !this.buffers[i]) return;
+    if (i < 0 || !this.buffers[i] || !this.buffers[i].length) return;
     const sound = this.about.sounds[i], now = ctx.currentTime;
     let loud = this.near(where) * share;
     if (sound.physical) loud *= 0.15 + 0.85 * Math.sqrt(clamp(strength));
