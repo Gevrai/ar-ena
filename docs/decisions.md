@@ -228,3 +228,12 @@ decided. Never delete an entry; write a new one that replaces it.
 - Goals, for 2 so far: 5 lives, a second ball after 15 s and a third after 30 s, balls get faster; from 40 s on the paddles
   get shorter, so that a round ends after about 1 to 1.5 minutes.
 - The live version gets petanque and goals only once the page can draw and steer them.
+
+## 2026-12-29 — Game night, first rules (orchestrator; open to change)
+- 2 to 10 minigames in a row, listed by the host or drawn. With n players the winner of each gets n points, the others n less
+  the players placed above them, equal places the same. Without a winner the best get n - 1. A team's members get the same.
+- Whoever comes late gets no points for what is over; whoever loses the connection keeps points and place.
+- Most points win the night; between equals who won more minigames, else they share it.
+- 8 s between two minigames, or at once when the host says so. Minigames that don't fit the number of players are left out.
+- The themed drawing goes live only when it is fast enough for weak phones: on the test machine it made 6 to 8 pictures a
+  second where the plain one made 60.
