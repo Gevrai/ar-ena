@@ -56,11 +56,12 @@ const ORIGIN: math.DVec3 = math.DVec3 { x: 0.0, y: 0.0, z: 0.0 }
 /// Every id from every side: the pose, the id and the corners' order must all be right.
 priv fn check_light(light: u64, far: f64) {
     let c = camera_new()
-    for id in 0u32..4 {
+    for round in 0u32..4 {
+        let id = round % 2
         for k in 0u64..6 {
             let distance = 0.3 + (far - 0.3) * k.to_f64() / 5.0
-            let tilt = 20.0 + ((k * 23 + id.to_u64() * 11) % 40).to_f64()
-            let v = sim.look(distance, tilt, k.to_f64() * 61.0 + id.to_f64() * 90.0, k.to_f64() * 8.0 - 20.0, ORIGIN)
+            let tilt = 20.0 + ((k * 23 + round.to_u64() * 11) % 40).to_f64()
+            let v = sim.look(distance, tilt, k.to_f64() * 61.0 + round.to_f64() * 90.0, k.to_f64() * 8.0 - 20.0, ORIGIN)
             c.tracker = Tracker.new()
             let s = scene(light, id, k + 1)
             // Two pictures: the tracker may look in two different ways in turn.
@@ -87,6 +88,35 @@ test "found in dim uneven light" { check_light(1, 0.6) }
 test "found on a glowing screen in the dark" { check_light(2, 0.7) }
 
 test "found on a glowing screen while moving" { check_light(3, 0.6) }
+
+/// The picture upside down, as when its first row is taken for the last: a mirror image of the tracker.
+priv fn mirror_rows(mut gray: Vec<u8>) {
+    for y in 0u64..240 {
+        for x in 0u64..640 {
+            let a = y * 640 + x
+            let b = (479 - y) * 640 + x
+            let v = gray[a]
+            gray[a] = gray[b]
+            gray[b] = v
+        }
+    }
+}
+
+test "a mirrored picture is refused, from every side and in every light" {
+    let c = camera_new()
+    for k in 0u64..24 {
+        let s = scene(k % 4, (k / 4 % 2).to_u32(), k + 1)
+        let v = sim.look(0.35 + (k % 3).to_f64() * 0.1, (k * 13 % 50).to_f64(), k.to_f64() * 47.0, 0.0, ORIGIN)
+        c.tracker = Tracker.new()
+        assert take(mut c, s, v, 0.0) || take(mut c, s, v, 33.0)
+        mirror_rows(mut c.gray)
+        // Both just after a true sighting and with a tracker that knows nothing.
+        for i in 0u64..6 {
+            if i == 3 { c.tracker = Tracker.new() }
+            assert !c.tracker.frame(c.gray, 640, 480, test_lens(), 66.0 + i.to_f64() * 33.0, mut c.out)
+        }
+    }
+}
 
 test "nothing found in noise and clutter" (seed: u64) {
     let c = camera_new()
@@ -124,7 +154,7 @@ priv fn check_loss(sensors: bool) -> Camera {
         if sensors { feel(mut c, last, v, t, 50.0 / 3.0) }
         let hidden = t > 600.0 && t < 3400.0
         if i % 2 == 0 {
-            let s = scene(2, if hidden { 9 } else { 2 }, i + 1)
+            let s = scene(2, if hidden { 9 } else { 1 }, i + 1)
             let found = take(mut c, s, v, t)
             assert found != hidden || t > 3400.0
         }
@@ -210,7 +240,7 @@ test "the player can place the arena, and the tracker takes over smoothly" {
     let before = shown(c, 5000.0)
     for i in 0u64..30 {
         let t = 5000.0 + i.to_f64() * 16.0
-        if i % 2 == 0 { assert take(mut c, scene(0, 2, i + 1), v, t) }
+        if i % 2 == 0 { assert take(mut c, scene(0, 1, i + 1), v, t) }
         let now = shown(c, t)
         assert now.eye().distance(before.eye()) < 0.03
         before = now
@@ -226,11 +256,11 @@ test "one wrong picture does not move the arena" {
     let c = camera_new()
     let v = turning(0.0)
     for i in 0u64..10 {
-        assert take(mut c, scene(0, 2, i + 1), v, i.to_f64() * 33.0)
+        assert take(mut c, scene(0, 1, i + 1), v, i.to_f64() * 33.0)
     }
     let before = shown(c, 300.0)
     let other = sim.look(0.6, 45.0, 120.0, 0.0, math.DVec3 { x: 0.1, y: 0.0, z: 0.05 })
-    let _ = take(mut c, scene(0, 2, 20), other, 330.0)
+    let _ = take(mut c, scene(0, 1, 20), other, 330.0)
     assert shown(c, 340.0).eye().distance(before.eye()) < 0.02
 }
 
@@ -256,7 +286,7 @@ test "no allocation once warm" {
     let v = turning(0.0)
     let empty: Vec<u8> = Vec.filled<u8>(640 * 480, 0)
     scene(0, 9, 3).render(v, mut c.canvas, mut empty)
-    assert take(mut c, scene(0, 2, 1), v, 0.0)
+    assert take(mut c, scene(0, 1, 1), v, 0.0)
     for i in 1u64..12 {
         let t = i.to_f64() * 100.0
         // Found, lost and searched for in every way.

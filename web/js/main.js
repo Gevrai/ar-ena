@@ -54,8 +54,9 @@ const note = (text, ...buttons) => {
   $('note').hidden = !text;
   $('noteText').textContent = text;
   $('noteButtons').textContent = '';
-  buttons.forEach(([label, act]) => {
+  buttons.forEach(([label, act], i) => {
     const b = document.createElement('button');
+    if (!i) b.className = 'main';
     b.textContent = label;
     b.style.marginBottom = '12px';
     b.onclick = () => { note(''); act(); };
@@ -90,12 +91,13 @@ const host = {
   lens: () => set.lens,
   sizer: new Sizer(),
 
-  onDetect(found, out, ms, read, t, w, h, k) {
+  // camera: its pose in XR space, only with WebXR.
+  onDetect(found, out, ms, read, t, w, h, k, camera) {
     stats.detected(found, out, ms, read, w, h);
     if (found) handMode = false;
     if (recorder) {
       recorder.k = { fx: k.fx, fy: k.fy, cx: k.cx, cy: k.cy, width: w, height: h };
-      recorder.frame(t, core.gray(w * h), w, h, stats.rate || 30);
+      if (recorder.frame(t, core.gray(w * h), w, h, stats.rate || 30) && camera) recorder.pose(t, camera);
     }
     if (!recorder && view.mode === 'camera' && set.lensFrom !== 'hand' && found && out[14] > 0) guessLens(out[14] / Math.max(w, h));
   },
@@ -108,7 +110,7 @@ const host = {
   },
 
   onTrouble: text => say(text),
-  onEnd() { if (view) { leave(); $('ar').hidden = false; note('The AR session has ended.', ['Play again', () => { $('ar').hidden = true; $('play').onclick(); }], ['Back to the start', leave]); } },
+  onEnd() { if (view) { leave(); $('ar').hidden = false; note('The AR view was closed, for example because the screen was locked. Continue, then look at the tracker.', ['Continue', () => { $('ar').hidden = true; $('play').onclick(); }], ['Back to the start', leave]); } },
 
   // The tracking part failed: load it afresh, a few times.
   onFault(e) {
@@ -220,7 +222,7 @@ const show = (v, digits, unit) => (v === undefined ? '–' : v.toFixed(digits) +
 const second = () => {
   if (!view || document.hidden) return;
   const m = stats.take({ screen_angle: screenAngle(), tag_mm: set.tag, exposure_ev: light() ? view.exposureNow(set.exposure) : undefined, lens: view.mode === 'camera' ? set.lens : undefined,
-    xr_camera: view.mode === 'webxr' ? (stats.out ? 1 : 0) : undefined, sightings: view.finder ? view.finder.list.length : undefined });
+    xr_camera: view.mode === 'webxr' ? (stats.out ? 1 : 0) : undefined, ...(view.metrics ? view.metrics() : {}) });
   stats.rate = m.fps;
   if (light() && light() !== exposed) { if (set.exposure) expose(); else exposed = light(); showSettings(); }
   net.send(view.mode, m);
@@ -231,6 +233,7 @@ detect ${show(m.detect_ms_p50, 1, ' ms')} (p95 ${show(m.detect_ms_p95, 1, '')}),
 error ${show(m.reproj_px, 2, ' px')}, light ${show(m.brightness, 0, '')}
 jitter ${show(m.jitter_mm, 2, ' mm')} ${show(m.jitter_deg, 2, '°')}
 distance ${show(m.distance_m && m.distance_m * 100, 0, ' cm')}, sensors ${show(m.imu_hz, 0, ' Hz')}` +
+    (view.mode === 'webxr' ? `\nsightings within ${show(m.spread_mm, 0, ' mm')} ${show(m.spread_deg, 1, '°')}, restarts ${m.restarts}` : '') +
     (net.problem.last ? '\n! ' + net.problem.last : '');
 
   let hint = said, offer = false;

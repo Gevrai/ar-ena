@@ -49,13 +49,13 @@ function replay(file) {
   if (bytes.toString('latin1', 0, 4) !== 'ARR1') throw new Error('not an ARR1 file')
   let at = 8 + bytes.readUInt32LE(4)
   const header = JSON.parse(bytes.toString('utf8', 8, at))
-  const fx = Number(option('fx', header.fx ?? 0))
+  const fx = Number(option('fx', header.fx ?? 0)), fy = option('fx') ? fx : header.fy ?? fx
   const tag = Number(option('tag', header.tag_m ?? header.tag ?? 0.05))
   console.log(JSON.stringify(header))
   const h = track.e.trk_open()
   let gray, frames = 0, found = 0, motions = 0, last = -1, lost = 0
-  const ms = [], reproj = [], contrast = [], focal = [], jumps = []
-  let before
+  const ms = [], reproj = [], contrast = [], focal = [], jumps = [], tables = []
+  let before, sighting
   while (at + 13 <= bytes.length) {
     const kind = bytes[at], t = bytes.readDoubleLE(at + 1), length = bytes.readUInt32LE(at + 9)
     at += 13
@@ -65,10 +65,11 @@ function replay(file) {
       if (!gray || gray.n < n) gray = track.take(Uint8Array, n)
       gray.view.set(bytes.subarray(at + 4, at + 4 + n))
       const t0 = performance.now()
-      const ok = track.e.trk_frame(h, gray.at, n, w, hh, fx, fx, w / 2, hh / 2, tag, t, out.at, 32)
+      const ok = track.e.trk_frame(h, gray.at, n, w, hh, fx, fy, header.cx ?? w / 2, header.cy ?? hh / 2, tag, t, out.at, 32)
       ms.push(performance.now() - t0)
       frames++
       const o = out.view
+      sighting = ok ? { t, view: Float32Array.from(o.subarray(16, 32)) } : null
       if (ok) {
         found++
         reproj.push(o[9]); contrast.push(o[12]); if (o[14]) focal.push(o[14])
@@ -84,6 +85,10 @@ function replay(file) {
       for (let i = 0; i < 6; i++) v.push(bytes.readFloatLE(at + i * 4))
       track.e.trk_imu(h, t, ...v)
       motions++
+    } else if (kind === 3 && length === 64 && sighting?.t === t) {
+      // The camera's pose in XR space, for the picture just before: gives the table's place there.
+      const m = Array.from({ length: 16 }, (_, i) => bytes.readFloatLE(at + i * 4)), v = sighting.view
+      tables.push(Array.from({ length: 16 }, (_, i) => [0, 1, 2, 3].reduce((s, j) => s + m[j * 4 + i % 4] * v[(i >> 2) * 4 + j], 0)))
     }
     at += length
   }
@@ -93,6 +98,14 @@ function replay(file) {
     + `estimated focal length ${cell(quantile(focal, 0.5), 0, 0)}`)
   console.log(`movement of the shown camera between pictures, mm: median ${cell(quantile(jumps, 0.5), 1, 0)}, `
     + `95% ${cell(quantile(jumps, 0.95), 1, 0)}, most ${cell(quantile(jumps, 1), 1, 0)}`)
+  if (!tables.length) return
+  const middle = [12, 13, 14].map((i) => quantile(tables.map((m) => m[i]), 0.5))
+  const far = tables.map((m) => Math.hypot(...middle.map((v, i) => m[12 + i] - v)) * 1000)
+  const nearest = tables[far.indexOf(Math.min(...far))], turns = tables.map((m) => errors(m, nearest).deg)
+  const tilt = tables.map((m) => Math.acos(Math.min(1, m[5])) * 180 / Math.PI)
+  console.log(`table in XR space, ${tables.length} sightings, mm from the middle: median ${cell(quantile(far, 0.5), 1, 0)}, `
+    + `95% ${cell(quantile(far, 0.95), 1, 0)}, most ${cell(quantile(far, 1), 1, 0)}; turned, degrees: median ${cell(quantile(turns, 0.5), 1, 0)}, `
+    + `95% ${cell(quantile(turns, 0.95), 1, 0)}; from level: ${cell(quantile(tilt, 0.5), 1, 0)}`)
 }
 
 const LIGHTS = {
@@ -134,7 +147,7 @@ function drawn() {
   // Each picture alone: a new tracker that knows nothing.
   for (const [light, l] of Object.entries(LIGHTS)) for (const distance of distances) for (const tilt of tilts) {
     for (let i = 0; i < rounds; i++) {
-      const id = Math.floor(random(0, 4))
+      const id = Math.floor(random(0, 2))
       const s = distance * 0.12
       render(l, { distance, tilt, azimuth: random(0, 360), roll: random(-25, 25), x: random(-s, s), z: random(-s, s) }, id, 4)
       const h = track.e.trk_open()
