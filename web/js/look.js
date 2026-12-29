@@ -31,7 +31,7 @@ const WHITE = [1, 1, 1], STEEL = [0.85, 0.92, 1], PINK = [1, 0.35, 0.8], INK = [
 const SHADOWS = [0, 512, 1024], PICTURES = [256, 512, 512], BUMPS = [128, 256, 256], SLANT = [1, 2, 4]; // by level
 // The painted pictures (Sheet): how wide, by level. They are painted again when an edge has moved by STEP, in half widths.
 const FLOORS = [512, 1024, 1024], TABLES = [256, 384, 512], LONGEST = 2048, STEP = 0.012, REACH = [0.7, 0.9, 0.9];
-const AT_ONCE = 6, BESIDE = 2; // pieces of them in each frame while there is nothing else to see, and beside a game
+const AT_ONCE = 16, BESIDE = 2; // pieces of them in each frame while there is nothing else to see, and beside a game
 const STAYS = [KINDS.boards, KINDS.dome, RIDGE, KINDS.wall, KINDS.goal]; // their shadows on the table are painted
 
 // Levels by the measured time between pictures, in ms. Pictures of the camera often come only 30 times a second, and
@@ -280,7 +280,7 @@ export class Look {
     n.tile = this.picture(found.number, n.detail);
     const programs = this.programsOf(n, n.level), things = [KINDS.boards, ...this.standing.map(t => t.kind)].filter(kind => !this.thing(n, kind));
     n.whole = programs && !!this.picture(0, n.detail) && !!n.tile && !things.length; // now draw() paints its pictures and tries everything once
-    if (!n.whole || !n.floor.seen || !n.table.seen || !n.tried) return;
+    if (!n.whole || !n.floor.seen || !n.table.seen || (this.now && !n.tried)) return; // the first theme is awaited: nothing to try beside it
     if (this.now) this.release(this.now);
     this.now = n; this.next = null; this.times.length = 0;
     if (this.told !== found.number) { this.told = found.number; const k = n.theme.about.numbers, color = i => Array.from(k.slice(i, i + 3)); this.onshow({ number: found.number, key: found.key, main: color(27), trim: color(30), glow: color(33) }); }
@@ -655,7 +655,7 @@ export class Look {
     gl.cullFace(gl.BACK);
     gl.bindFramebuffer(gl.FRAMEBUFFER, target); gl.viewport(port[0], port[1], port[2], port[3]);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    if (this.next && this.next.whole) this.rehearse(this.next);
+    if (N && this.next && this.next.whole) this.rehearse(this.next);
     const ball = this.program('ball', N ? N.level : 0), mark = this.program('mark');
     const mostly = ball.ready(this.parallel) && mark.ready(this.parallel), clear = strength < 1, arena = N && { ...ground, mesh: N.arena, closed: true };
     // What is solid needs no blending, and hides what is drawn later: so what is near comes first, then the arena, then the
