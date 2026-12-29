@@ -676,9 +676,11 @@ fn Game.travel(mut g: Game) {
         g.bodies[i].met = 0
     }
     let walled = g.rules().walled
+    let loose_size = g.rules().loose_size
     for k in 0..g.loose.len() {
         g.bodies[SLOTS + k].fenced = walled && g.loose[k].landed
         g.bodies[SLOTS + k].met = 0
+        g.bodies[SLOTS + k].size = loose_size(g.loose[k])
     }
     g.touches.clear()
     g.passes.clear()

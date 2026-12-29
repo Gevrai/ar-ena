@@ -40,6 +40,8 @@ pub struct Body {
     /// Nobody's own ball but a thrown one: it bounces and rolls out by numbers of its own, flies further and faster, and
     /// isn't steered.
     pub loose: bool = false
+    /// Its radius as a share of the others'. The rules set it at every step, so it isn't saved.
+    pub size: f32 = 1.0
     /// Kept inside the wall, when there is one.
     pub fenced: bool = true
     /// Which balls it touched since the rules last cleared this, a bit for each.
@@ -231,7 +233,7 @@ pub fn Body.move_on(mut b: Body, feel: Feel, touching: bool, dt: f32) {
     b.x += b.vx * dt
     b.y += b.vy * dt
     b.z += b.vz * dt
-    b.roll(b.vz * dt / feel.radius, -(b.vx * dt / feel.radius))
+    b.roll(b.vz * dt / (feel.radius * b.size), -(b.vx * dt / (feel.radius * b.size)))
 }
 
 /// Turns the ball by a small angle around the level axis (`ax`, 0, `az`).
@@ -296,13 +298,15 @@ fn Body.resistance(b: Body, feel: Feel) -> f32 {
 /// level. A ball that lands on another stops falling and slides off, unless `slides` is false: when the upper one stands
 /// on something of its own.
 pub fn meet(mut a: Body, mut b: Body, feel: Feel, slides: bool) -> Hit {
-    let radius = feel.radius
+    // Both radii together.
+    let both = feel.radius * (a.size + b.size)
+    let radius = both * 0.5
     let dx = b.x - a.x
     let dz = b.z - a.z
     let gap = length(dx, dz)
     // The level distance at which balls of these heights touch.
     let rise = b.y - a.y
-    let reach = std.f32.sqrt((radius * radius * 4.0 - rise * rise).max(0.0))
+    let reach = std.f32.sqrt((both * both - rise * rise).max(0.0))
     if gap >= reach { return NO_HIT }
     let nx: f32 = 1.0
     let nz: f32 = 0.0

@@ -98,11 +98,12 @@ fn Phone.grow_old(mut p: Phone) {
     if !p.is_known() { p = Phone {} }
 }
 
-/// Is the player's phone in the closed ring around the platform?
+/// Is the player's phone where nobody throws from: in the closed ring around the platform, or where the mode says no?
 pub fn Game.is_too_near(g: Game, i: u64) -> bool {
     let p = g.phones[i]
     let platform = g.platform()
-    p.is_known() && platform.edge(p.x, p.z).out - platform.hx < g.throwing().clear
+    let may_stand = g.rules().may_stand
+    p.is_known() && (platform.edge(p.x, p.z).out - platform.hx < g.throwing().clear || !may_stand(g, i))
 }
 
 fn Game.throwing(g: Game) -> Throw {

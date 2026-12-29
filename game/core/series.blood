@@ -81,7 +81,10 @@ pub fn Game.rounds(g: Game) -> u32 {
     g.round + g.unserved()
 }
 
-fn Game.is_last(g: Game) -> bool { !g.is_series() || g.round >= g.rounds() }
+fn Game.is_last(g: Game) -> bool {
+    let enough = g.rules().enough
+    !g.is_series() || g.round >= g.rounds() || enough(g)
+}
 
 /// A round goes on with this many sides: two, or one in a minigame that one can play alone.
 fn Game.sides_needed(g: Game) -> u32 { if g.rules().least <= 1 { 1 } else { 2 } }

@@ -33,6 +33,12 @@ pub struct Mode {
     pub rounds: u32
     /// The balls' radius for so many players, as a share of `BALL`.
     pub ball: fn(u32) -> f32
+    /// A loose ball's radius as a share of that. From what the ball itself holds, so that a loaded game has the same.
+    pub loose_size: fn(Loose) -> f32
+    /// May the player throw from where their phone is, beyond the closed ring?
+    pub may_stand: fn(Game, u64) -> bool
+    /// Is a series of rounds over before its last one?
+    pub enough: fn(Game) -> bool
     /// Boards around the platform that no ball gets over.
     pub walled: bool
     /// The platform curves up to this height in its middle, and balls run down to the edge.
@@ -132,6 +138,9 @@ fn plain(id: u32) -> Mode {
         teams: false,
         rounds: 1,
         ball: usual_ball,
+        loose_size: same_size,
+        may_stand: anywhere,
+        enough: never,
         walled: false,
         dome: 0.0,
         throw: no_throw,
@@ -163,6 +172,12 @@ fn no_throw(_g: Game) -> Throw { Throw {} }
 fn usual_ball(players: u32) -> f32 { std.f32.sqrt(std.f32.sqrt(2.0 / std.num.max(players, 2).to_f32())) }
 
 fn trusts_all(_memo: [u32]) -> bool { true }
+
+fn same_size(_l: Loose) -> f32 { 1.0 }
+
+fn anywhere(_g: Game, _i: u64) -> bool { true }
+
+fn never(_g: Game) -> bool { false }
 
 fn nothing(mut _g: Game) {}
 

@@ -46,8 +46,8 @@ pub fn travel(mut bodies: Vec<Body>, blocks: Vec<Block>, rings: Vec<Ring>, wall:
     for i in 0..n {
         let b = bodies[i]
         if b.being is .Gone { continue }
-        let touching = b.being is .Solid && b.stands(blocks, feel.radius)
-        b.climbs = b.flying && b.is_beside(blocks, feel.radius)
+        let touching = b.being is .Solid && b.stands(blocks, feel.radius * b.size)
+        b.climbs = b.flying && b.is_beside(blocks, feel.radius * b.size)
         if touching && blocks[0].dome > 0.0 { b.run_down(blocks[0], feel) }
         let high = b.y
         b.move_on(feel, touching, HALF_STEP)
@@ -73,10 +73,10 @@ pub fn travel(mut bodies: Vec<Body>, blocks: Vec<Block>, rings: Vec<Ring>, wall:
         for i in 0..n {
             if !(bodies[i].being is .Solid) { continue }
             for k in 1..blocks.len() {
-                let _ = bodies[i].rest_on(blocks[k], feel.radius)
+                let _ = bodies[i].rest_on(blocks[k], feel.radius * bodies[i].size)
             }
             for ring in rings {
-                bodies[i].meet_ring(ring, feel.radius, feel.loose_bounce)
+                bodies[i].meet_ring(ring, feel.radius * bodies[i].size, feel.loose_bounce)
             }
             if wall is .Some(shape) && bodies[i].fenced { bodies[i].fence(shape, feel.wall_bounce) }
         }
@@ -85,7 +85,7 @@ pub fn travel(mut bodies: Vec<Body>, blocks: Vec<Block>, rings: Vec<Ring>, wall:
         let b = bodies[i]
         if b.being is .Gone { continue }
         let fall = -b.vy
-        let lands = b.stands(blocks, feel.radius) && b.flying && fall >= 0.0 && b.being is .Solid
+        let lands = b.stands(blocks, feel.radius * b.size) && b.flying && fall >= 0.0 && b.being is .Solid
         if lands && b.dropping && fall > DROP_HARD {
             b.vy = fall * DROP_BOUNCE
         } else if lands && b.loose && fall * feel.loose_bounce > LAST_BOUNCE {
@@ -140,13 +140,14 @@ pub fn floor_at(blocks: Vec<Block>, x: f32, z: f32) -> f32 {
 fn touch(mut bodies: Vec<Body>, i: u64, j: u64, blocks: Vec<Block>, feel: Feel, mut reports: Vec<Report>) {
     let dx = bodies[i].x - bodies[j].x
     let dz = bodies[i].z - bodies[j].z
-    if dx * dx + dz * dz >= feel.radius * feel.radius * 4.0 { return }
+    let both = feel.radius * (bodies[i].size + bodies[j].size)
+    if dx * dx + dz * dz >= both * both { return }
     let a = bodies[i]
     let b = bodies[j]
     let slides = blocks.len() < 2 || {
         let upper = if a.y > b.y { a } else { b }
         let top = floor_at(blocks, upper.x, upper.z)
-        top == 0.0 || upper.y > top + feel.radius + TOUCH
+        top == 0.0 || upper.y > top + feel.radius * upper.size + TOUCH
     }
     let hit = meet(mut a, mut b, feel, slides)
     let loud = hit.speed > HIT_LEAST
