@@ -347,9 +347,14 @@ Its progress runs from 0 to 1 (a fuse, time held). Themes may draw them their ow
 Calls and themes: `look/README.md`. For the module of a minigame (`web/js/modes/<key>.js`, its places are in `list.js`):
 - `mark(x, y, z, size, colour, alpha, kind, param)`, in the arena's unit. Flat on the floor: 0 shadow, 1 ring (param: its inner
   edge), 2 clock (param: the share left), 3 disc. Facing the camera: 4 glow, 5 spark, 7 puff, 9 flame, 10 dot, 11 clock.
-- `scene` (`table.js`): `things` with `kind state x y z hx hy hz owner progress corner`, `balls`, `shape`, `now`, `me`, `floor(x, z)`.
+- `scene` (`table.js`): `things` with `kind state x y z hx hy hz owner progress corner extra`, `balls`, `shape`, `now`, `me`, `floor(x, z)`,
+  `g` (the view), `names`, `colors`, `teams` (a team per slot, or null), `eye` (this phone's place).
 - **Throwing** is drawn for every minigame with `throw` (`hold` and `fence` in `look.js`): the ball in hand with its charge, the
-  striped line, near it a red wall, and too close a red flash. The closed ring is the core's thing 5.
+  striped line, near it a red wall, and too close a red flash. The closed ring is the core's thing 5. The button is there while
+  the view's value 7 of the own slot says there is a ball to throw.
+- **Steering by phone** (`steers` in a module, Goals): the phone's place goes with every picture, in units of so many metres
+  (0.15) instead of half the arena's width, so the reach is the same on every arena, alone and with others. Only the page knows
+  this unit; it turns the places back for the figures of the other phones.
 
 **The theme** is a wish of the host, `theme`: a key of small letters, at most 16, or empty for the minigame's own. It is in
 the listing. The room knows no themes; a page that lacks the wished one shows the minigame's own, and without that Neon.

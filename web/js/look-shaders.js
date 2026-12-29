@@ -37,8 +37,10 @@ const LIGHT = `
   vec3 done(vec3 c) { c = mix(c, .8 + .2 * (1. - exp((.8 - c) * 3.)), step(.8, c)); return pow(max(c, 0.), vec3(.4545)); }`;
 
 // Where a corner is: look/shape/mesh.blood explains the two ways. box: half sizes x y z and the radius of the bends.
-const RISE = `// The curved floor as the core has it: its slope along x and z, and its height.
+const RISE = `// The curved floor as the core has it: its slope along x and z, and its height. A ridge falls along z only.
+  uniform float ridge;
   vec3 rise(vec2 p, vec3 s, float high) {
+    if (ridge > 0.) { float z = clamp(p.y / s.y, -1., 1.); return vec3(0., 2. * high * z / s.y, high * (1. - z * z)); }
     vec2 i = s.xy - s.z, d = abs(p) - i, u = d.x >= 0. && d.y >= 0. ? d / max(length(d), 1e-6) : d.x > d.y ? vec2(1., 0.) : vec2(0., 1.);
     float o = clamp((dot(d, u) + i.x) / s.x, 0., 1.); return vec3(sign(p) * u * 2. * high * o / s.x, high * (1. - o * o));
   }`;
@@ -51,13 +53,13 @@ const PLACE = `layout(location=0) in vec4 hang; layout(location=1) in vec4 off; 
     int k = int(mat); vec2 c = box.xz - box.w, q = hang.xy * 2. * c + hang.zw * box.w + off.xz * 4. * grow; float y = off.y * 4. * grow;
     if ((k & 128) != 0) { float over = max(0., -dot(off.xz, hang.zw) * 4. * grow - box.w); q += (hang.zw - hang.xy * 2.) * over; } // a bend tighter than the profile is inside of it
     if ((k & 32) != 0) q = heldIn(q);
-    if (dome > 0.) y += rise(q, box.xzw, dome).z;
+    if (dome > 0.) y += rise(q, box.xzw, dome).z * (1. + off.w); // share -1: the foot of a ridge's side
     l = vec3(q.x, y, q.y); if ((k & 64) == 0) y += off.w * box.y + mid.y;
     return vec3(turned(q) + mid.xz, y).xzy;
   }`;
 
 export const SCENE_VS = `${PLACE} out vec3 p, n; out vec4 tint; flat out int m;
-  void main() { p = place(); n = nor; if (dome > 0.) { n.xz = rise(l.xz, box.xzw, dome).xy; n = normalize(n); } n.xz = turned(n.xz); tint = vec4(pow(col.rgb, vec3(2.2)), col.a); m = int(mat) & 31; gl_Position = pv * vec4(p, 1.); }`;
+  void main() { p = place(); n = nor; if (dome > 0. && nor.y > .5) { n.xz = rise(l.xz, box.xzw, dome).xy; n = normalize(n); } n.xz = turned(n.xz); tint = vec4(pow(col.rgb, vec3(2.2)), col.a); m = int(mat) & 31; gl_Position = pv * vec4(p, 1.); }`;
 export const SHADOW_VS = `${PLACE} void main() { gl_Position = pv * vec4(place(), 1.); }`;
 export const SHADOW_BALL_VS = 'layout(location=0) in vec3 nor; layout(location=1) in vec4 at; uniform mat4 pv; void main() { gl_Position = pv * vec4(at.xyz + nor * at.w, 1.); }';
 export const SHADOW_FS = 'void main() {}';

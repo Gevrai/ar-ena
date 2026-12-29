@@ -9,7 +9,8 @@ const TILT = 50 * Math.PI / 180;
 const distance = (long, wide) => 1.28 * Math.max(1, wide < 1 ? long * Math.max(0.75, wide) : long * 0.9);
 
 export class FlatView {
-  // host: as for CameraView, plus size(), the arena's width in metres, and long(), its length by its width.
+  // host: as for CameraView, plus size(), the arena's width in metres, long(), its length by its width,
+  // and heading(), from where one looks.
   constructor(host, circling) { Object.assign(this, { host, circling, mode: 'flat', heading: 0 }); }
 
   async start() {
@@ -23,7 +24,8 @@ export class FlatView {
     if (!this.running) return;
     requestAnimationFrame(n => this.frame(n));
     const { gl, canvas, size } = this.host, w = canvas.width, h = canvas.height, s = Math.min(w, h);
-    if (this.circling) this.heading += Math.min(100, t - (this.last || t)) * 0.0002;
+    const ms = Math.min(100, t - (this.last || t)), want = this.host.heading ? this.host.heading() : 0;
+    if (this.circling) this.heading += ms * 0.0002; else this.heading += (want - this.heading) * Math.min(1, ms * 0.006);
     this.last = t;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, w, h);

@@ -16,7 +16,7 @@ export const LOOKS = { plain: 0, bomb: 1, crown: 2, it: 3, zombie: 4 };
 export const THING = 12; // numbers of one, as gm_things gives them; the last one of a goal, wall or paddle is its turn about the upright axis
 const USUAL = 'neon'; // the theme for a minigame that names none, or one that isn't there
 // Meshes that have a number of their own in look/themes/plain.blood.
-const MARKS = 64, PLACE = 80, LAST_LOOK = 4;
+const MARKS = 64, PLACE = 80, CHALK = 81, RIDGE = 82, LAST_LOOK = 4;
 const EXPECTED = [KINDS.hill, PLACE, KINDS.line, MARKS, MARKS + 1, MARKS + 2, MARKS + 3, MARKS + 4];
 const EYES = 8, NEXT = 3, CONTESTED = 2, HELD = 1;
 
@@ -80,7 +80,7 @@ export class Look {
     this.parallel = gl.getExtension('KHR_parallel_shader_compile');
     this.aniso = gl.getExtension('EXT_texture_filter_anisotropic');
     this.builder = new Builder();
-    this.values = { time: 0, dark: 0, dome: 0, arena: [1, 1, 1], eye: [0, 1, 0], cm: 0.08 };
+    this.values = { time: 0, dark: 0, dome: 0, ridge: 0, arena: [1, 1, 1], eye: [0, 1, 0], cm: 0.08 };
     this.balls = this.instanced(sphere(24, 14), 3, [4, 4, 4, 4], MOST_BALLS);
     this.marks = this.instanced(square(4), 2, [4, 4, 4], MOST);
     this.labels = new Labels(gl);
@@ -345,6 +345,7 @@ export class Look {
         const ix = t.hx - t.corner, out = Math.min(1, Math.max(0, (beyond(x, z, t.hx, t.hz, t.corner) + t.corner + ix) / t.hx));
         top = Math.max(top, t.dome * (1 - out * out));
       }
+      if (t.kind === RIDGE && beyond(x, z, t.hx, t.hz, t.corner) < 0) top = Math.max(top, t.dome * (1 - (z / t.hz) ** 2));
       if (t.kind !== KINDS.hill && t.kind !== KINDS.wall && t.kind !== KINDS.paddle) continue;
       const c = Math.cos(t.turn), s = Math.sin(t.turn), dx = x - t.x, dz = z - t.z, h = t.y + t.hy;
       if (h > top && h < y + 0.02 && beyond(dx * c - dz * s, dx * s + dz * c, t.hx, t.hz, t.corner) < 0) top = h;
@@ -395,6 +396,12 @@ export class Look {
       if (!seen(b.y)) continue;
       this.putBall(b.x, b.y, b.z, b.r, b.q, 0, color, b.slot >= 0 ? this.patterns[b.slot] : PLAIN, seen(b.y), own ? 1 : 0, 0, 0);
       this.below(b.x, b.y, b.z, b.r, color, own);
+    }
+    // Who plays with a paddle has their name and lives there, and the arrow over the own one.
+    for (const t of this.standing) if (t.kind === KINDS.paddle && t.slot >= 0) {
+      const own = t.slot === me, y = t.y + t.hy;
+      labels.add(t.slot, t.slot, t.x, y, t.z, r, 1, own ? r * 1.7 : 0);
+      if (own) this.mark(t.x, y + r * (1.7 + 0.25 * Math.sin(now * 0.006)), t.z, r * 0.8, WHITE, 1, 6);
     }
     if (more.hand) this.hold(more.hand, me, r, now);
     this.figures();
@@ -483,10 +490,12 @@ export class Look {
         continue;
       }
       if (kind === KINDS.ring) t.grow = t.hy / 0.02;
-      if (kind === KINDS.dome) t.dome = 2 * t.hy;
+      if (kind === KINDS.dome) { t.dome = 2 * t.hy; if (state === 1) { t.kind = RIDGE; t.ridge = 1; } }
+      if (kind === KINDS.wall && state === 1) t.kind = CHALK;
+      if (kind === KINDS.paddle && owned) t.slot = slot;
       const next = kind === KINDS.hill && state === NEXT, share = next || (kind === KINDS.hill && state <= CONTESTED && things[o + 9] > 0) ? things[o + 9] : -1;
       const c = kind === KINDS.hill && state === CONTESTED ? (now % 300 < 150 ? WHITE : [1, 0.2, 0.15]) : kind === KINDS.hill && state !== HELD ? glow.map(v => 0.4 + 0.6 * v) : color;
-      list.push({ ...t, kind: next ? PLACE : kind, owner: [...c, share] });
+      list.push({ ...t, kind: next ? PLACE : t.kind, owner: [...c, share] });
     }
     list.forEach(t => { t.mesh = this.now && this.thing(this.now, t.kind); });
   }
@@ -533,7 +542,7 @@ export class Look {
     if (!n) return;
     for (const [name, , at] of p.u) {
       if (name === 'box') gl.uniform4f(at, t.hx, t.hy, t.hz, Math.min(t.corner, t.hx, t.hz)); else if (name === 'mid') gl.uniform3f(at, t.x, t.y, t.z); else if (name === 'turn') gl.uniform2f(at, Math.cos(t.turn), Math.sin(t.turn));
-      else if (name === 'grow') gl.uniform1f(at, t.grow); else if (name === 'dome') gl.uniform1f(at, t.dome || 0); else if (name === 'owner') gl.uniform4fv(at, t.owner);
+      else if (name === 'grow') gl.uniform1f(at, t.grow); else if (name === 'dome') gl.uniform1f(at, t.dome || 0); else if (name === 'ridge') gl.uniform1f(at, t.ridge || 0); else if (name === 'owner') gl.uniform4fv(at, t.owner);
     }
     gl.bindVertexArray(m.vao);
     gl.drawElements(gl.TRIANGLES, n, gl.UNSIGNED_SHORT, (k > 0 ? m.parts[0] : 0) * 2 + (k > 1 ? m.parts[1] : 0) * 2);
@@ -571,12 +580,13 @@ export class Look {
     const v = mul(view, new Float32Array([metres, 0, 0, 0, 0, metres, 0, 0, 0, 0, metres, 0, 0, H * metres, 0, 1]));
     V.pv = mul(proj, v); V.strength = strength; V.time = now / 1000 % 3600; V.dark = this.dark; V.high = H; V.arena = [g[4], hz, corner]; V.hot = NO_HOT;
     V.eye = [0, 1, 2].map(i => -(v[i * 4] * v[12] + v[i * 4 + 1] * v[13] + v[i * 4 + 2] * v[14]) / (metres * metres));
+    table.eye = V.eye;
     V.cm = 0.01 / metres; V.proj = proj; this.metres = metres; this.radius = g[4]; this.phones = table.phones;
     V.right = [view[0], view[4], view[8]]; V.up = [view[1], view[5], view[9]];
     V.noiseT = this.pictureOf['0:' + BUMPS[N ? N.level : 1]] || this.white;
     this.arrange(more.things || g.subarray(THINGS + 1), more.n ?? g[THINGS], this.high, g, now);
-    const dome = this.standing.find(t => t.kind === KINDS.dome);
-    V.dome = dome ? dome.dome : 0;
+    const dome = this.standing.find(t => t.dome > 0);
+    V.dome = dome ? dome.dome : 0; V.ridge = dome && dome.ridge || 0;
     this.fill(g, me, now, aim, table, more);
     this.upload(this.balls); this.upload(this.marks);
     const own = this.lights(k);

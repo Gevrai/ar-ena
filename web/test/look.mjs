@@ -93,7 +93,7 @@ for (const t of themes) {
   check(`${t.key}: decoration is low (${high.toFixed(3)}) and inside the free table`, high <= LOW && room < 1e-3, `${high} ${room}`);
   check(`${t.key}: at most ${corners} corners, ${all} triangles`, corners < 30000 && all < 30000);
   let things = 0;
-  for (const kind of [1, 3, 5, 6, 7, 8, 9, 10, 30, 64, 65, 66, 67, 68, 69, 80]) for (const detail of [0, 1, 2]) for (const box of [{ hx: 0.3, hy: 0.1, hz: 0.3, c: 0.3 }, { hx: 0.5, hy: 0.05, hz: 0.1, c: 0.02 }]) { const m = models.thing(t.number, kind, detail); things += wrong(m, place(m, box), box.c < 0.2); }
+  for (const kind of [1, 3, 5, 6, 7, 8, 9, 10, 30, 64, 65, 66, 67, 68, 69, 80, 81, 82]) for (const detail of [0, 1, 2]) for (const box of [{ hx: 0.3, hy: 0.1, hz: 0.3, c: 0.3 }, { hx: 0.5, hy: 0.05, hz: 0.1, c: 0.02 }]) { const m = models.thing(t.number, kind, detail); things += wrong(m, place(m, box), box.c < 0.2); }
   check(`${t.key}: every kind of thing, known or not`, things === 0, `${things} wrong`);
 }
 {

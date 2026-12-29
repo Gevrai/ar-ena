@@ -246,3 +246,22 @@ h1 { margin: 0; font-size: 44px; line-height: 1.1; letter-spacing: 1px; color: #
 #tooNear::before { content: ''; position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: rgba(255, 0, 24, .5); animation: flash .8s ease-in-out infinite alternate; }
 #tooNear b { position: relative; padding: 8px 16px; border-radius: 12px; background: rgba(60, 0, 8, .9); font-size: 20px; }
 @keyframes flash { from { opacity: .25; } to { opacity: 1; } }
+/* Whose turn it is, and what each side has (petanque). */
+#board { flex: 0 1 340px; min-width: 0; padding: 5px 8px; border-radius: 12px; background: var(--back); font-size: 15px; line-height: 1.25; text-shadow: none; }
+#board small { display: block; padding: 0 6px 2px; color: #9fb3cc; font-size: 13px; }
+#board .side { display: flex; align-items: center; padding: 3px 6px; border: 2px solid transparent; border-radius: 8px; }
+#board .side > * + * { margin-left: 8px; }
+#board .turn { border-color: #fff; background: rgba(255, 255, 255, .14); }
+#board .who { flex: 1; max-height: 2.5em; overflow: hidden; overflow-wrap: anywhere; }
+#board .rest { opacity: .5; }
+#board .time, #board .points { flex: none; font-variant-numeric: tabular-nums; }
+#board .points { min-width: 18px; font-size: 20px; line-height: 1; text-align: right; }
+#board .dots, #board .near { flex: none; white-space: nowrap; font-size: 13px; }
+#board .near { padding: 1px 6px; border-radius: 8px; background: #ffd23e; color: #201600; font-weight: 700; }
+#board .dots i { display: inline-block; width: 9px; height: 9px; margin-left: 3px; border-radius: 50%; }
+#board.many .side { padding: 0 6px; font-size: 13px; }
+#game.boarded #words { top: calc(var(--board-low, 90px) + 8px); }
+@media (orientation: landscape) { #game.boarded #words { top: 10px; left: var(--board-right, 350px); right: 92px; } }
+#small.warn { background: #8a1020; font-weight: 700; }
+/* It only slides to the left and right. */
+#stick.level::before { height: 62px; top: -31px; border-radius: 31px; }
