@@ -33,7 +33,10 @@ Paint, Crumbling floor, Race, Two teams with one big ball, Tower siege, Tilt tog
 1. King of the hill, together with arenas of any length and width (started 2026-12-29).
 2. The touching family, which share nearly everything: Hot bomb, Crown, Tag, Zombies.
 3. Hoops, then Petanque with the same way of throwing.
-4. Goals. Open: how a player strikes the balls (own ball, sliding paddle, or the phone).
+4. Goals, **with the phone as the paddle**: "id like with the phone yes, but it feels impractical, however lets try it"
+   (user). First try (orchestrator): the phone isn't swung at the balls. It steers a paddle that floats at the own side
+   of the arena and follows the phone's movement, so nobody reaches over the table and the screen stays readable. A
+   small trial of the paddle alone comes before the whole mode; if it feels bad, the paddle slides by thumb.
 
 ## What modes need that isn't there yet
 - **Modes in the core**: today it holds the rules of sumo only. Ball physics, players, lobby and network are shared.
