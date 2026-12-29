@@ -216,3 +216,12 @@ decided. Never delete an entry; write a new one that replaces it.
 - Order of the themes, changed by the user: "i prefer you work on the garden theme for petanque minigame instead of the
   volcano, its my least favority i think. also i really like the ice stadium if you can do it !" So first: Wooden toy, Neon,
   Garden, Ice stadium. Volcano comes last, if at all; king of the hill gets Neon until then.
+
+## 2026-12-29 — Small decisions while the user was away (orchestrator; open to change)
+- Zombies: whoever falls comes back as a zombie, so falling is no way to hide. Between equal scores the one who stayed uncaught
+  longer wins.
+- Petanque: 6 ends, thrown from alternating sides, 7 points win; after a shared lead up to two more ends, then the ball
+  closest to the target decides. One throws from behind a line, standing over the court is allowed.
+- Hoops: 60 s, three moving rings worth 1, 3 and 5 points; one can play alone.
+- Goals begins with 2 players and the phone as paddle, with the thumb as the other option; 3 to 5 sides follow after the
+  user has tried it.
