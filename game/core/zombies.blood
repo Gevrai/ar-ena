@@ -17,10 +17,10 @@ fn zombies() -> Mode {
         // The first zombie's push is this much stronger, and so its top speed.
         Tunable { start: 0.3, least: 0.0, most: 0.8 },
         // The others' start: so long the first zombie waits in the middle.
-        Tunable { start: 1.0, least: 0.0, most: 4.0 },
+        Tunable { start: 2.0, least: 0.0, most: 4.0 },
         // So long who came back after a fall can't be caught.
         Tunable { start: 0.6, least: 0.1, most: 3.0 },
-        // 1: a runner who falls off comes back as a zombie. 0: it only costs the time.
+        // 1: a runner who falls off comes back as a zombie. 0: as a runner, who gets one place less for each fall.
         Tunable { start: 1.0, least: 0.0, most: 1.0 },
         // So long who was just caught takes to get up: it stands and catches nobody.
         Tunable { start: 0.6, least: 0.0, most: 4.0 },
@@ -30,6 +30,8 @@ fn zombies() -> Mode {
     m.memo = 19
     m.trusts = zombies_trusts
     m.scores = true
+    // Between equal points, who was a runner longer over all rounds.
+    m.ties = true
     m.begin = zombies_begin
     m.play = zombies_play
     m.fell = zombies_fell
@@ -71,7 +73,8 @@ pub const ZOMBIES_FIRST: u32 = 12
 pub const ZOMBIES_OFF: u32 = 13
 
 /// The places in `memo`: who is a zombie, a bit for each slot; how many began the round, 0 before its first step; is the
-/// round over; and from `ZOMBIES_UP` on, for each slot the step of play from which that zombie moves and catches.
+/// round over; and from `ZOMBIES_UP` on, for each slot the step of play from which that zombie moves and catches, or for
+/// a runner how often it fell.
 const ZOMBIES_WHO: u64 = 0
 const ZOMBIES_STARTERS: u64 = 1
 const ZOMBIES_DONE: u64 = 2
@@ -126,9 +129,9 @@ fn zombies_place(g: Game) -> u32 {
 }
 
 fn zombies_catch(mut g: Game, i: u64, by: u32, place: u32) {
+    g.award(i, place.saturating_sub(g.memo[ZOMBIES_UP + i]))
     zombies_turn(mut g, i)
     g.memo[ZOMBIES_UP + i] = std.num.min(g.played + sim.ticks(g.own(ZOMBIES_RISE)), 65535)
-    g.award(i, place)
     g.tell(ZOMBIES_CAUGHT, i.to_u32(), by, place.to_f32())
 }
 
@@ -138,6 +141,7 @@ fn zombies_play(mut g: Game) {
     zombies_without(mut g)
     zombies_move(mut g)
     zombies_bite(mut g)
+    zombies_count(mut g)
     let safe = sim.ticks(g.own(ZOMBIES_SAFE))
     for i in 0..SLOTS {
         if g.balls[i].used && g.balls[i].state is .Protected { g.balls[i].left = std.num.min(g.balls[i].left, safe) }
@@ -225,10 +229,20 @@ fn zombies_bite(mut g: Game) {
     }
 }
 
+/// The steps as a runner on the arena, over all rounds.
+fn zombies_count(mut g: Game) {
+    for i in 0..SLOTS {
+        if g.is_up(i) && zombies_in(g, i) && !zombies_is(g, i) { g.balls[i].tie = std.num.min(g.balls[i].tie + 1, 65535) }
+    }
+}
+
 /// Nobody hides by falling off.
 fn zombies_fell(mut g: Game, i: u64) {
-    if g.memo[ZOMBIES_DONE] == 0 && g.memo[ZOMBIES_STARTERS] > 0 && g.own(ZOMBIES_FALL) >= 0.5 && !zombies_is(g, i) {
+    if g.memo[ZOMBIES_DONE] == 1 || g.memo[ZOMBIES_STARTERS] == 0 || zombies_is(g, i) { return }
+    if g.own(ZOMBIES_FALL) >= 0.5 {
         zombies_catch(mut g, i, g.balls[i].by, zombies_place(g))
+    } else {
+        g.memo[ZOMBIES_UP + i] = std.num.min(g.memo[ZOMBIES_UP + i] + 1, 65535)
     }
 }
 
@@ -242,7 +256,7 @@ fn zombies_end(mut g: Game) {
     let late = zombies_place(g)
     for i in 0..SLOTS {
         if !zombies_in(g, i) || zombies_is(g, i) { continue }
-        let points = if g.is_up(i) { n } else { late }
+        let points = (if g.is_up(i) { n } else { late }).saturating_sub(g.memo[ZOMBIES_UP + i])
         g.award(i, points)
         g.tell(ZOMBIES_POINTS, i.to_u32(), NOBODY, points.to_f32())
     }

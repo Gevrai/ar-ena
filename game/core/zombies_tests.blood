@@ -69,7 +69,8 @@ test "who is never caught gets the most, the first for those caught; who is off 
     assert !h.is_up(1) && !zombies_is(h, 1)
     h.played = zombies_length(h) - 1
     h.step()
-    assert h.phase is .Over && h.balls[1].score == 1 && h.balls[2].score == 4
+    // One place less for the fall.
+    assert h.phase is .Over && h.balls[1].score == 0 && h.balls[2].score == 4
 }
 
 test "the first one waits in the middle and then is faster" {
@@ -126,6 +127,21 @@ test "as many rounds as players, each begins one, and the most points win" {
     assert g.winner == (g.leader() ?? NOBODY)
 }
 
+test "between equal points the longer a runner wins" {
+    let g = zombie_round(3)
+    run(mut g, 10)
+    assert g.balls[0].tie == 0 && g.balls[1].tie > 9 && g.balls[1].tie == g.balls[2].tie
+    for i in 0..3u64 {
+        g.balls[i].score = 4
+    }
+    g.balls[2].tie += 1
+    assert g.leader() == .Some(2)
+    g.balls[1].tie += 1
+    assert g.leader() == .None
+    let copy = Game.new(1)
+    assert copy.load(bytes_of(g)) && copy.balls[2].tie == g.balls[2].tie
+}
+
 test "a round is shorter with more players" {
     let g = zombie_round(3)
     let few = zombies_length(g)
@@ -157,7 +173,7 @@ test "broken data about the zombies is refused" {
 }
 
 test "native play of zombies gives the recorded numbers" {
-    check_long_play(LongPlay { mode: 5, option: 0, long: 1.5, corner: 0.6, people: 0, bots: 3, sum: 1307526713 })
-    check_long_play(LongPlay { mode: 5, option: 0, long: 1.0, corner: 1.0, people: 3, bots: 5, sum: 1315926819 })
-    check_long_play(LongPlay { mode: 5, option: 0, long: 2.5, corner: 0.3, people: 2, bots: 14, sum: 4208051697 })
+    check_long_play(LongPlay { mode: 5, option: 0, long: 1.5, corner: 0.6, people: 0, bots: 3, sum: 866424422 })
+    check_long_play(LongPlay { mode: 5, option: 0, long: 1.0, corner: 1.0, people: 3, bots: 5, sum: 198022548 })
+    check_long_play(LongPlay { mode: 5, option: 0, long: 2.5, corner: 0.3, people: 2, bots: 14, sum: 3470978832 })
 }
