@@ -63,7 +63,7 @@ fn neon_thing(kind: u32, mut m: shape.Mesh) -> bool {
         m.bar(edge, shape.high_step(-0.006, 0.0, 1.0), 0.007, m.pick(4, 5, 7), false)
         return true
     }
-    if kind != FENCE { return false }
+    if kind != BOARDS { return false }
     m.ink(shape.WHITE, TUBE, 0.0)
     m.bar(edge, shape.high_step(0.01, 0.0, 1.0), 0.007, m.pick(4, 5, 7), false)
     m.part = shape.CLEAR_PART

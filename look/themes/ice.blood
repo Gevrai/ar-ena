@@ -34,7 +34,7 @@ fn ice() -> Theme {
 
 const ICE: u32 = shape.OWN
 const BAND: u32 = shape.OWN + 1
-const BOARDS: u32 = shape.OWN + 2
+const PAINTED: u32 = shape.OWN + 2
 
 /// What skates left behind: thin arcs, stronger here and there. Then clouds in the ice.
 fn scratches(u: f32, v: f32) -> shape.Dot {
@@ -118,9 +118,9 @@ fn before_goal(share: f32, wide: f32) -> shape.Spot {
 fn ice_thing(kind: u32, mut m: shape.Mesh) -> bool {
     match kind {
         // White boards with a yellow foot and a blue top, then glass.
-        FENCE => {
+        BOARDS => {
             let edge = m.edge()
-            m.ink(WHITE_BOARD, BOARDS, 0.0)
+            m.ink(WHITE_BOARD, PAINTED, 0.0)
             m.sweep(edge, [
                 shape.high_step(0.032, 0.0, -1.0), shape.high_step(0.032, 0.0, -0.3), shape.high_step(0.003, 0.0, -0.3),
                 shape.high_step(0.003, 0.0, -1.0),

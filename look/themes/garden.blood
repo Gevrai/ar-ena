@@ -146,7 +146,7 @@ fn pot(mut m: shape.Mesh, foot: shape.Point, size: f32, flowers: bool, mut c: sh
 fn garden_thing(kind: u32, mut m: shape.Mesh) -> bool {
     match kind {
         // The boards around the court: outside up, over the top, inside down.
-        FENCE => {
+        BOARDS => {
             m.ink(BOARD, PLANK, 0.0)
             m.sweep(m.edge(), [
                 shape.high_step(0.05, -0.03, -1.0), shape.high_step(0.05, -0.008, 1.0), shape.high_step(0.042, 0.0, 1.0),

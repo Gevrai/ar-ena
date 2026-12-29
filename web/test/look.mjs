@@ -93,7 +93,7 @@ for (const t of themes) {
   check(`${t.key}: decoration is low (${high.toFixed(3)}) and inside the free table`, high <= LOW && room < 1e-3, `${high} ${room}`);
   check(`${t.key}: at most ${corners} corners, ${all} triangles`, corners < 30000 && all < 30000);
   let things = 0;
-  for (let kind = 0; kind < 16; kind++) for (const detail of [0, 1, 2]) for (const box of [{ hx: 0.3, hy: 0.1, hz: 0.3, c: 0.3 }, { hx: 0.5, hy: 0.05, hz: 0.1, c: 0.02 }]) { const m = models.thing(t.number, kind, detail); things += wrong(m, place(m, box), box.c < 0.2); }
+  for (const kind of [1, 3, 5, 6, 7, 8, 9, 10, 30, 64, 65, 66, 67, 68, 69, 80]) for (const detail of [0, 1, 2]) for (const box of [{ hx: 0.3, hy: 0.1, hz: 0.3, c: 0.3 }, { hx: 0.5, hy: 0.05, hz: 0.1, c: 0.02 }]) { const m = models.thing(t.number, kind, detail); things += wrong(m, place(m, box), box.c < 0.2); }
   check(`${t.key}: every kind of thing, known or not`, things === 0, `${things} wrong`);
 }
 {
@@ -117,10 +117,19 @@ if (!process.argv.includes('--models')) {
     for (const t of themes) {
       const seen = [];
       let errors = 0;
-      const jobs = ['level=0&long=1&corner=1&things=hill held&walls=1', 'level=1&long=3&corner=0.1&things=goals&shrink=0.3&walls=0', 'level=2&long=1.6&corner=0.5&things=rings&dark=1&shrink=0', 'level=2&long=1&corner=1&things=crown&strength=0.6&dark=0'];
+      const jobs = ['level=0&long=1&corner=1&things=hill held&walls=1', 'level=1&long=3&corner=0.1&things=goals&shrink=0.3&walls=0', 'level=2&long=1.6&corner=0.5&things=rings&dark=1&shrink=0', 'level=1&long=1.6&corner=0.5&things=dome', 'level=2&long=1&corner=1&things=bomb&strength=0.6&dark=0'];
       for (const j of jobs) { const r = await run(`theme=${t.key}&strength=1&${j}`); errors += r.error ? 1 : 0; seen.push(r.seen); }
-      check(`${t.key}: drawn at every level without errors`, !errors && seen.slice(0, 3).every(s => s > 0.05), JSON.stringify({ errors, seen }));
+      check(`${t.key}: drawn at every level without errors`, !errors && seen.slice(0, 4).every(s => s > 0.05), JSON.stringify({ errors, seen }));
     }
+    // Boards of the core are the wall: with `walls` and in the lobby they still stand once, where the core has them.
+    await run('theme=garden&level=1&long=3&corner=0.1&size=0.06&things=boules&walls=1&shrink=0&strength=1&dark=0');
+    const once = await p.eval('[look.standing.map(s => [s.kind, s.hy]), look.loose.length, look.balls.n]');
+    check('boards are drawn once, loose balls like the others', once[0].length === 1 && once[0][0][0] === 6 && Math.abs(once[0][0][1] - 0.045) < 1e-6 && once[1] === 10 && once[2] === 16, JSON.stringify(once));
+    const rolled = await p.eval(`(() => { const q0 = [...look.roll(99, 0, 0, 0, 0.1)], q1 = [...look.roll(99, 0.1 * 2 * Math.PI, 0, 0, 0.1)], half = [...look.roll(99, 0.3 * Math.PI, 0, 0, 0.1)], dot = (a, b) => Math.abs(a.reduce((s, v, i) => s + v * b[i], 0)); return [dot(q0, q1), dot(q0, half)]; })()`);
+    check('a loose ball is turned by its way: once around after its girth', rolled[0] > 0.9999 && rolled[1] < 0.5, JSON.stringify(rolled));
+    await run('theme=wood&level=1&long=1&corner=1&size=0.1&things=crown&walls=0');
+    const worn = await p.eval('look.standing.map(s => [s.kind, s.slot, s.hx])');
+    check('a crown on its ball and one on the ground', worn.length === 2 && worn[0][1] === 1 && worn[1][1] == null && worn.every(w => w[0] === 66), JSON.stringify(worn));
     // A round can shrink until the corners are sharp: 0 is a radius too, not a missing one.
     await run('theme=wood&level=0&long=2.5&corner=0.2&shrink=0.25&strength=1&dark=0&things=&walls=0');
     check('sharp corners stay sharp', await p.eval('look.values.arena[2] === 0 && look.values.arena[0] === 0.75'));

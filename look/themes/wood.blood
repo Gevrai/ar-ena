@@ -68,7 +68,7 @@ fn wood_thing(kind: u32, mut m: shape.Mesh) -> bool {
     let edge = m.edge()
     match kind {
         // A low rail on short posts.
-        FENCE => {
+        BOARDS => {
             m.ink(RED, shape.GLOSS, 0.0)
             m.bar(edge, shape.high_step(0.016, -0.012, 1.0), 0.014, m.pick(5, 6, 8), false)
             m.part = shape.CLEAR_PART

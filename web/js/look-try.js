@@ -1,7 +1,7 @@
 // The page for trying the looks (look.html): balls that only roll about, and everything else by hand. Nothing of the game
 // runs here. All settings can stand in the address: look.html#theme=ice&long=2&things=goals&dark=1&still=3 (still: the
 // moment in seconds at which it stops, for pictures; also yaw, pitch, dist).
-import { Look, KINDS, THING } from './look.js';
+import { Look, KINDS, LOOKS, THING } from './look.js';
 import { HEAD, EACH, SIZE, SLOTS, LOBBY, PLAY, PLAYING } from './game.js';
 import { mul } from './mat.js';
 
@@ -40,20 +40,26 @@ const step = (t, dt) => {
     g[o] = 1; g[o + 2] = 3; g[o + 3] = PLAYING; g[o + 4] = x; g[o + 5] = r + (i === 3 ? Math.max(0, Math.sin(t * 3)) * 0.35 : 0); g[o + 6] = z; g.set(turn[i], o + 10); g[o + 14] = 1;
   }
 };
-const box = new Float32Array(THING * 12);
+const box = new Float32Array(THING * 48);
 const things = t => {
   const what = value('things'), list = [], long = g[8], wide = g[4], hill = (state, owner, progress, x = 0, z = 0, share = 1) => [1, state, x, 0.09 * share, z, 0.24, 0.09 * share, 0.24, owner, progress, 0.24];
   if (what === 'hill') list.push(hill(0, -1, 0));
   if (what === 'hill held') list.push(hill(1, 1, 0.6));
   if (what === 'hill contested') list.push(hill(2, -1, 0.3));
   if (what === 'hill moves') { const k = t % 2 / 2; list.push(hill(t % 4 < 2 ? 4 : 5, -1, k, 0, 0, t % 4 < 2 ? 1 - k : k), hill(3, -1, k, -0.45, 0.3, 0)); }
-  if (what === 'rings') [[-0.36, 0.5, 0.12, 0.25], [0.42, 0.72, -0.2, 0.2], [-0.12, 1, -0.45, 0.165]].forEach(([x, y, z, r], i) => list.push([KINDS.ring, 0, x, y, z, r, 0.01, r, [-1, 2, 4][i], 0, r]));
-  if (what === 'goals') [[0, 0], [Math.PI, 1]].forEach(([a, who]) => { const s = a ? -1 : 1; list.push([KINDS.goal, 0, 0, 0.09, s * (long + 0.05), 0.34, 0.09, 0.05, who, 0, 0.05, a], [KINDS.paddle, 0, 0.3 * Math.sin(t + who), 0.045, s * (long - 0.15), 0.2, 0.045, 0.035, who, 0, 0.035, a]); });
-  if (what === 'dome') list.push([KINDS.dome, 0, 0, 0.4, 0, wide, 0.4, long, -1, 0, g[9]]);
+  // As the core gives them: a ring's box is its outside, boards and dome have the platform's shape, a mark floats 1.6 radii up.
+  const r = g[5], edge = [wide, long, g[9]], boards = () => list.push([KINDS.boards, 0, 0, r * 0.75, 0, wide, r * 0.75, long, -1, 0, g[9]]);
+  const line = () => list.push([KINDS.line, 0, 0, 0, 0, edge[0] + 0.5, 0, edge[1] + 0.5, -1, 0, edge[2] + 0.5]);
+  const ball = (id, x, y, z, owner) => list.push([KINDS.loose, 0, x, y, z, r, r, r, owner, 0, r, id]);
+  const mark = (look, owner, x, y, z, k) => list.push([KINDS.mark, look, x, y, z, k * 0.6, k * 0.4, k * 0.6, owner, 0.5 + 0.5 * Math.sin(t), k * 0.6]);
+  if (what === 'rings') { [[-0.36, 0.5, 0.12, 0.25], [0.42, 0.72, -0.2, 0.2], [-0.12, 1, -0.45, 0.35]].forEach(([x, y, z, R], i) => list.push([KINDS.ring, 0, x, y, z, R, 0.02, R, [-1, 2, 4][i], 0, R])); line(); ball(1, 0.4, 0.3 + Math.abs(Math.sin(t * 2)), 0.5, 2); }
+  if (what === 'boules') { boards(); ball(0, 0.1, r, -0.5 * long, -1); for (let i = 0; i < 9; i++) { const u = Math.min(1, t / 3 + i * 0.1); ball(i + 1, Math.sin(i * 2.4) * 0.6, r, long * (0.8 - u * (0.7 + 0.09 * i)), i % 3); } }
+  if (what === 'goals') { boards(); [[0, 0], [Math.PI, 1]].forEach(([a, who]) => { const s = a ? -1 : 1; list.push([KINDS.goal, 0, 0, 0.09, s * (long + 0.05), 0.34, 0.09, 0.05, who, 0, 0.05, a], [KINDS.paddle, 0, 0.3 * Math.sin(t + who), 0.045, s * (long - 0.15), 0.2, 0.045, 0.035, who, 0, 0.035, a]); }); }
+  if (what === 'dome') { list.push([KINDS.dome, 0, 0, 0.125, 0, wide, 0.125, long, -1, 0, g[9]]); for (let s = HEAD; s < SIZE; s += EACH) if (g[s]) g[s + 5] = r + look.ground(g[s + 4], g[s + 6], 9); }
   if (what === 'walls') list.push([KINDS.wall, 0, -0.3, 0.06, 0.2, 0.3, 0.06, 0.04, -1, 0, 0.02, 0.5], [KINDS.wall, 0, 0.4, 0.06, -0.3, 0.04, 0.06, 0.3, -1, 0, 0.02, 0]);
-  if (what === 'place') list.push([KINDS.place, 0, 0.3, 0, 0.2, 0.3, 0, 0.3, -1, 0.4, 0.3], [KINDS.place, 0, -0.4, 0, -0.3, 0.3, 0, 0.2, 2, 1, 0.05]);
-  if (what === 'unknown') list.push([9, 0, 0.1, 0.1, 0, 0.3, 0.1, 0.15, -1, 0, 0.06, 0.4]);
-  if (KINDS[what] >= KINDS.bomb) list.push([KINDS[what], 0, 0, 0, 0, 0, 0, 0, 1, 0, 0]);
+  if (what === 'unknown') list.push([30, 0, 0.1, 0.1, 0, 0.3, 0.1, 0.15, -1, 0, 0.06, 0.4]);
+  if (what in LOOKS) { const s = HEAD + EACH; mark(LOOKS[what], 1, g[s + 4], g[s + 5] + 1.6 * r, g[s + 6], r); mark(LOOKS[what], -1, 0.45, 0.4 * r, 0.6, r); }
+  if (what === 'coins') for (let i = 0; i < 8; i++) list.push([KINDS.mark, 0, Math.sin(i * 0.785) * 0.7, 0.01, Math.cos(i * 0.785) * 0.7, 0.07, 0.01, 0.07, -1, 0, 0.07]);
   box.fill(0);
   list.forEach((v, i) => box.set(v, i * THING));
   return wide ? list.length : 0;
@@ -71,7 +77,7 @@ const draw = (now, t) => {
   if (theme) look.theme(theme);
   if (level) { look.level = +level; look.fixed = true; } else if (!args.get('level')) look.fixed = false;
   look.arena(long, value('corner'));
-  look.draw(proj, view, value('strength'), half, g, 0, now, args.has('aim') ? [0.6, -0.8] : null, { things: box, n: things(t), walls: value('walls'), dark: value('dark') });
+  look.draw(proj, view, value('strength'), half, g, 0, now, args.has('aim') ? [0.6, -0.8] : null, { things: box, n: things(t), walls: value('walls'), dark: value('dark'), phones: args.has('phones') ? [{ slot: 3, x: 0.5, y: 0.8, z: -1.6, ax: 0, ay: -0.4, az: 0.9 }] : null });
   document.body.classList.toggle('dark', value('dark') > 0.5); document.body.classList.toggle('white', ['wood', 'garden'].includes(theme));
 };
 

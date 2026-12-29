@@ -1,31 +1,38 @@
 namespace themes
 
-// Plain shapes for all kinds of things, in the colours of the theme. Numbers of the kinds as `gm_things` gives them; from
-// CARRIED on they belong to a ball and are built around it, with its radius as every half size.
+// Plain shapes for all kinds of things, in the colours of the theme. The numbers are the core's ("Things, settled" in
+// docs/plan.md); 2, a loose ball, is drawn like the players'.
 
-/// The wall around the arena. Its top is at 1 of the half height, its foot at -1.
-pub const FENCE: u32 = 0
 pub const HILL: u32 = 1
-/// To throw through: the box is as wide as the hole, the ring lies in its middle.
-pub const RING: u32 = 2
-pub const WALL: u32 = 3
-/// The box is the goal's mouth and depth. Open towards -z before it is turned.
-pub const GOAL: u32 = 4
-pub const PADDLE: u32 = 5
-/// A marked place on the ground.
-pub const PLACE: u32 = 6
-/// A glass roof over the whole box, its foot at -1 of the half height. Weak phones do without.
+/// To throw through: the box is as wide as the ring's outside, and half as high as its tube is thick.
+pub const RING: u32 = 3
+/// The line around the arena from behind which one throws. It lies on the table.
+pub const LINE: u32 = 5
+/// Around the arena, for good or only in the lobby. Its top is at 1 of the half height, its foot at -1.
+pub const BOARDS: u32 = 6
+/// The arena's floor curved upwards. The graphics chip gives it the height.
 pub const DOME: u32 = 7
-pub const CARRIED: u32 = 10
-pub const BOMB: u32 = 10
-pub const CROWN: u32 = 11
-pub const IT: u32 = 12
-pub const ZOMBIE: u32 = 13
+pub const WALL: u32 = 8
+/// The box is the goal's mouth and depth. Open towards -z before it is turned.
+pub const GOAL: u32 = 9
+pub const PADDLE: u32 = 10
+/// Marks (4 in the core) have a number for each state. From BOMB on they are built around a ball, whose radius is every
+/// half size; COIN fills its box.
+pub const MARK: u32 = 64
+pub const COIN: u32 = 64
+pub const BOMB: u32 = 65
+pub const CROWN: u32 = 66
+pub const IT: u32 = 67
+pub const ZOMBIE: u32 = 68
+/// The hill's next place, flat on the ground.
+pub const PLACE: u32 = 80
 
 pub fn plain(t: Theme, kind: u32, mut m: shape.Mesh) {
     match kind {
-        FENCE => fence(t, mut m)
+        BOARDS => fence(t, mut m)
         HILL => hill(t, mut m)
+        LINE => line(t, mut m)
+        COIN => coin(mut m)
         RING => hoop(t, mut m)
         GOAL => goal(t, mut m)
         PADDLE => paddle(mut m)
@@ -85,7 +92,8 @@ fn place(mut m: shape.Mesh) {
 fn hoop(t: Theme, mut m: shape.Mesh) {
     let edge = m.edge()
     m.ink(t.glow, shape.GLOW, 0.0)
-    m.bar(edge, shape.step(0.013, 0.0), 0.013, m.pick(5, 6, 8), false)
+    // Offsets are for a tube of 0.02; the page scales them to the ring's own.
+    m.bar(edge, shape.step(-0.02, 0.0), 0.02, m.pick(5, 6, 8), false)
     // A pole behind it, down to the platform.
     m.ink(t.trim, shape.GLOSS, 0.0)
     let sides = m.pick(5, 6, 8)
@@ -93,7 +101,7 @@ fn hoop(t: Theme, mut m: shape.Mesh) {
     for k in 0..=sides {
         let (s, c) = std.f32.sin_cos((k % sides).to_f32() / sides.to_f32() * std.f32.TAU)
         let n = shape.at(c, 0.0, s)
-        let hang = shape.Spot { fz: -1.0, uz: -1.0, off: shape.at(c * 0.009, 0.0, s * 0.009 - 0.026) }
+        let hang = shape.Spot { fz: -1.0, uz: -1.0, off: shape.at(c * 0.009, 0.0, s * 0.009 - 0.008) }
         let high = m.spot(hang, n)
         m.material = shape.GLOSS + shape.STANDS
         let low = m.spot(hang, n)
@@ -133,7 +141,7 @@ fn thread(mut m: shape.Mesh, k: u64, row: u64, lean: u64, n: u64, rows: u64) {
 /// A place on the net: how far down, and which share of the way around.
 fn on_net(down: f32, turn: f32) -> shape.Spot {
     let (s, c) = std.f32.sin_cos(turn * std.f32.TAU)
-    let wide = 1.0 - 0.42 * std.f32.sin(down * 1.35)
+    let wide = 0.94 - 0.4 * std.f32.sin(down * 1.35)
     shape.Spot { ux: c * wide, uz: s * wide, off: shape.at(0.0, -down * 0.24, 0.0) }
 }
 
@@ -203,32 +211,44 @@ fn paddle(mut m: shape.Mesh) {
     m.cap(edge, shape.high_step(-0.022, 0.002, 1.0))
 }
 
-/// `up` runs from 0 at the foot to 1 at the top. With the place comes the way out.
-fn on_dome(s: shape.Station, up: f32) -> (shape.Spot, shape.Point) {
-    let (high, wide) = std.f32.sin_cos(up * std.f32.HALF_PI)
-    let spot = shape.Spot { fx: s.fx * wide, fz: s.fz * wide, ux: s.ux * wide, uz: s.uz * wide, share: high * 2.0 - 1.0 }
-    (spot, shape.at(s.ux * wide, high, s.uz * wide))
-}
-
+/// The floor in many small pieces, in the theme's own floor material.
 fn dome(mut m: shape.Mesh) {
-    if m.detail < 2 { return }
-    m.part = shape.CLEAR_PART
     let edge = m.edge()
-    let steps = 8u32
-    for k in 0..steps {
+    let rings = m.pick(6, 9, 14)
+    let up = shape.at(0.0, 1.0, 0.0)
+    m.ink(shape.WHITE, shape.OWN + shape.STANDS, 0.0)
+    for i in 0..rings {
+        let near = i.to_f32() / rings.to_f32()
+        let far = (i + 1).to_f32() / rings.to_f32()
         let p0: u16 = 0
         let p1: u16 = 0
-        for i in 0..edge.len() {
-            let (a, na) = on_dome(edge[i], k.to_f32() / steps.to_f32())
-            let (b, nb) = on_dome(edge[i], (k + 1).to_f32() / steps.to_f32())
-            m.ink(shape.WHITE, shape.CLEAR, 0.05)
-            let q0 = m.spot(a, na)
-            let q1 = m.spot(b, nb)
-            if i > 0 { m.face4(p0, p1, q1, q0) }
+        for k in 0..edge.len() {
+            let q0 = m.spot(shrunk(edge[k], near), up)
+            let q1 = m.spot(shrunk(edge[k], far), up)
+            if k > 0 { m.face4(p0, q0, q1, p1) }
             p0 = q0
             p1 = q1
         }
     }
+}
+
+fn shrunk(s: shape.Station, k: f32) -> shape.Spot {
+    shape.Spot { fx: s.fx * k, fz: s.fz * k, ux: s.ux * k, uz: s.uz * k, off: shape.at(0.0, 0.002, 0.0) }
+}
+
+/// Stripes on the table.
+fn line(t: Theme, mut m: shape.Mesh) {
+    m.part = shape.CLEAR_PART
+    m.ink(shape.color(0xe5262b), shape.STRIPES + shape.STANDS, 0.0)
+    m.sweep(m.edge(), [shape.step(0.022, 0.004 - t.high), shape.step(-0.022, 0.004 - t.high)], false)
+}
+
+/// Lying or floating, in the owner's colour, or gold.
+fn coin(mut m: shape.Mesh) {
+    let edge = m.edge()
+    m.ink(shape.WHITE, shape.OWNED, 0.0)
+    m.sweep(edge, [shape.high_step(0.0, 0.0, -1.0), shape.high_step(0.0, -0.004, 1.0), shape.high_step(-0.006, 0.0, 1.0)], false)
+    m.cap(edge, shape.high_step(-0.006, 0.0, 1.0))
 }
 
 // What a ball carries. The ball itself stays as it is: its colour tells whose it is. The unit here is the arena's, and a

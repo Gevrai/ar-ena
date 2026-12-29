@@ -37,20 +37,27 @@ const LIGHT = `
   vec3 done(vec3 c) { c = mix(c, .8 + .2 * (1. - exp((.8 - c) * 3.)), step(.8, c)); return pow(max(c, 0.), vec3(.4545)); }`;
 
 // Where a corner is: look/shape/mesh.blood explains the two ways. box: half sizes x y z and the radius of the bends.
+const RISE = `// The curved floor as the core has it: its slope along x and z, and its height.
+  vec3 rise(vec2 p, vec3 s, float high) {
+    vec2 i = s.xy - s.z, d = abs(p) - i, u = d.x >= 0. && d.y >= 0. ? d / max(length(d), 1e-6) : d.x > d.y ? vec2(1., 0.) : vec2(0., 1.);
+    float o = clamp((dot(d, u) + i.x) / s.x, 0., 1.); return vec3(sign(p) * u * 2. * high * o / s.x, high * (1. - o * o));
+  }`;
 const PLACE = `layout(location=0) in vec4 hang; layout(location=1) in vec4 off; layout(location=2) in vec3 nor; layout(location=3) in uint mat; layout(location=4) in vec4 col;
-  uniform mat4 pv; uniform vec4 box; uniform vec3 mid; uniform vec2 turn; uniform float grow; out vec3 l;
+  uniform mat4 pv; uniform vec4 box; uniform vec3 mid; uniform vec2 turn; uniform float grow, dome; out vec3 l;
   vec2 heldIn(vec2 p) { vec2 h = max(box.xz - .004, 0.), c = max(h - box.w, 0.), d = clamp(p, -h, h), a = abs(d) - c; float r = max(box.w - .004, 0.), f = length(max(a, 0.)); return a.x > 0. && a.y > 0. && f > r ? sign(d) * (c + a * r / f) : d; }
+  ${RISE}
   vec2 turned(vec2 p) { return vec2(p.x * turn.x + p.y * turn.y, p.y * turn.x - p.x * turn.y); }
   vec3 place() {
     int k = int(mat); vec2 c = box.xz - box.w, q = hang.xy * 2. * c + hang.zw * box.w + off.xz * 4. * grow; float y = off.y * 4. * grow;
     if ((k & 128) != 0) { float over = max(0., -dot(off.xz, hang.zw) * 4. * grow - box.w); q += (hang.zw - hang.xy * 2.) * over; } // a bend tighter than the profile is inside of it
     if ((k & 32) != 0) q = heldIn(q);
+    if (dome > 0.) y += rise(q, box.xzw, dome).z;
     l = vec3(q.x, y, q.y); if ((k & 64) == 0) y += off.w * box.y + mid.y;
     return vec3(turned(q) + mid.xz, y).xzy;
   }`;
 
 export const SCENE_VS = `${PLACE} out vec3 p, n; out vec4 tint; flat out int m;
-  void main() { p = place(); n = nor; n.xz = turned(nor.xz); tint = vec4(pow(col.rgb, vec3(2.2)), col.a); m = int(mat) & 31; gl_Position = pv * vec4(p, 1.); }`;
+  void main() { p = place(); n = nor; if (dome > 0.) { n.xz = rise(l.xz, box.xzw, dome).xy; n = normalize(n); } n.xz = turned(n.xz); tint = vec4(pow(col.rgb, vec3(2.2)), col.a); m = int(mat) & 31; gl_Position = pv * vec4(p, 1.); }`;
 export const SHADOW_VS = `${PLACE} void main() { gl_Position = pv * vec4(place(), 1.); }`;
 export const SHADOW_BALL_VS = 'layout(location=0) in vec3 nor; layout(location=1) in vec4 at; uniform mat4 pv; void main() { gl_Position = pv * vec4(at.xyz + nor * at.w, 1.); }';
 export const SHADOW_FS = 'void main() {}';
@@ -73,11 +80,15 @@ export const sceneFs = own => `in vec3 p, n, l; in vec4 tint; flat in int m; out
     if (m == 4) { add = 1.; A = pow(abs(dot(N, v)), 3.5) * e; return c; }
     if (m == 5) { A = min(1., e + window(reflect(-v, N)) * .15); return c; }
     if (m == 6) { float f = 1. - smoothstep(.35, .85, edge(p.xz)), sh = 1. - mix(1., s, mix(.55, .3, dark)) * mix(1., a, .95); A = sh * f; add = 1.; vec3 k = done(spill(p.xz)) * f; o = vec4(k, A) * strength; return vec3(0.); }
+    if (m == 31) { // along the edge: the sides, then around the bends
+      vec2 d = abs(p.xz) - (arena.xy - arena.z); float r = max(length(d), 1e-3), w = d.x > 0. && d.y > 0. ? atan(d.y, d.x) * r : d.x > 0. ? d.y : 1.5708 * d.y - d.x, k = abs(fract(w / .16) - .5) - .25, f = fwidth(w) / .16;
+      A = .92; return lit(mix(c, vec3(.95), smoothstep(-f, f, k)), N, s, 1.) * 1.1;
+    }
     vec3 k = S(owner.rgb); return lit(k, N, s, a) + k * .25 + (window(reflect(-v, N)) * .4 + fres(N, v) * .2) * sunCol;
   }
   void main() {
     c = tint.rgb; e = tint.a; vec3 v = normalize(eye - p), N = normalize(n);
-    vec3 r = m < 8 ? shared(N, v) : surface(m, N, v);
+    vec3 r = m < 8 || m == 31 ? shared(N, v) : surface(m, N, v);
     if (m != 6) o = vec4(done(r) * A, A * (1. - add)) * strength;
   }`;
 
@@ -112,8 +123,13 @@ export const BALL_FS = `in vec3 n, own, p; flat in vec4 c, l; out vec4 o; unifor
 // Flat on the ground: 0 shadow, 1 ring (param: inner edge), 2 clock (param: share left), 3 disc. Facing the camera: 4 glow,
 // 5 spark, 6 the own ball's arrow, 7 puff, 8 pair of eyes, 9 flame, 10 dot.
 export const MARK_VS = `layout(location=0) in vec2 corner; layout(location=1) in vec4 at; layout(location=2) in vec4 col; layout(location=3) in vec4 what;
-  uniform mat4 pv; uniform vec3 right, up; out vec2 c; out vec3 w; flat out vec4 color, k;
-  void main() { c = corner; color = col; k = what; vec2 q = corner * vec2(what.z, 1.); w = at.xyz + at.w * (what.x < 3.5 ? vec3(q.x, 0., q.y) : right * q.x + up * q.y); gl_Position = pv * vec4(w, 1.); }`;
+  uniform mat4 pv; uniform vec3 right, up, eye, arena; uniform float dome; out vec2 c;
+  ${RISE} out vec3 w; flat out vec4 color, k;
+  void main() { c = corner; color = col; k = what; vec2 q = corner * vec2(what.z, 1.); w = at.xyz + at.w * (what.x < 3.5 ? vec3(q.x, 0., q.y) : right * q.x + up * q.y); 
+    bool curved = dome > 0. && what.x < 3.5; if (curved) w.y += rise(w.xz, arena, dome).z - rise(at.xz, arena, dome).z;
+    gl_Position = pv * vec4(w, 1.);
+    if (curved) { vec4 q = pv * vec4(w + normalize(eye - w) * .04, 1.); gl_Position.z = q.z / q.w * gl_Position.w; } // a flat piece would sink into the curve
+  }`;
 export const MARK_FS = `in vec2 c; in vec3 w; flat in vec4 color, k; uniform float time, strength; uniform vec3 arena; uniform sampler2D noiseT; out vec4 o;
   float over(float a, float b, float x) { return smoothstep(a, b, x); }
   float edge(vec2 p) { vec2 d = abs(p) - (arena.xy - arena.z); return d.x > 0. && d.y > 0. ? length(d) - arena.z : max(d.x, d.y) - arena.z; }

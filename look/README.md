@@ -56,6 +56,7 @@ vec3 spill(vec2 p) { return vec3(0.); }
   theme's `main`, `trim` and `glow`. A thing is built once and fits every size: use `m.edge()`.
 - **Materials**: `MATT`, `GLOSS`, `GLOW`, `OWNER` (glowing in the owner's colour, or a clock), `OWNED` (solid in that
   colour), `HALO`, `CLEAR`, and own ones from `OWN` on, in `surface`. `CLEAR_PART` holds what is see-through.
+- **The floor** is the theme's first own material, `OWN`: a dome is built from it.
 - **Detail**: `m.pick(weak phone, normal, strong)` for the number of sides.
 - **In the shader**: `p` place, `c` colour, `e` extra number, `N` normal, `v` to the eye; `tile(p)`, `grain(p)`, `sun(p, N)`,
   `open(p)`, `lit(colour, N, sun, open)`, `window(r)`, `fres(N, v)`, `edge(p.xz)`, `S(colour)`, `dark`, `time`.
@@ -71,17 +72,35 @@ look.arena(3, 0.1);                             // the shape at the start of a r
 look.draw(proj, view, strength, metres, g, me, now, aim, { things, n, walls, dark });
 ```
 
-- `things`: what `gm_things` wrote, `n` of them, 12 values each. The last value, free so far, is the turn about the
-  upright axis. `walls`: true when the arena keeps its wall during the round (otherwise only in the lobby). `dark`: 0 in a
-  bright room, 1 in a dark one, from the camera's brightness.
+- `things`: what `gm_things` wrote, `n` of them, 12 values each, up to 48. `walls`: true when the lobby's wall shall stay in a
+  round; where the core puts boards (6), these alone are drawn, at any time. `dark`: 0 in a bright room, 1 in a dark one, from the
+  camera's brightness. `phones`: `[{ slot, x, y, z, ax, ay, az }]`, the other players' phones to be shown.
 - It draws into the bound framebuffer and viewport and restores both, so WebXR works as before. `themes()` gives the list
   for a menu.
-- **Kinds** (`KINDS` in `look.js`): 1 hill, as in the core. The others are a proposal: 2 ring, 3 wall, 4 goal (open towards
-  -z before its turn), 5 paddle, 6 marked place, 7 glass dome, 10 bomb, 11 crown, 12 "it", 13 zombie. From 10 on a thing is
-  carried by the ball of its `owner`, and its place and size are ignored. An unknown kind gets a plain block.
+- **Kinds** (`KINDS`, `LOOKS` in `look.js`) are the core's: 1 hill, 2 loose ball (its owner's skin, rolls by its movement; ivory
+  without an owner), 3 ring, 4 mark, 5 throwing line (on the table), 6 boards, 7 dome (the floor itself, curved), 8 wall,
+  9 goal (open towards -z before its turn), 10 paddle. Value 11 of 8 to 10 is a turn about the upright axis, 0 so far.
+  A mark's look is its state: 0 a coin, 1 bomb, 2 crown, 3 "it", 4 zombie; on its owner's nearest ball, or lying at its place.
+  Unknown kinds get a plain block, unknown looks a coin. In Blood a mark's number is 64 + its state, the hill's next place is 80.
 - **Levels**: 0 without a shadow map, 1 with one, 2 with a larger one and the mirror. It goes down when pictures take over
   38 ms, and up only in the lobby.
 - Models and surfaces are made in a worker, the shaders beside the game where the browser can.
+
+## To do for whoever puts it in place of `Arena`
+1. `play.js`: `new Look(gl, { theme })`; `look`, `event`, `clear`, `pictures`, `calls`, `triangles`, `high`, `radius` stay as they are.
+2. The page branch (49272c9) calls `draw(f, metres, scene)`; here it is `draw(f.projection, f.view, f.strength, metres, g, me, now,
+   aim, { things, n, walls, dark, phones })`. Its `g` holds the things behind the balls: pass that part and their number.
+3. `arena.wear(key)` becomes `look.theme(about.theme)`. An unknown key gives the first theme.
+4. That branch changed `Labels` (`begin`, `add`, a shorter `draw`): change the one call at the end of `Look.draw`, and give names
+   and badges there. Names of phones are drawn only by the new `Labels`. Its `event` gets the colours as a third value: here
+   they come from `look()`, so call that for every slot that changes, before the event.
+5. `page.marks(scene, mark)` of a minigame's module: call it at the end of `Look.fill`; `mark` here is
+   `(x, y, z, size, colour, alpha, kind, param)`, without `dim`.
+6. Call `look.arena(long, corner)` when the host changes the shape (or joins during a shrunken round).
+7. `HIGH` (0.1) becomes `look.tall`, different in each theme: the phone's place in the arena, `game.mjs` and `run.mjs` use it.
+8. Until `look.ready`, some frames, only balls and marks are drawn. Tests that count calls or look for cyan at the rim must wait
+   for it, and use `theme: 'neon', level: 1, fixed: true`.
+9. Call `look.close()` when the page is left. The service worker's list is filled when publishing.
 
 ## Between Blood and WebGL
 `lk_build_in(theme, long, corner, detail, room)` and `lk_thing(theme, kind, detail)` give a handle, 0 for junk; `lk_build` is
