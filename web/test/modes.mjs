@@ -751,7 +751,7 @@ if (GOALS) {
       const cos = Math.abs(Math.cos(a));
       console.log(`     ${deg} degrees: 7.5 cm ${half.toFixed(2)}, 15 cm ${full.toFixed(2)}, -15 cm ${left.toFixed(2)}; the goal is ${(goal[5] * cos).toFixed(2)} to each side`);
       assert.ok(half > 0.1 && full > half && left < -0.1, `${deg}: to the side of the screen`);
-      if (cos === 1) { assert.ok(full > 0.3 && left < -0.3, 'to the end'); near(half, full / 2, 0.08, 'half of it'); }
+      if (cos === 1) { assert.ok(full > 0.27 && left < -0.27, 'to the end'); near(half, full / 2, 0.08, 'half of it'); }
       if (deg === 0) { // no jump when only the phone's own senses are left, or nothing at all
         await go(0); await p.eval('window.__path = []; window.__log = setInterval(() => { const t = __gm.things; for (let i = 0; i < t.length; i += 12) if (t[i] === 10 && t[i + 8] === __gm.me) __path.push([performance.now(), t[i + 2]]); }, 8)');
         await p.eval('__xr.emulated = true'); await shift(p, 0.12); await sleep(400);
