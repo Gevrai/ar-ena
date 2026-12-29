@@ -12,9 +12,9 @@ libraries, what had to be written in another language and why.
 ## Totals
 | Measure | Value |
 |---|---|
-| Lines of Blood in the project (code / tests) | 3,450 / 1,824 (tests include a 404-line picture renderer) |
+| Lines of Blood in the project (code / tests) | 4,348 / 2,017 (tests include a 404-line picture renderer) |
 | Lines of other code (shell, HTML, JavaScript) | about 4,000, of which about 2,000 tests and measuring |
-| Compiler or library bugs met | 0 (8 small gaps, below) |
+| Compiler or library bugs met | 0 (9 small gaps, below) |
 
 ## 2026-12-28: setup and feasibility test (Opus 5.6)
 Throwaway test: a 40-line ball collision step with one test, compiled to WebAssembly and called from Node.
@@ -128,3 +128,18 @@ seconds of metrics. The detector is Blood; reading the picture from the graphics
 Two of the four tracker codes were mirror images of the other two, so a picture read upside down was accepted. The
 mistake was in the design, not in Blood; the tests had checked all rotations but no mirror images. The fix took 59
 lines added and 16 removed, mostly tests, with no failed run before green.
+
+## 2026-12-29: better sensor fusion for camera mode (Opus 5.6)
+
+| Measure | Value |
+|---|---|
+| Blood in `track/core`, tests included | 2,396 -> 3,487 lines |
+| Worker's time and tokens, start to finish | 52 min, 105,000 tokens |
+| Failed checks before green | about 5; later failures were the filter's own mistakes, found by tests |
+| WebAssembly build / unchanged | about 4 s / 0.4 s |
+| WebAssembly size, as built / gzip | 168,952 / 64,553 bytes |
+| One picture here: sharp / blurred / nothing found | 0.6 to 0.7 / 3 to 3.5 / 8 ms |
+
+- Gap: helpers marked `priv` in one test file can't be used in another, so shared test helpers must be public.
+- Causes of failed checks: `u32` has no `.min`, an array of structs needs `@derive(Copy)`, `move` is a keyword, a name
+  used twice.
