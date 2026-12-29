@@ -202,3 +202,14 @@ decided. Never delete an entry; write a new one that replaces it.
 - The start page shows a version. An installed page takes a new version only as a whole, never during a game.
 - GitHub Pages: the workflow is there and starts only by hand. On the free plan it needs a public repository; the user
   hasn't decided.
+
+## 2026-12-29 — Go for all themes and minigames (user)
+- "go with blood as much as possible since this is a blood experiment, you can start building the themes and all the
+  minigames we talked about, ill leave you to it for a while, get the groundwork you need then calculate how long it takes
+  to add a minigame i expect in the future to add more and more!"
+- So (orchestrator): groundwork first, then one fresh worker for each minigame, who gets only the guide. Time, tokens, lines and
+  lines outside its own files are written down for each one, in `docs/minigame-cost.md`.
+- While the user is away the orchestrator decides small things and lists them for the user. Not without the user: publishing
+  on GitHub Pages, new outside services.
+- Themes: all eight, Volcano, Wooden toy (without figurines) and Neon first. Each minigame has a default theme, the host may
+  pick another. Balls, names, own ring and arrow stay the same everywhere.

@@ -305,3 +305,33 @@ half a second. The recordings now give the numbers of the right column. Known ga
 upside down from the start would be turned wrongly.
 
 The user: "it actually felt pretty good" upright. It is our own tracking; Safari gives pages no ARKit.
+
+## Groundwork for many minigames (contract, 2026-12-29)
+Three parts are built side by side. What stands here is fixed; whoever needs it otherwise stops and asks.
+
+**Each minigame describes itself, in Blood.** `gm_modes(out: [u32]) -> u32`: numbers of all minigames in the order of the list.
+`gm_about(mode: u32, out: [u8]) -> u32`: length of a JSON text (0: no such mode, or no room):
+`{"mode":1,"key":"hill","name":"King of the hill","help":"one or two short sentences","least":2,"most":16,
+"options":["The hill moves"],"controls":["stick","dash","jump"],"score":"lives|seconds|points","teams":false,
+"rounds":1,"long":1.0,"corner":1.0,"theme":"volcano","trial":false}`. `long` and `corner` are the shape it likes best, and
+`rounds` is 0 where every player has a turn. The page and the room show and allow what stands there and name no minigame
+themselves, except in the one page module that a minigame may have.
+- **Ball size** belongs to the minigame, as a share of `BALL`, smaller with many players. The page takes it from `gm_view` 5.
+- **Controls**: `stick`, `dash`, `jump`, and `throw`: hold to charge, let go to throw. Bit 4 of the buttons in `gm_input` is
+  "charging".
+- **The phone's place**: `gm_phone(h, slot: u32, x, y, z, ax, ay, az: f32) -> u32`, in arena units, `a` the direction it looks
+  in. The page sends it with the inputs, about 10 times a second, in every minigame. `gm_phones(h, out: [f32]) -> u32` gives
+  6 values for each of the 16 slots, all 0 where unknown. Old for 2 s: unknown. It is checked like all that comes in.
+- **Teams**: `gm_team(h, slot: u32, team: u32) -> u32` in the lobby, 0 none, 1 or 2; `gm_teams(h, out: [u32]) -> u32` gives 16.
+- **Series**: a minigame may play several rounds in a row, with scores kept; the core counts them.
+
+**Room**: wishes of the host `mode`, `option`, `length_cm`, `width_cm`, `corners` (0.1 to 1) in place of `diameter_cm`; of
+everybody `team`. The input message gets the phone's place. The version of the messages becomes 2.
+
+**Page**: `web/js/modes/<key>.js` for what only one minigame draws or says, found by its key; without one the page draws its
+things by their kind. One line in `web/js/modes/list.js`.
+
+**Themes**: `look/`, a Blood workspace of its own, builds `web/wasm/look.wasm`. `look/shape`: mesh builder, noise and
+surfaces, no word of any theme. `look/themes/<key>.blood`: one theme each, one line in a list. `lk_build(theme, long, corner,
+detail) -> handle`, then meshes and surface pictures as bytes for WebGL. `web/js/look.js` draws them. A theme is told the
+shape of the arena, and the kinds, places and sizes of the things (`gm_things`); it knows no minigame.
