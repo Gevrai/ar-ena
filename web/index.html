@@ -19,6 +19,10 @@
     <input id="joinCode" type="text" maxlength="8" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="Code" aria-label="Code of a game, 4 characters">
     <button id="join" disabled>Join</button>
   </form>
+  <div id="phones" hidden>
+    <button id="hostPhone" class="big">Host on this phone, without a server</button>
+    <button id="joinPhone" class="big">Join another phone</button>
+  </div>
   <button id="playGame" class="big" disabled>Play against bots</button>
   <button id="flat">Try without AR</button>
   <label>Way of tracking
@@ -48,6 +52,7 @@
     <div id="lobby" hidden>
       <div id="bar">
         <div id="room"><small>Code</small><b id="roomCode"></b></div>
+        <button id="invite" hidden>Invite</button>
         <button id="copy">Copy link</button>
         <button id="share" hidden>Share</button>
         <span id="tabs">
@@ -135,6 +140,20 @@
     <p class="quiet" id="tuneText" role="status"></p>
   </div>
   <div id="note" hidden><p id="noteText"></p><div id="noteButtons"></div></div>
+</div>
+<!-- Meeting phone to phone by hand (js/meet.js). In the AR view it moves into #ar, the only part shown there. -->
+<div id="meet" hidden>
+  <p id="meetText"></p>
+  <label id="meetInBox">Paste the text of the other phone here
+    <textarea id="meetIn" rows="3" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false"></textarea></label>
+  <div id="meetOutBox" hidden>
+    <textarea id="meetOut" rows="4" readonly aria-label="Text for the other phone"></textarea>
+    <button id="meetCopy">Copy</button>
+    <button id="meetShare" hidden>Send</button>
+  </div>
+  <p id="meetSays" role="status"></p>
+  <button id="meetPlay" class="main" hidden>Play</button>
+  <button id="meetClose">Back</button>
 </div>
 <script type="module" src="js/main.js"></script>
 </body>
