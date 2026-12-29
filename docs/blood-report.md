@@ -12,7 +12,7 @@ libraries, what had to be written in another language and why.
 ## Totals
 | Measure | Value |
 |---|---|
-| Lines of Blood in the project (code / tests) | 3,447 / 1,779 (tests include a 404-line picture renderer) |
+| Lines of Blood in the project (code / tests) | 3,447 / 1,822 (tests include a 404-line picture renderer) |
 | Lines of other code (shell, HTML, JavaScript) | about 4,000, of which about 2,000 tests and measuring |
 | Compiler or library bugs met | 0 (8 small gaps, below) |
 
@@ -123,3 +123,8 @@ seconds of metrics. The detector is Blood; reading the picture from the graphics
 - Good (worker's opinion): 1,200 lines passed the check after two small fixes; the same decimals natively and in
   WebAssembly without effort, which matters for playing over a network. Painful: a test stops at its first failed
   assert, so a table of cases shows one error per run.
+
+## 2026-12-29: a bug found on the real phone
+Two of the four tracker codes were mirror images of the other two, so a picture read upside down was accepted. The
+mistake was in the design, not in Blood; the tests had checked all rotations but no mirror images. The fix took 59
+lines added and 16 removed, mostly tests, with no failed run before green.

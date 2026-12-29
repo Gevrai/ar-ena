@@ -48,7 +48,9 @@ draws it from `trk_tag_bits`.
 
 ### Metric names used by the web page
 `fps`, `detect_ms_p50`, `detect_ms_p95`, `found_ratio`, `reproj_px`, `jitter_mm`, `jitter_deg`, `lost_ms_max`,
-`brightness`, `saturated`, `contrast`, `imu_hz`, `frame_w`, `frame_h`, `distance_m`, `pose_state`.
+`brightness`, `saturated`, `contrast`, `imu_hz`, `frame_w`, `frame_h`, `distance_m`, `pose_state`. WebXR also: `sightings`,
+`restarts` (table searched anew, automatic recoveries included), `spread_mm`, `spread_deg` (how far the sightings
+disagree), `tilt_deg` (table against ARCore's level), `flip`, `tag_seen_id`, `anchor`.
 
 ### Recording format
 `ARR1`, then `u32` little-endian length and a UTF-8 JSON header (camera size, fx, tag size, user agent), then records:
