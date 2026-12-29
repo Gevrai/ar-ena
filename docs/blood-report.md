@@ -12,7 +12,7 @@ libraries, what had to be written in another language and why.
 ## Totals
 | Measure | Value |
 |---|---|
-| Lines of Blood in the project (code / tests) | 3,447 / 1,822 (tests include a 404-line picture renderer) |
+| Lines of Blood in the project (code / tests) | 3,450 / 1,824 (tests include a 404-line picture renderer) |
 | Lines of other code (shell, HTML, JavaScript) | about 4,000, of which about 2,000 tests and measuring |
 | Compiler or library bugs met | 0 (8 small gaps, below) |
 
