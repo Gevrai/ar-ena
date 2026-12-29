@@ -1,0 +1,39 @@
+namespace themes
+
+// Which sound an event of the game plays. The kinds are those of `gm_events`; the modes are the numbers of
+// `game/core/modes.blood`. A new minigame is one line in `minigame`: its events (10 and up), and any of the common ones
+// that sound different there.
+
+/// No sound.
+pub const NONE: u32 = 255
+
+/// What all minigames share: 1 hit, 2 dash, 3 fall, 4 back, 6 round won (the page chooses win or lose), 7 start, 8 jump,
+/// 9 landing, 30 throw, 32 a round of a series is over.
+fn common() -> Vec<(u32, u32)> {
+    [(1, HIT), (2, DASH), (3, FALL), (4, BACK), (6, WIN), (7, GO), (8, JUMP), (9, LAND), (30, THROW), (32, WIN)]
+}
+
+/// One line for each minigame.
+fn minigame(mode: u32) -> Vec<(u32, u32)> {
+    match mode {
+        1 => [(10, CROWN), (11, TICK), (13, FUSE)],                            // hill: taken, contested, will move
+        2 => [(10, TAGGED), (11, BOOM), (12, FUSE)],                           // bomb: passed on, blew, lit
+        3 => [(10, CROWN), (11, TAGGED), (12, BACK)],                          // crown: taken, lost, back in the middle
+        4 => [(10, TAGGED), (11, FUSE)],                                       // tag: tagged, a new "it"
+        5 => [(10, ZOMBIE), (11, POINT), (12, ZOMBIE)],                        // zombies: caught, points, the first
+        6 => [(10, RING)],                                                     // hoops: through a ring
+        7 => [(9, GRAVEL), (10, TICK), (11, POINT), (12, HIT), (13, LOSE)],    // petanque: nearest, points, hit, too late
+        8 => [(10, GOAL), (11, SAVE), (12, THROW)],                            // goals: goal, save, new ball
+        _ => [],
+    }
+}
+
+pub fn sound_of(mode: u32, kind: u32) -> u32 {
+    for (k, sound) in minigame(mode) {
+        if k == kind { return sound }
+    }
+    for (k, sound) in common() {
+        if k == kind { return sound }
+    }
+    NONE
+}

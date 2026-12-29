@@ -1,0 +1,42 @@
+namespace themes
+
+// Garden: steel boules on gravel, a bird far away when a round starts.
+
+fn garden() -> Theme {
+    Theme {
+        key: "garden",
+        ball: synth.Body { tone: [1.0, 1.52, 2.31, 3.17], gain: [1.0, 0.7, 0.45, 0.25], ring: [0.32, 0.24, 0.15, 0.08] },
+        pitch: 1480.0,
+        click: 4200.0,
+        snap: 0.8,
+        bell: synth.Body { tone: [1.0, 2.0, 2.99, 5.1], gain: [1.0, 0.25, 0.1, 0.05], ring: [0.3, 0.18, 0.1, 0.05] },
+        tune: 659.0,
+        air: 1700.0,
+        roll: 2100.0,
+        narrow: 0.6,
+        grains: 420.0,
+        own: garden_own,
+    }
+}
+
+/// A little bird: three short slides upwards, quiet.
+fn garden_bird(mut s: Vec<synth.Layer>, at: f32) {
+    for k in 0..3u32 {
+        synth.slide(mut s, synth.SINE, at + 0.11 * k.to_f32(), 3300.0, 4300.0, 0.06, 0.07)
+    }
+}
+
+fn garden_own(sound: u32, mut s: Vec<synth.Layer>) -> bool {
+    if sound == LAND {
+        // Into the gravel: a dull blow and stones.
+        synth.slide(mut s, synth.SINE, 0.0, 320.0, 150.0, 0.8, 0.09)
+        s.push(synth.Layer { wave: synth.NOISE, freq: 1900.0, q: 0.7, grains: 300.0, gain: 0.8, decay: 0.16 })
+        return true
+    }
+    if sound == GO {
+        plain(garden(), sound, mut s)
+        garden_bird(mut s, 0.35)
+        return true
+    }
+    false
+}

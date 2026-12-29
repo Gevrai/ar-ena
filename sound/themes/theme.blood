@@ -1,0 +1,79 @@
+namespace themes
+
+// A theme is a value of this kind: what its balls, bells and floor are made of. The neutral sounds are built from these
+// values, so a short theme already sounds its own; `own` replaces single sounds. `sound/README.md` shows one.
+
+pub struct Theme {
+    /// As the looks call it.
+    pub key: str
+    /// The ball: how it rings when two meet, its pitch in Hz, and the click of the contact.
+    pub ball: synth.Body
+    pub pitch: f32
+    pub click: f32
+    pub snap: f32
+    /// What plays the tunes: its ring, its pitch in Hz and its wave.
+    pub bell: synth.Body
+    pub tune: f32
+    pub wave: u32 = 0
+    /// Where rushing air sits, and the thud of the floor, in Hz.
+    pub air: f32 = 1800.0
+    pub ground: f32 = 260.0
+    /// Rolling: where its noise sits, how narrow, grains a second (0: smooth), a hum in Hz (0: none).
+    pub roll: f32
+    pub narrow: f32 = 0.8
+    pub grains: f32 = 0.0
+    pub hum: f32 = 0.0
+    /// Its own version of a sound: fills the layers and says so, or leaves them to the neutral one.
+    pub own: fn(u32, mut Vec<synth.Layer>) -> bool
+}
+
+fn nothing_own(_sound: u32, mut _s: Vec<synth.Layer>) -> bool { false }
+
+/// Every theme. Number 0 stands in for any theme that isn't here. One line each.
+pub fn all() -> Vec<Theme> {
+    [
+        neutral(),
+        wood(),
+        garden(),
+        ice(),
+        neon(),
+        cake(),
+        stadium(),
+    ]
+}
+
+/// Theme number `k` of `all`, or the neutral one.
+pub fn pick(k: u32) -> Theme {
+    let i = k.to_u64()
+    let list = all()
+    let found = neutral()
+    for t in move list {
+        if i == 0 { return t }
+        i -= 1
+    }
+    found
+}
+
+/// The layers of a sound in a theme.
+pub fn score(t: Theme, sound: u32) -> Vec<synth.Layer> {
+    let s: Vec<synth.Layer> = []
+    let own = t.own
+    if !own(sound, mut s) { plain(t, sound, mut s) }
+    s
+}
+
+/// How long the loop of rolling is, in seconds.
+pub const TURN: f32 = 1.5
+
+/// The samples of a sound at `rate`, or nothing for a sound that doesn't exist.
+pub fn render(theme: u32, sound: u32, variant: u32, rate: f32) -> Vec<f32> {
+    let .Some(a) = about(sound) else { return [] }
+    let t = pick(theme)
+    let layers = score(t, sound)
+    let v = std.num.min(variant, a.variants - 1)
+    let seed = theme * 1000 + sound * 10 + v
+    if sound == ROLL { return synth.around(layers.view_of(), TURN, rate, seed, a.level) }
+    // The takes differ a little in pitch, and in the noise.
+    let pitch: f32 = match v { 0 => 1.0, 1 => 1.045, _ => 0.955 }
+    synth.once(layers.view_of(), rate, pitch, seed, a.level)
+}

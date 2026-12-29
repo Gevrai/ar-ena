@@ -1,0 +1,433 @@
+namespace themes
+
+// Pop-up book: an open book lies on the table, and the arena is a page folded up out of it on a concertina. A paper
+// castle, trees, clouds on strips and pennants stand in the margin, all cut out of card with white edges.
+
+fn paper() -> Theme {
+    Theme {
+        number: 6,
+        key: "paper",
+        name: "Pop-up book",
+        high: 0.24,
+        sun: shape.at(-0.65, 1.1, 0.35),
+        bright: Light {
+            sun: shape.Color { r: 0.8, g: 0.76, b: 0.68 },
+            sky: shape.Color { r: 0.56, g: 0.57, b: 0.62 },
+            ground: shape.Color { r: 0.46, g: 0.41, b: 0.36 },
+        },
+        dark: Light {
+            sun: shape.Color { r: 0.52, g: 0.38, b: 0.26 },
+            sky: shape.Color { r: 0.25, g: 0.23, b: 0.29 },
+            ground: shape.Color { r: 0.2, g: 0.14, b: 0.11 },
+        },
+        main: shape.color(0xd4553f),
+        trim: shape.color(0xf8eed6),
+        glow: shape.color(0xffa436),
+        bounce: shape.Color { r: 0.2, g: 0.17, b: 0.12 },
+        wall: 0.2,
+        shader: PAPER_SHADER,
+        tile: paper_fibres,
+        arena: paper_arena,
+        thing: paper_thing,
+    }
+}
+
+const PAPER_PAGE: u32 = shape.OWN
+const PAPER_PLEAT: u32 = shape.OWN + 1
+const PAPER_BOOK: u32 = shape.OWN + 2
+const PAPER_CARD: u32 = shape.OWN + 3
+const PAPER_FOIL: u32 = shape.OWN + 4
+
+const PAPER_WHITE: shape.Color = shape.Color { r: 0.99, g: 0.975, b: 0.94 }
+const PAPER_INK: shape.Color = shape.Color { r: 0.27, g: 0.19, b: 0.17 }
+const PAPER_STONE: shape.Color = shape.Color { r: 0.9, g: 0.7, b: 0.52 }
+const PAPER_ROOF: shape.Color = shape.Color { r: 0.82, g: 0.22, b: 0.18 }
+const PAPER_BLUE: shape.Color = shape.Color { r: 0.22, g: 0.46, b: 0.72 }
+const PAPER_LEAF: shape.Color = shape.Color { r: 0.3, g: 0.6, b: 0.27 }
+const PAPER_FIR: shape.Color = shape.Color { r: 0.12, g: 0.45, b: 0.34 }
+const PAPER_TRUNK: shape.Color = shape.Color { r: 0.55, g: 0.34, b: 0.2 }
+const PAPER_SKY: shape.Color = shape.Color { r: 0.7, g: 0.85, b: 0.97 }
+const PAPER_SUN: shape.Color = shape.Color { r: 1.0, g: 0.74, b: 0.18 }
+
+/// Thickness of the card.
+const PAPER_THICK: f32 = 0.014
+/// Of the cover and of the pages on it, above the table. What stands, stands on the pages.
+const PAPER_COVER: f32 = 0.018
+const PAPER_STACK: f32 = 0.04
+
+/// Mottles of the paper, and fine fibres.
+fn paper_fibres(u: f32, v: f32) -> shape.Dot {
+    shape.Dot {
+        r: shape.Grain { across: 4, down: 4, layers: 4, seed: 61 }.value(u, v),
+        g: shape.Grain { across: 64, down: 20, layers: 2, seed: 67 }.value(u, v),
+    }
+}
+
+fn paper_arena(a: shape.Arena, mut m: shape.Mesh) {
+    let edge = a.edge(m)
+    let high: f32 = 0.24
+    let foot = PAPER_STACK - high
+    m.ink(PAPER_WHITE, PAPER_PAGE, 0.0)
+    m.cap(edge, shape.step(0.0, 0.0))
+    // The concertina that holds the page up, and the cut edge of the page itself.
+    m.ink(shape.color(0xeacb94), PAPER_PLEAT, 0.0)
+    m.sweep(edge, [shape.step(0.0, foot), shape.step(0.0, -0.016)], false)
+    m.ink(PAPER_WHITE, shape.MATT, 0.0)
+    m.sweep(edge, [shape.step(0.0, -0.016), shape.step(0.0, 0.0)], false)
+    paper_book(a, mut m, high)
+    paper_castle(a, mut m, foot)
+    paper_around(a, mut m, foot)
+}
+
+/// The open book under it all. It stays when the page gets smaller.
+fn paper_book(a: shape.Arena, mut m: shape.Mesh, high: f32) {
+    let hx = 1.0 + a.room
+    let hz = a.long + a.room
+    let cloth = shape.color(0xa8323a)
+    m.ink(cloth, PAPER_CARD, 0.0)
+    m.prism(shape.rounded(hx, hz, 0.05, m.pick(2, 3, 4)), 0.0, 0.0,
+        shape.Block { low: -high, high: PAPER_COVER - high, bevel: 0.006, side: cloth })
+    // Two halves of pages, with the gutter between them; the cover looks out all around.
+    let rim = (a.room * 0.18).min(0.045)
+    let half = (hz - rim - 0.004) * 0.5
+    m.ink(shape.color(0xa9bf8c), PAPER_BOOK, 0.0)
+    for side in [-1.0f32, 1.0] {
+        m.prism(shape.rounded(hx - rim, half, 0.03, 2), 0.0, side * (half + 0.004),
+            shape.Block { low: PAPER_COVER - high, high: PAPER_STACK - high, bevel: 0.008, side: shape.color(0xf3e9d0) })
+    }
+}
+
+/// A piece of card: white all around, and its colour a little smaller on both faces.
+fn paper_cut(mut m: shape.Mesh, outline: Vec<shape.Flat>, about: shape.Flat, k: f32, color: shape.Color) {
+    if m.detail == 0 {
+        m.ink(color, PAPER_CARD, 0.0)
+        m.card(outline, PAPER_THICK, PAPER_WHITE)
+        return
+    }
+    let inner: Vec<shape.Flat> = Vec.with_capacity(outline.len())
+    for p in outline {
+        inner.push(shape.flat(about.x + (p.x - about.x) * k, about.y + (p.y - about.y) * k))
+    }
+    m.ink(PAPER_WHITE, PAPER_CARD, 0.0)
+    m.card(outline, PAPER_THICK, PAPER_WHITE)
+    m.ink(color, PAPER_CARD, 0.0)
+    m.card(inner, PAPER_THICK + 0.003, color)
+}
+
+/// A card without a white border; `deep` how far it stands out of the card behind it.
+fn paper_flat(mut m: shape.Mesh, outline: Vec<shape.Flat>, deep: f32, color: shape.Color) {
+    m.ink(color, PAPER_CARD, 0.0)
+    m.card(outline, PAPER_THICK + deep, PAPER_WHITE)
+}
+
+fn paper_rect(x: f32, y: f32, wide: f32, high: f32) -> Vec<shape.Flat> {
+    [shape.flat(x - wide * 0.5, y), shape.flat(x + wide * 0.5, y), shape.flat(x + wide * 0.5, y + high), shape.flat(x - wide * 0.5, y + high)]
+}
+
+/// Stands what follows at a place, facing `(nx, nz)`.
+fn paper_stand(mut m: shape.Mesh, x: f32, y: f32, z: f32, nx: f32, nz: f32, fold: f32) {
+    m.place(shape.Frame { move_by: shape.at(x, y, z), turn: std.f32.atan2(nx, nz) + fold })
+}
+
+/// The glued tab at the foot of a card, folded outwards.
+fn paper_tab(mut m: shape.Mesh, wide: f32, deep: f32) {
+    m.ink(PAPER_WHITE, PAPER_CARD, 0.0)
+    m.quad(shape.at(-wide, 0.002, deep), shape.at(wide, 0.002, deep), shape.at(wide, 0.002, 0.0), shape.at(-wide, 0.002, 0.0))
+}
+
+fn paper_window(x: f32, y: f32, wide: f32, high: f32) -> Vec<shape.Flat> {
+    let r = wide * 0.5
+    [shape.flat(x - r, y), shape.flat(x + r, y), shape.flat(x + r, y + high - r), shape.flat(x + r * 0.6, y + high - r * 0.25),
+        shape.flat(x, y + high), shape.flat(x - r * 0.6, y + high - r * 0.25), shape.flat(x - r, y + high - r)]
+}
+
+/// A flag on a stick from `y` up to `top`.
+fn paper_pennant(mut m: shape.Mesh, x: f32, y: f32, top: f32, long: f32, color: shape.Color) {
+    paper_flat(mut m, paper_rect(x, y, 0.007, top - y), -0.006, PAPER_TRUNK)
+    paper_flat(mut m, [shape.flat(x, top - long * 0.55), shape.flat(x + long, top - long * 0.27), shape.flat(x, top)], -0.004, color)
+}
+
+/// At one end: a wall with a gate in front, and three towers behind it.
+fn paper_castle(a: shape.Arena, mut m: shape.Mesh, foot: f32) {
+    // As far out as the book goes: the farther, the more of it shows over the page.
+    let far = (a.room - 0.055).max(0.06)
+    let near = (far * 0.52).max(0.032)
+    let merlon: f32 = 0.042
+    // The towers first, behind.
+    for t in [(-0.42f32, 0.17f32, 0.182f32), (0.42, 0.17, 0.182), (0.0, 0.23, 0.186)] {
+        let (x, wide, high) = t
+        paper_stand(mut m, 0.0, foot, -a.long - far, 0.0, -1.0, 0.0)
+        paper_cut(mut m, paper_rect(x, 0.0, wide, high), shape.flat(x, high * 0.5), 0.86, PAPER_STONE)
+        let tip = high + 0.057
+        let roof: Vec<shape.Flat> = [shape.flat(x - wide * 0.66, high), shape.flat(x + wide * 0.66, high), shape.flat(x, tip)]
+        paper_cut(mut m, roof, shape.flat(x, high + 0.019), 0.78, if x == 0.0 { PAPER_BLUE } else { PAPER_ROOF })
+        paper_flat(mut m, paper_window(x, high - 0.06, 0.036, 0.05), 0.007, PAPER_INK)
+        paper_pennant(mut m, x, tip - 0.008, if x == 0.0 { 0.245 } else { 0.24 }, 0.075,
+            if x == 0.0 { PAPER_ROOF } else { PAPER_SUN })
+    }
+    // The wall, with merlons.
+    paper_stand(mut m, 0.0, foot, -a.long - near, 0.0, -1.0, 0.0)
+    let half: f32 = 0.38
+    let wall: f32 = 0.132
+    let line: Vec<shape.Flat> = [shape.flat(-half, 0.0), shape.flat(half, 0.0)]
+    let n = 11u32
+    let step = half * 2.0 / n.to_f32()
+    for i in 0..n {
+        let x = half - i.to_f32() * step
+        let y = if i % 2 == 0 { wall + merlon * 0.5 } else { wall }
+        line.push(shape.flat(x, y))
+        line.push(shape.flat(x - step, y))
+    }
+    paper_flat(mut m, line, 0.0, shape.color(0xf0cf9c))
+    paper_flat(mut m, paper_window(0.0, 0.0, 0.17, 0.152), 0.005, PAPER_WHITE)
+    paper_flat(mut m, paper_window(0.0, 0.0, 0.138, 0.136), 0.009, PAPER_TRUNK)
+    for x in [-0.23f32, 0.23] {
+        paper_flat(mut m, paper_window(x, 0.062, 0.04, 0.058), 0.005, PAPER_INK)
+    }
+    paper_tab(mut m, half, 0.012)
+    m.place_back()
+}
+
+/// One half of a tree, folded along the middle; `side` -1 or 1.
+fn paper_tree(mut m: shape.Mesh, side: f32, fir: bool, size: f32) {
+    let w = 0.105 * size
+    let trunk = 0.055 * size
+    let outline: Vec<shape.Flat> = [shape.flat(0.0, 0.0), shape.flat(side * 0.018, 0.0), shape.flat(side * 0.018, trunk)]
+    let middle: f32 = 0.0
+    if fir {
+        let h = 0.18 * size
+        for p in [(1.0f32, 0.0f32), (0.34, 0.36), (0.76, 0.34), (0.22, 0.68), (0.52, 0.66)] {
+            outline.push(shape.flat(side * w * p.0, trunk + h * p.1))
+        }
+        outline.push(shape.flat(0.0, trunk + h))
+        middle = trunk + h * 0.36
+    } else {
+        let r = w * 0.8
+        middle = trunk + r * 0.92
+        let n = m.pick(5, 8, 11)
+        for i in 0..=n {
+            let angle = (i.to_f32() / n.to_f32() - 0.42) * std.f32.PI / 0.92
+            let (s, c) = std.f32.sin_cos(angle)
+            let bump = 1.0 + 0.09 * std.f32.sin(angle * 7.0).abs()
+            outline.push(shape.flat(side * (c * r * bump).max(0.0), middle + s * r * bump))
+        }
+    }
+    paper_cut(mut m, outline, shape.flat(0.0, middle), 0.83, if fir { PAPER_FIR } else { PAPER_LEAF })
+    paper_flat(mut m, paper_rect(side * 0.008, 0.0, 0.016, trunk + 0.012 * size), 0.007, PAPER_TRUNK)
+}
+
+fn paper_cloud(mut m: shape.Mesh, y: f32, wide: f32, high: f32) {
+    let n = m.pick(10, 18, 26)
+    let outline: Vec<shape.Flat> = Vec.with_capacity(n.to_u64())
+    for i in 0..n {
+        let (s, c) = std.f32.sin_cos(i.to_f32() / n.to_f32() * std.f32.TAU)
+        let bump = 0.82 + 0.22 * std.f32.sin(i.to_f32() / n.to_f32() * std.f32.PI * 6.0).abs()
+        let up = if s > 0.0 { s * bump } else { s * 0.6 }
+        outline.push(shape.flat(c * wide * bump, y + up * high))
+    }
+    paper_cut(mut m, outline, shape.flat(0.0, y), 0.82, PAPER_SKY)
+}
+
+/// A low bush or hill of card.
+fn paper_bush(mut m: shape.Mesh, wide: f32, high: f32, color: shape.Color) {
+    let n = m.pick(5, 8, 12)
+    let outline: Vec<shape.Flat> = Vec.with_capacity(n.to_u64() + 1)
+    for i in 0..=n {
+        let (s, c) = std.f32.sin_cos(i.to_f32() / n.to_f32() * std.f32.PI)
+        let bump = 0.86 + 0.18 * std.f32.sin(i.to_f32() / n.to_f32() * std.f32.PI * 4.0).abs()
+        outline.push(shape.flat(c * wide, s * high * bump))
+    }
+    paper_cut(mut m, outline, shape.flat(0.0, 0.0), 0.8, color)
+}
+
+/// Trees, clouds and pennants evenly around, except where the castle stands.
+fn paper_around(a: shape.Arena, mut m: shape.Mesh, foot: f32) {
+    let way = a.around(0.04)
+    let length: f32 = 0.0
+    let spots: Vec<shape.Flat> = Vec.with_capacity(way.len())
+    for s in way {
+        spots.push(full_size(a, s))
+    }
+    for i in 1..spots.len() {
+        length += std.f32.hypot(spots[i].x - spots[i - 1].x, spots[i].y - spots[i - 1].y)
+    }
+    let n = std.num.clamp((length / m.pick(80, 60, 50).to_f32() * 100.0).to_u32(), 10, 34)
+    let out = (0.031 + a.room * 0.4).min(a.room.max(0.095) - 0.064)
+    let gone: f32 = 0.0
+    let k: u32 = 0
+    let which: u32 = 0
+    for i in 1..spots.len() {
+        let p = spots[i - 1]
+        let q = spots[i]
+        let piece = std.f32.hypot(q.x - p.x, q.y - p.y)
+        while k < n && gone + piece >= (k.to_f32() + 0.5) / n.to_f32() * length {
+            let t = ((k.to_f32() + 0.5) / n.to_f32() * length - gone) / piece.max(0.000_001)
+            let s = way[i - 1]
+            let u = way[i]
+            let nx = s.ux + (u.ux - s.ux) * t
+            let nz = s.uz + (u.uz - s.uz) * t
+            let x = p.x + (q.x - p.x) * t
+            let z = p.y + (q.y - p.y) * t
+            k += 1
+            // The castle's end.
+            if nz < -0.85 && x.abs() < 0.62 { continue }
+            // Along the sides, turned a little towards one end or the other, as far as there is room.
+            let swing = if nx.abs() > 0.9 { std.f32.clamp((out - 0.035) * 6.0, 0.0, 0.6) } else { 0.0 }
+            let way_z = if which % 2 == 0 { swing } else { -swing }
+            paper_spot(mut m, which, x + nx * out, z + nz * out, nx, nz + way_z, foot)
+            which += 1
+        }
+        gone += piece
+    }
+}
+
+fn paper_spot(mut m: shape.Mesh, which: u32, x: f32, z: f32, nx: f32, nz: f32, foot: f32) {
+    let size = 0.88 + 0.08 * ((which * 7) % 3).to_f32()
+    match which % 6 {
+        0 | 3 => {
+            for side in [-1.0f32, 1.0] {
+                paper_stand(mut m, x, foot, z, nx, nz, -side * 0.5)
+                paper_tree(mut m, side, which % 6 == 0, size)
+            }
+        }
+        1 | 4 => {
+            // A cloud on a strip of paper.
+            paper_stand(mut m, x, foot, z, nx, nz, 0.0)
+            let y: f32 = if which % 6 == 1 { 0.18 } else { 0.15 }
+            paper_flat(mut m, paper_rect(0.0, 0.0, 0.018, y), -0.006, PAPER_WHITE)
+            paper_cloud(mut m, y, 0.125 * size, 0.055)
+            paper_tab(mut m, 0.03, 0.022)
+            paper_bush(mut m, 0.095, 0.065, PAPER_LEAF)
+        }
+        2 => {
+            paper_stand(mut m, x, foot, z, nx, nz, 0.0)
+            paper_pennant(mut m, -0.035, 0.0, 0.235, 0.11, if which % 4 == 0 { PAPER_ROOF } else { PAPER_BLUE })
+            paper_bush(mut m, 0.11, 0.08, shape.color(0x86b23e))
+        }
+        _ => {
+            paper_stand(mut m, x, foot, z, nx, nz, 0.0)
+            paper_bush(mut m, 0.14 * size, 0.12 * size, shape.color(0x6fa04a))
+            for flower in [(-0.055f32, 0.06f32), (0.05, 0.075), (0.0, 0.035)] {
+                let dot: Vec<shape.Flat> = []
+                for p in shape.regular(6, 0.022, 0.0) {
+                    dot.push(shape.flat(p.x + flower.0, p.y + flower.1))
+                }
+                paper_flat(mut m, dot, 0.008, if which % 4 == 1 { PAPER_SUN } else { shape.color(0xf58aa2) })
+            }
+        }
+    }
+    m.place_back()
+}
+
+fn paper_thing(kind: u32, mut m: shape.Mesh) -> bool {
+    match kind {
+        CROWN => {
+            paper_crown(mut m)
+            true
+        }
+        // The plain bomb with a red ring at the foot of the ball, as on the cake: a glow alone is lost on pale paper.
+        BOMB => {
+            bomb(mut m)
+            m.ink(shape.color(0xf0142e), shape.GLOW, 1.0)
+            warning(mut m)
+            true
+        }
+        _ => false
+    }
+}
+
+/// A piece of the crown from point `k` to the next, between two heights over the fold, on both sides.
+fn paper_facet(mut m: shape.Mesh, k: u32, low: (f32, f32), up: (f32, f32), out: f32) {
+    // It widens evenly upwards.
+    let lean: f32 = 0.7
+    let (s, c) = std.f32.sin_cos((k.to_f32() + 0.5) / POINTS.to_f32() * std.f32.TAU)
+    // Folded: the facets turn to one side and the other by turns.
+    let turn: f32 = if k % 2 == 0 { 0.7 } else { -0.7 }
+    let normal = shape.at(c - s * turn, 0.25, s + c * turn).unit()
+    let w0 = paper_wide(k) + out
+    let w1 = paper_wide(k + 1) + out
+    for side in [1.0f32, -1.0] {
+        let nor = normal.times(side)
+        let a = m.spot(on_crown(k, low.0, w0 + low.0 * lean), nor)
+        let b = m.spot(on_crown(k, up.0, w0 + up.0 * lean), nor)
+        let d = m.spot(on_crown(k + 1, up.1, w1 + up.1 * lean), nor)
+        let e = m.spot(on_crown(k + 1, low.1, w1 + low.1 * lean), nor)
+        if side > 0.0 { m.face4(a, b, d, e) } else { m.face4(e, d, b, a) }
+    }
+}
+
+fn paper_wide(k: u32) -> f32 { if k % 2 == 0 { 0.82 } else { 0.62 } }
+
+/// Folded out of gold paper: five points, pleated, with a white cut edge.
+fn paper_crown(mut m: shape.Mesh) {
+    for k in 0..POINTS {
+        let a = if k % 2 == 0 { 0.092f32 } else { 0.038 }
+        let b = if k % 2 == 0 { 0.038f32 } else { 0.092 }
+        m.ink(shape.color(0xffbe1e), PAPER_FOIL, 0.0)
+        paper_facet(mut m, k, (0.008, 0.008), (a - 0.009, b - 0.009), 0.0)
+        m.ink(shape.color(0xc9760c), PAPER_FOIL, 0.0)
+        paper_facet(mut m, k, (-0.006, -0.006), (0.008, 0.008), 0.02)
+        m.ink(PAPER_WHITE, PAPER_CARD, 0.0)
+        paper_facet(mut m, k, (a - 0.009, b - 0.009), (a, b), 0.0)
+    }
+    m.effects.push(shape.Effect { kind: shape.SHINE, place: shape.at(0.0, 0.15, 0.0), color: GOLD, size: 0.18, strength: 0.35 })
+}
+
+const PAPER_SHADER: str = r#"
+float fleck(vec2 q) { return fract(sin(dot(q, vec2(127.1, 311.7))) * 43758.5453); }
+float stroke(float d, float w) { float f = fwidth(d) + 1e-4; return 1. - smoothstep(w - f, w + f, abs(d)); }
+// Small printed tufts and dots, one in each cell of a grid.
+vec3 meadow(vec3 k, vec2 x) {
+  vec2 g = floor(x * 7.), q = fract(x * 7.) - .5; float h = fleck(g); if (h > .5) return k;
+  q -= (vec2(fleck(g + 3.), fleck(g + 9.)) - .5) * .5; float f = fwidth(x.x * 7.) + fwidth(x.y * 7.);
+  if (h < .32) { float d = min(abs(length(q - vec2(-.11, 0.)) - .11) + step(0., -q.y), abs(length(q - vec2(.11, 0.)) - .11) + step(0., -q.y));
+    return mix(k, S(.55, .64, .43), (1. - smoothstep(.025, .025 + f, d)) * .5); }
+  float a = atan(q.y, q.x), r = length(q) - .075 - .025 * cos(a * 5.);
+  return mix(k, S(.94, .70, .56), (1. - smoothstep(-f, f, r)) * .5 * step(.02, length(q)));
+}
+vec3 surface(int m, vec3 N, vec3 v) {
+  float s = sun(p, N), a = open(p); vec4 t = tile(p.xz * .8);
+  float fib = .95 + .1 * t.g;
+  if (m == 8) { // the printed page
+    float d = -edge(p.xz);
+    vec3 k = mix(S(.885, .855, .725), S(.80, .835, .665), smoothstep(.40, .60, tile(p.xz * .32).r));
+    k = meadow(k, p.xz);
+    // a winding path, faintly
+    float way = p.x - .28 * sin(p.z * 2.3) - .05 * sin(p.z * 7.);
+    k = mix(k, S(.93, .875, .72), stroke(way, .055) * .7);
+    k = mix(k, S(.66, .52, .36), stroke(abs(way) - .062, .004) * .35);
+    // the margin of the page, with a double line around the picture
+    k = mix(k, S(.955, .93, .855), smoothstep(.062, .056, d));
+    k = mix(k, S(.62, .25, .20), max(stroke(d - .064, .006), stroke(d - .082, .0025)) * .85);
+    // the fold of the book across the middle
+    float fold = p.z / .075; k *= 1. - .13 * exp(-fold * fold) + .05 * exp(-(fold - 1.4) * (fold - 1.4));
+    return lit(k * fib, N, s, a);
+  }
+  if (m == 9) { // the concertina
+    vec2 d = abs(p.xz) - (arena.xy - arena.z); float r = max(length(d), 1e-3), w = d.x > 0. && d.y > 0. ? atan(d.y, d.x) * r : d.x > 0. ? d.y : 1.5708 * d.y - d.x;
+    float u = w / .13, x = fract(u) - .5, f = fwidth(u) + 1e-4, half_ = step(0., x);
+    vec3 k = c * mix(.70, 1.06, smoothstep(-f, f, x) - smoothstep(.5 - f, .5, abs(x)) * (half_ * 2. - 1.));
+    k = mix(k, S(1., .97, .90), 1. - smoothstep(.02, .02 + f, abs(x))); // the ridge
+    k = mix(k, c * .45, smoothstep(.48 - f, .48, abs(x)));
+    k *= mix(.72, 1., smoothstep(-.2, -.11, p.y));
+    return lit(k * fib, N, s, mix(a, 1., .5));
+  }
+  if (m == 10) { // the book's own pages: a printed meadow on top, sheets at the side
+    vec3 k = c;
+    if (N.y > .9) {
+      k *= .9 + .2 * smoothstep(.35, .65, tile(p.xz * .5).r);
+      k = mix(k, S(.90, .91, .76), stroke(fract(p.z * 9. + .25 * sin(p.x * 11.)) - .5, .045) * .35);
+      float g = p.z / .08; k *= 1. - .28 * exp(-g * g);
+    } else { float q = p.y / .0065, f = fwidth(q); k = mix(k, S(.70, .60, .44), stroke(fract(q) - .5, .12) * .7 * (1. - smoothstep(.4, 1., f))); }
+    return lit(k * fib, N, s, a);
+  }
+  if (m == 11) { // card: a little light of its own, so that no face turns black
+    vec4 g = tile(vec2(p.x + p.z, p.y) * 1.4);
+    return lit(c * (.94 + .12 * g.g), N, s, mix(a, 1., .7)) + c * skyCol * .1;
+  }
+  // gold paper
+  vec3 q = reflect(-v, N);
+  return lit(c * (.9 + .2 * t.g), N, s, 1.) + c * (sunCol * .25 + .06) + (window(q) * .35 + fres(N, v) * .2) * sunCol * S(1., .9, .6);
+}
+vec3 spill(vec2 p) { return S(1., .66, .34) * .1 * dark * exp(-max(0., edge(p) - .3) * 3.5); }
+"#

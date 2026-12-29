@@ -1,10 +1,12 @@
-// Draws a game in one of the themes: the arena, what stands on it, the balls with their skins, shadows, marks and names.
-// It draws into the framebuffer and viewport that are bound, over whatever is there. Used in place of Arena (arena.js),
-// with the same calls; look/README.md describes them. Models and surfaces come from Blood (look-build.js).
+// The drawing of the game, in one of the themes: the arena, what stands on it, the balls with their skins, shadows, marks
+// and names. It draws into the framebuffer and viewport that are bound, over whatever is there. look/README.md describes the
+// calls. Models and surfaces come from Blood (look-build.js). Lengths are in the game's unit, half the arena's width; y = 0
+// is the platform's top.
 import { mul } from './mat.js';
-import { HEAD, EACH, SLOTS, LOBBY, OUT, FALLING, WAITING, PROTECTED, DASH, HIT, FALL, BACK, LAND } from './game.js';
+import { HEAD, EACH, SLOTS, THINGS, LOBBY, OUT, FALLING, WAITING, PROTECTED, DASH, HIT, FALL, BACK, LAND } from './game.js';
 import { COLORS } from './skins.js';
 import { Labels } from './labels.js';
+import { Table } from './table.js';
 import { Builder, CORNER, EFFECT } from './look-build.js';
 import * as glsl from './look-shaders.js';
 
@@ -12,14 +14,19 @@ import * as glsl from './look-shaders.js';
 export const KINDS = { hill: 1, loose: 2, ring: 3, mark: 4, line: 5, boards: 6, dome: 7, wall: 8, goal: 9, paddle: 10 };
 export const LOOKS = { plain: 0, bomb: 1, crown: 2, it: 3, zombie: 4 };
 export const THING = 12; // numbers of one, as gm_things gives them; the last one of a goal, wall or paddle is its turn about the upright axis
+const USUAL = 'neon'; // the theme for a minigame that names none, or one that isn't there
 // Meshes that have a number of their own in look/themes/plain.blood.
 const MARKS = 64, PLACE = 80, LAST_LOOK = 4;
+const EXPECTED = [KINDS.hill, PLACE, KINDS.line, MARKS, MARKS + 1, MARKS + 2, MARKS + 3, MARKS + 4];
 const EYES = 8, NEXT = 3, CONTESTED = 2, HELD = 1;
 
 const SINK = 700, TRAIL = 350, FLASH = 320; // ms
-const LEVEL = [0, 0, 0, 1], NONE = [], PLAIN = 1; // a belt: rolling has to show
+const NEAR = 0.2;  // metres; a figure closer than this to the own phone would only be in the way
+const HAND = 0.2;  // metres from the eye to the ball in hand
+const WARN = 0.8;  // from the throwing line; from there on its wall shows
+const LEVEL = [0, 0, 0, 1], PLAIN = 1; // a belt: rolling has to show
 const BALL = 16, MARK = 12, MOST = 320, MOST_THINGS = 48, MOST_BALLS = 96;
-const WHITE = [1, 1, 1], STEEL = [0.85, 0.92, 1], PINK = [1, 0.35, 0.8], INK = [0.03, 0.04, 0.09], NO_HOT = [0, 0, 0, 0], GOLD = [1, 0.78, 0.2], IVORY = [1, 0.98, 0.93], COAL = [0.13, 0.13, 0.16], GREEN = [0.55, 1, 0.35];
+const WHITE = [1, 1, 1], STEEL = [0.85, 0.92, 1], PINK = [1, 0.35, 0.8], INK = [0.03, 0.04, 0.09], NO_HOT = [0, 0, 0, 0], GOLD = [1, 0.78, 0.2], IVORY = [1, 0.98, 0.93], COAL = [0.13, 0.13, 0.16], GREEN = [0.55, 1, 0.35], AMBER = [1, 0.75, 0.2];
 const SHADOWS = [0, 512, 1024], PICTURES = [256, 512, 512], BUMPS = [128, 256, 256]; // by level
 
 // Levels by the measured time between pictures, in ms. Pictures of the camera often come only 30 times a second, and
@@ -69,19 +76,25 @@ const beyond = (x, z, hx, hz, c) => { const a = Math.abs(x) - hx + c, b = Math.a
 export class Look {
   // level: 0 to 2 to begin with; fixed: it stays. room: metres of free table around the arena that decoration may use.
   constructor(gl, { theme = 'neon', level = 1, fixed = false, room = 0.04 } = {}) {
-    this.gl = gl; this.level = level; this.fixed = fixed; this.room = room; this.wanted = theme;
+    this.gl = gl; this.level = level; this.fixed = fixed; this.room = room; this.wanted = [theme];
     this.parallel = gl.getExtension('KHR_parallel_shader_compile');
     this.aniso = gl.getExtension('EXT_texture_filter_anisotropic');
     this.builder = new Builder();
     this.values = { time: 0, dark: 0, dome: 0, arena: [1, 1, 1], eye: [0, 1, 0], cm: 0.08 };
     this.balls = this.instanced(sphere(24, 14), 3, [4, 4, 4, 4], MOST_BALLS);
     this.marks = this.instanced(square(4), 2, [4, 4, 4], MOST);
-    this.labels = new Labels(gl); this.names = new Array(SLOTS).fill(''); this.lives = new Array(SLOTS).fill(0);
-    this.colors = Array.from({ length: SLOTS }, (_, i) => i);
-    this.patterns = new Uint8Array(SLOTS);
+    this.labels = new Labels(gl);
+    this.table = new Table();
+    this.table.floor = (x, z) => this.ground(x, z, 9);
+    ({ names: this.names, colors: this.colors, patterns: this.patterns } = this.table);
+    this.wall = this.strip();
+    this.mark = this.mark.bind(this);
+    this.clearance = Infinity; // how far this phone is outside the throwing line; below 0 it is too close
+    this.onshow = () => {};    // a theme is seen now: gets its number, key and colours
     this.programs = {}; this.pictureOf = {}; this.shadowOf = {}; this.models = {};
     this.white = this.texture(1, 1, new Uint8Array([128, 128, 128, 128]), true);
-    this.standing = []; this.loose = []; this.rolling = new Map(); this.phones = [];
+    this.standing = []; this.loose = []; this.carried = new Float32Array(SLOTS); // height of what a ball carries, from its middle
+    this.rolling = new Map(); this.phones = [];
     this.high = 0; this.radius = 1; this.dark = null; this.shape = { long: 1, corner: 1, room: 0.2 };
     this.times = []; this.tried = {}; this.error = null; this.calls = this.triangles = 0;
     this.now = null;    // what is drawn: { theme, level, about, arena, things }
@@ -98,18 +111,20 @@ export class Look {
   themes() { return this.ask('themes'); }
   ask(...job) { const p = this.builder.ask(...job); p.catch(e => { this.error = this.error || e; }); return p; }
 
-  // Which theme to draw, by its key. It is built beside the running game and shown when everything is there.
-  theme(key) { this.wanted = key; }
-  // Shape at the start of a round: half its length by half its width, and the bends' radius by half the width. Without this
-  // call it is taken from the view while the arena has its full size.
-  arena(long, corner) { this.given = { long, corner }; }
+  // Which theme to draw, by its key; the first of several that there is. It is built beside the running game and shown when
+  // everything is there.
+  theme(...keys) { this.wanted = keys; }
+  // The arena's full shape: half its length by half its width, and the bends' radius by half the width. It is read from the
+  // view anyway; only who begins to watch a round in which it has shrunk already needs this.
+  arena(long, corner) { this.given = { long, corner }; this.seen = false; }
   get ready() { return !!this.now; }
   // The platform's top above the table, in half widths of the arena. Each theme has its own.
   get tall() { return this.now ? this.now.theme.about.numbers[0] : 0.1; }
 
-  look(slot, name, color, pattern) { this.colors[slot] = color; this.patterns[slot] = pattern; this.names[slot] = name; }
+  // How the ball of a slot looks, and the name over it ('' for none).
+  look(slot, name, color, pattern) { this.names[slot] = name; this.colors[slot] = color; this.patterns[slot] = pattern; }
 
-  clear() { this.rolling.clear(); this.trail = []; this.flashes = []; this.guard = new Array(SLOTS).fill(0); this.dashing = new Array(SLOTS).fill(0); this.hit = new Array(SLOTS).fill(0); }
+  clear() { this.rolling.clear(); this.trail = []; this.flashes = []; this.left = []; this.guard = new Array(SLOTS).fill(0); this.dashing = new Array(SLOTS).fill(0); this.hit = new Array(SLOTS).fill(0); }
 
   // An event of the game, for what it leaves behind on the screen.
   event(e, now) {
@@ -120,6 +135,9 @@ export class Look {
     if (e.kind === LAND) this.flashes.push({ x: e.x, y: this.ground(e.x, e.z, e.y) + 0.01, z: e.z, t: now, size: 0.2 + 0.25 * e.strength, color, dim: 0.5 + 0.5 * e.strength, kind: 1 });
     if (e.kind === BACK) this.flashes.push({ x: e.x, y: 0.01, z: e.z, t: now, size: 0.4, color, kind: 1 });
   }
+
+  // Something that stays for so many ms: draw(k, mark, scene) puts its marks into every picture, k going from 0 to 1.
+  leave(now, ms, draw) { this.left.push({ now, ms, draw }); }
 
   // ---- What the graphics chip holds
 
@@ -133,6 +151,20 @@ export class Look {
     each.reduce((at, n, i) => { gl.enableVertexAttribArray(i + 1); gl.vertexAttribPointer(i + 1, n, gl.FLOAT, false, o.stride * 4, at); gl.vertexAttribDivisor(i + 1, 1); return at + n * 4; }, 0);
     gl.bindVertexArray(null);
     return o;
+  }
+
+  // The wall over the throwing line: a rounded rectangle of any size. For each point its direction from the middle of its
+  // corner, which corner, how far around it is, and whether it is the upper one.
+  strip() {
+    const gl = this.gl, v = [], ROUND = 12, at = (n, j) => { const a = (n + j / ROUND) * Math.PI / 2; return [Math.cos(a), Math.sin(a), n % 4 === 0 || n % 4 === 3 ? 1 : -1, n % 4 < 2 ? 1 : -1, n, j / ROUND]; };
+    for (let n = 0; n < 4; n++) for (let j = 0; j <= ROUND; j++) for (const y of [0, 1]) v.push(...at(n, j), y);
+    for (const y of [0, 1]) v.push(...at(4, 0), y);
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(v), gl.STATIC_DRAW);
+    [[4, 0], [3, 16]].forEach(([n, o], i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, 28, o); });
+    gl.bindVertexArray(null);
+    return { vao, n: v.length / 7 };
   }
 
   upload(o) {
@@ -193,7 +225,7 @@ export class Look {
     const full = Math.min(level, 1), key = [what, full, what === 'scene' ? theme.number : ''].join(':'), lines = `#define LEVEL ${full}`;
     if (!this.programs[key]) {
       const [vs, fs, more] = { scene: () => [glsl.SCENE_VS, glsl.sceneFs(theme.about.shader)], ball: () => [glsl.BALL_VS, glsl.BALL_FS], mirror: () => [glsl.BALL_VS, glsl.BALL_FS, '\n#define MIRROR'],
-        mark: () => [glsl.MARK_VS, glsl.MARK_FS], shade: () => [glsl.SHADOW_VS, glsl.SHADOW_FS], shadeBall: () => [glsl.SHADOW_BALL_VS, glsl.SHADOW_FS] }[what]();
+        mark: () => [glsl.MARK_VS, glsl.MARK_FS], wall: () => [glsl.WALL_VS, glsl.WALL_FS], shade: () => [glsl.SHADOW_VS, glsl.SHADOW_FS], shadeBall: () => [glsl.SHADOW_BALL_VS, glsl.SHADOW_FS] }[what]();
       this.programs[key] = new Program(this.gl, vs, fs, lines + (more || ''));
     }
     return this.programs[key];
@@ -204,17 +236,18 @@ export class Look {
   work() {
     if (this.error) { const e = this.error; this.error = null; throw e; }
     if (!this.list) return;
-    const found = this.list.find(t => t.key === this.wanted) || this.list[0], { shape } = this;
+    const found = [...this.wanted, USUAL].map(key => this.list.find(t => t.key === key)).find(t => t) || this.list[0], { shape } = this;
     const same = o => o && o.theme.number === found.number && o.level === this.level;
     if (!same(this.now) && !same(this.next)) {
-      if (this.next) this.leave(this.next);
+      if (this.next) this.release(this.next);
       this.next = { theme: { number: found.number, key: found.key, about: null }, level: this.level, things: {} };
       const n = this.next;
       this.ask('about', found.number).then(a => { n.theme.about = a; });
-    } else if (same(this.now) && this.next) { this.leave(this.next); this.next = null; }
+    } else if (same(this.now) && this.next) { this.release(this.next); this.next = null; }
     for (const o of [this.now, this.next]) if (o) this.build(o, shape);
     const n = this.next;
-    if (!n || !n.arena || !n.theme.about) return;
+    if (!n) { this.expect(); return; }
+    if (!n.arena || !n.theme.about) return;
     const need = [['scene', n.level, n.theme], ['ball', n.level]];
     if (n.level) need.push(['shade'], ['shadeBall']);
     if (n.level === 2 && n.theme.about.numbers[1] > 0) need.push(['mirror', 2]);
@@ -222,10 +255,17 @@ export class Look {
     const programs = need.map(a => this.program(...a)), open = programs.filter(p => !p.u);
     let done = true;
     for (const p of open) if (!p.ready(this.parallel) || !this.parallel) { done = false; break; }
-    if (!done || !this.picture(0, BUMPS[n.level]) || !this.picture(found.number, PICTURES[n.level]) || !this.thing(n, KINDS.boards)) return;
-    if (this.now) this.leave(this.now);
+    if (!done || !this.picture(0, BUMPS[n.level]) || !this.picture(found.number, PICTURES[n.level]) || [KINDS.boards, ...this.standing.map(t => t.kind)].filter(kind => !this.thing(n, kind)).length) return;
+    if (this.now) this.release(this.now);
     this.now = n; this.next = null; this.times.length = 0;
     this.values.tileT = this.picture(found.number, PICTURES[n.level]);
+    if (this.told !== found.number) { this.told = found.number; const k = n.theme.about.numbers, color = i => Array.from(k.slice(i, i + 3)); this.onshow({ number: found.number, key: found.key, main: color(27), trim: color(30), glow: color(33) }); }
+  }
+
+  // What a round may bring is made before, one kind in each frame, so that nothing holds it up or comes late.
+  expect() {
+    const { now } = this, kind = now && EXPECTED.find(k => !(k in now.things));
+    if (kind) this.thing(now, kind);
   }
 
   // The arena's mesh for the shape of now. One at a time; the old one is drawn meanwhile, and its edge is right already.
@@ -246,7 +286,7 @@ export class Look {
     return o.things[kind];
   }
 
-  leave(o) {
+  release(o) {
     o.gone = true;
     if (o.arena) this.dropMesh(o.arena);
     Object.values(o.things).forEach(m => m && this.dropMesh(m));
@@ -261,18 +301,19 @@ export class Look {
   measure(now, calm) {
     const dt = now - this.last;
     this.last = now;
-    if (this.fixed || this.next || !(dt > 0 && dt < 250)) return;
+    if (this.fixed || this.next || !(dt > 0 && dt < 1000)) return;
     this.times.push(dt);
-    if (this.times.length < SAMPLE) return;
-    const mid = this.times.sort((a, b) => a - b)[SAMPLE >> 1], { level, tried } = this;
+    if (this.times.length < SAMPLE && (this.times.length < 6 || this.times.reduce((a, b) => a + b) < 3000)) return;
+    const mid = this.times.sort((a, b) => a - b)[this.times.length >> 1], { level, tried } = this;
     this.times = [];
     tried[level] = mid;
     if (this.from !== undefined) {
       const before = tried[this.from], from = this.from;
       this.from = undefined;
       if (from < level && mid > before * 1.15) { this.top = from; this.level = from; return; } // going up made it slower
-      if (from > level && mid > before * 0.9 && before < 2 * SLOW) this.stuck = true;          // going down didn't help: something else is slow
+      if (from > level && mid > before * 0.9 && before < 2 * SLOW) { this.stuck = true; this.top = from; } // going down didn't help: something else is slow
     }
+    if (this.stuck) { if (calm && level < this.top) this.level++; return; } // so back again, and no more changes
     if (mid > SLOW && level > 0 && !this.stuck) { this.from = level; this.top = level - 1; this.level--; } else if (mid < SLOW * 0.9 && calm && level < (this.top ?? 2)) { this.from = level; this.level++; }
   }
 
@@ -324,8 +365,9 @@ export class Look {
     return Y;
   }
 
-  fill(g, me, now, aim) {
-    const r = g[5];
+  fill(g, me, now, aim, scene, more) {
+    const r = g[5], { labels, table } = this;
+    labels.begin(table.names, table.colors, table.badges);
     this.values.arena = [g[4], g[8] || 1, g[8] ? g[9] : g[4]];
     this.balls.n = this.marks.n = 0;
     for (let i = 0; i < SLOTS; i++) {
@@ -336,13 +378,16 @@ export class Look {
       const left = this.guard[i] = state === PROTECTED ? Math.max(this.guard[i], g[s + 15]) : 0;
       if (!seen) continue;
       this.putBall(x, y, z, r, g, s + 10, color, this.patterns[i], seen, own ? 1 : 0, this.hit[i] > now ? 0.6 : 0, left ? 1 : 0);
+      // The name stands above the own ball's arrow, and above what a ball carries.
+      const load = this.carried[i];
+      labels.add(i, i, x, y, z, r, state === FALLING ? Math.min(1, Math.max(0, 1 + y)) : 1, Math.max(own ? r * 3.4 : 0, load) + (own && load ? r * 0.7 : 0));
       const Y = this.below(x, y, z, r, color, own);
       if (Y !== null) {
         if (left) this.mark(x, Y + 0.004, z, r * 2.5, STEEL, 0.9, 2, g[s + 15] / left);
         // Three dots towards the thumb: bright when the dash is ready.
         if (own && aim) for (let k = 0; k < 3; k++) { const far = r * (2.4 + k * 0.75); this.mark(x + aim[0] * far, Y + 0.002, z + aim[1] * far, r * (0.26 - 0.04 * k), PINK, g[s + 14] >= 1 ? 1 : 0.35, 3); }
       }
-      if (own && state !== FALLING) this.mark(x, y + r * (2.6 + 0.2 * Math.sin(now * 0.006)), z, r * 0.74, WHITE, 1, 6);
+      if (own && state !== FALLING) this.mark(x, y + r * (2.6 + (load ? 0.7 : 0) + 0.2 * Math.sin(now * 0.006)), z, r * 0.74, WHITE, 1, 6);
       if (this.dashing[i] > now) this.trail.push({ x, y, z, t: now, r, color });
     }
     for (const b of this.loose) {
@@ -351,7 +396,12 @@ export class Look {
       this.putBall(b.x, b.y, b.z, b.r, b.q, 0, color, b.slot >= 0 ? this.patterns[b.slot] : PLAIN, seen(b.y), own ? 1 : 0, 0, 0);
       this.below(b.x, b.y, b.z, b.r, color, own);
     }
+    if (more.hand) this.hold(more.hand, me, r, now);
     this.figures();
+    for (const t of this.standing) if (t.kind === KINDS.ring) this.mark(t.x, this.ground(t.x, t.z, t.y) + 0.005, t.z, t.hx, INK, 0.5, 1, 1 - 2 * t.hy / t.hx); // its shadow from above: where to aim
+    if (scene.page && scene.page.marks) scene.page.marks(scene, this.mark);
+    this.left = this.left.filter(l => now - l.now < l.ms);
+    for (const l of this.left) l.draw(Math.max(0, now - l.now) / l.ms, this.mark, scene);
     while (this.trail.length && now - this.trail[0].t >= TRAIL) this.trail.shift();
     while (this.flashes.length && now - this.flashes[0].t >= FLASH) this.flashes.shift();
     for (const p of this.trail) { const k = 1 - (now - p.t) / TRAIL; this.mark(p.x, p.y, p.z, p.r * (0.6 + 1.1 * k), p.color, 0.9 * k, 4); }
@@ -360,15 +410,24 @@ export class Look {
     for (const t of this.standing) if (t.mesh) this.effects(t.mesh, t.x, t.y, t.z, t.grow, now, t.fire);
   }
 
+  // The ball in hand: low in the middle of the picture, true in size. Charging pulls it back, with a clock around it.
+  hold({ charge }, me, r, now) {
+    const { eye, right, up, proj } = this.values, metres = this.metres, far = HAND * (1 - 0.25 * charge) / metres, low = -0.5 * far / proj[5], shake = charge >= 1 ? 0.06 * r * Math.sin(now * 0.05) : 0;
+    const back = cross(right, up), at = [0, 1, 2].map(k => eye[k] - back[k] * far + up[k] * (low + r * charge * -0.4) + right[k] * shake);
+    this.putBall(...at, r, LEVEL, 0, COLORS[this.colors[me]], this.patterns[me], 1, 1, 0, 0);
+    if (charge > 0) this.mark(...at, r * 1.75, charge >= 1 ? WHITE : AMBER, 1, 11, charge);
+  }
+
   // The other players' phones: a head in the skin of their ball, a nose towards what they look at, a body below.
   figures() {
     const { eye, cm } = this.values;
     for (const { slot, x, y, z, ax, ay, az } of this.phones) {
-      if (Math.hypot(x - eye[0], y - eye[1], z - eye[2]) < 12 * cm) continue; // it would fill the picture
+      if (Math.hypot(x - eye[0], y - eye[1], z - eye[2]) < NEAR * 100 * cm) continue;
       const color = COLORS[this.colors[slot]], pattern = this.patterns[slot];
       this.putBall(x, y, z, 1.5 * cm, LEVEL, 0, color, pattern, 1, 0, 0, 0);
       this.putBall(x + ax * 1.5 * cm, y + ay * 1.5 * cm, z + az * 1.5 * cm, 0.5 * cm, LEVEL, 0, WHITE, PLAIN, 1, 1, 0.3, 0);
       this.putBall(x, y - 3.1 * cm, z, 2.1 * cm, LEVEL, 0, color, pattern, 1, 0, 0, 0);
+      this.labels.add(SLOTS + slot, slot, x, y, z, 1.5 * cm, 1, 0);
     }
   }
 
@@ -399,6 +458,7 @@ export class Look {
   // Sorts what gm_things gives (THING numbers for each of n) into balls and meshes. walls: 0 to 1, how far the lobby's
   // wall is up; where the core puts boards, these are the wall.
   arrange(things, n, walls, g, now) {
+    this.carried.fill(0);
     const list = this.standing = [], loose = this.loose = [], { numbers } = this.now ? this.now.theme.about : { numbers: null }, box = this.values.arena, r = g[5];
     const glow = numbers ? [numbers[33], numbers[34], numbers[35]] : WHITE;
     n = Math.min(n, MOST_THINGS);
@@ -441,14 +501,15 @@ export class Look {
       if (!all.length) return false;
       const far = b => Math.hypot(b[0] - t.x, b[1] + 1.6 * b[3] - t.y, b[2] - t.z), b = all.reduce((a, c) => far(c) < far(a) - 1e-4 ? c : a);
       [t.x, t.y, t.z, t.hx, t.slot] = b;
+      if (t.slot >= 0) this.carried[slot] = t.hx * (look === LOOKS.bomb ? 2.2 : look === LOOKS.crown ? 1.7 : 0);
     } else if (look === LOOKS.crown) {
       const r = t.hx / 0.7; // its lower edge is 0.7 wide and 0.72 above the middle of the ball that isn't there
-      t.y -= t.hy + 0.72 * r; t.hx = r;
+      t.y -= t.hy + 0.72 * r; t.hx = r; t.spin = now * 0.0015;
     } else {
       t.y += t.hx - t.hy;
       if (look !== LOOKS.it) this.loose.push({ x: t.x, y: t.y, z: t.z, r: t.hx, slot: -1, q: LEVEL, color: look === LOOKS.bomb ? COAL : GREEN });
     }
-    t.hy = t.hz = t.corner = t.hx; t.grow = t.hx / 0.12; t.turn = 0;
+    t.hy = t.hz = t.corner = t.hx; t.grow = t.hx / 0.12; t.turn = t.spin || 0;
     // A bomb's fuse burns down: its fire beats faster and grows.
     t.fire = look === LOOKS.bomb ? 1 + progress * (0.6 + 0.4 * Math.sin(now * (0.01 + 0.02 * (progress > 0.7 ? 1 : 0)))) : 1;
     return true;
@@ -486,16 +547,18 @@ export class Look {
   // proj, view: the camera, the view from the table's frame in metres. strength: 1 fully visible, less is see-through.
   // metres: half the arena's width. g: the view of the game (gm_view). me: own slot. now: ms. aim: where a dash would go,
   // [x, z] of length 1, or null. more: { things, n (of gm_things), walls (true: the lobby's wall also in a round, where the
-  // core puts no boards), dark (0 bright room, 1 dark), phones ([{ slot, x, y, z, ax, ay, az }], those to be seen) }
+  // core puts no boards), dark (0 bright room, 1 dark), scores (17 numbers in place of the lives beside the names, or null),
+  // phones (as gm_phones, or null), page (the minigame's module), hand ({ charge: 0 to 1 }: a ball to throw, or null),
+  // port (the viewport, which is asked for otherwise: slow in Safari), still (nobody walks here: no wall on the line) }
   draw(proj, view, strength, metres, g, me, now, aim, more = {}) {
     const gl = this.gl, V = this.values;
     if (gl.isContextLost()) return;
     this.calls = this.triangles = 0;
     // The full size of the arena, unless it was given: while it doesn't shrink, or the first one seen.
     const hz = g[8] || 1, corner = g[8] ? g[9] : g[4], full = g[4] >= 0.9999, room = Math.round(Math.min(0.5, Math.max(0.08, this.room / metres)) * 50) / 50;
-    if (this.given) this.shape = { ...this.given, room }; else if (full || !this.seen) { this.seen = true; const k = full ? 1 : 1 / g[4], fit = (v, a, b) => Math.min(b, Math.max(a, Math.round(v * 1000) / 1000)); this.shape = { long: fit(hz * k, 1, 3), corner: fit(corner * k, 0.1, 1), room }; } else this.shape.room = room;
+    if (this.given && !full) this.shape = { ...this.given, room }; else if (full || !this.seen) { this.seen = true; this.given = null; const k = full ? 1 : 1 / g[4], fit = (v, a, b) => Math.min(b, Math.max(a, Math.round(v * 1000) / 1000)); this.shape = { long: fit(hz * k, 1, 3), corner: fit(corner * k, 0.1, 1), room }; } else this.shape.room = room;
     this.measure(now, g[1] === LOBBY);
-    const target = gl.getParameter(gl.FRAMEBUFFER_BINDING), port = gl.getParameter(gl.VIEWPORT);
+    const target = gl.getParameter(gl.FRAMEBUFFER_BINDING), port = more.port || gl.getParameter(gl.VIEWPORT), table = this.table.fill(g, me, now, aim, more);
     this.work();
     const N = this.now, k = N ? N.theme.about.numbers : null, H = k ? k[0] : 0.1;
     // The wall sinks when the round starts, and rises again for the lobby.
@@ -508,13 +571,13 @@ export class Look {
     const v = mul(view, new Float32Array([metres, 0, 0, 0, 0, metres, 0, 0, 0, 0, metres, 0, 0, H * metres, 0, 1]));
     V.pv = mul(proj, v); V.strength = strength; V.time = now / 1000 % 3600; V.dark = this.dark; V.high = H; V.arena = [g[4], hz, corner]; V.hot = NO_HOT;
     V.eye = [0, 1, 2].map(i => -(v[i * 4] * v[12] + v[i * 4 + 1] * v[13] + v[i * 4 + 2] * v[14]) / (metres * metres));
-    V.cm = 0.01 / metres; this.radius = g[4]; this.phones = more.phones || NONE;
+    V.cm = 0.01 / metres; V.proj = proj; this.metres = metres; this.radius = g[4]; this.phones = table.phones;
     V.right = [view[0], view[4], view[8]]; V.up = [view[1], view[5], view[9]];
     V.noiseT = this.pictureOf['0:' + BUMPS[N ? N.level : 1]] || this.white;
-    this.arrange(more.things, more.things ? more.n ?? more.things.length / THING | 0 : 0, this.high, g, now);
+    this.arrange(more.things || g.subarray(THINGS + 1), more.n ?? g[THINGS], this.high, g, now);
     const dome = this.standing.find(t => t.kind === KINDS.dome);
     V.dome = dome ? dome.dome : 0;
-    this.fill(g, me, now, aim);
+    this.fill(g, me, now, aim, table, more);
     this.upload(this.balls); this.upload(this.marks);
     const own = this.lights(k);
     const hill = this.standing.find(t => t.kind === KINDS.hill);
@@ -542,17 +605,21 @@ export class Look {
     if (mostly) { this.use(mark); this.copies(this.marks); }
     if (N) { this.use(scene); this.part(scene, N.arena, ground, 2); solid.forEach(t => this.part(scene, t.mesh, t, 2)); }
     gl.depthFunc(gl.LESS);
-    // Names stand above what a ball carries.
-    let named = g;
-    for (const t of this.standing) if (t.slot >= 0 && (t.kind === MARKS + LOOKS.bomb || t.kind === MARKS + LOOKS.crown)) { if (named === g) named = g.slice(); named[HEAD + t.slot * EACH + 5] += t.hy * (t.kind === MARKS + LOOKS.bomb ? 1 : 0.7); }
-    for (let i = 0; i < SLOTS; i++) this.lives[i] = named[HEAD + i * EACH + 2];
-    this.labels.begin(this.names, this.colors, this.lives);
-    for (let i = 0; i < SLOTS; i++) {
-      const s = HEAD + i * EACH, state = named[s + 3], y = named[s + 5], r = named[5];
-      if (named[s] && state !== OUT && state !== WAITING) this.labels.add(i, i, named[s + 4], y, named[s + 6], r, state === FALLING ? Math.min(1, Math.max(0, 1 + y)) : 1, i === me ? r * 3.4 : 0);
-    }
+    this.fence(H, more.still);
     if (this.labels.draw(proj, v, metres, strength, window.innerWidth, window.innerHeight)) this.calls++;
     gl.depthMask(true); gl.enable(gl.DEPTH_TEST); gl.bindVertexArray(null); gl.activeTexture(gl.TEXTURE0);
+  }
+
+  // The wall on the throwing line, for who comes near it.
+  fence(high, still) {
+    const gl = this.gl, V = this.values, line = this.standing.find(t => t.kind === KINDS.line);
+    this.clearance = line ? beyond(V.eye[0], V.eye[2], line.hx, line.hz, line.corner) : Infinity;
+    if (!line) return;
+    const p = this.program('wall'), near = Math.min(1, (WARN - this.clearance) / (WARN * 0.75));
+    if (!p.ready(this.parallel) || near <= 0 || still) return;
+    this.use(p, { box: [line.hx, line.hz, line.corner], foot: -high, near });
+    gl.bindVertexArray(this.wall.vao); gl.drawArrays(gl.TRIANGLE_STRIP, 0, this.wall.n);
+    this.calls++; this.triangles += this.wall.n - 2;
   }
 
   // Sets the light of the theme, and returns that of the balls: whiter, and stronger in the dark, so that their colours
@@ -607,6 +674,9 @@ export class Look {
     gl.bindFramebuffer(gl.FRAMEBUFFER, old); gl.deleteFramebuffer(fbo); bufs.forEach(b => gl.deleteRenderbuffer(b)); gl.bindVertexArray(null);
     return new ImageData(up, size * SLOTS, size);
   }
+
+  // For the telemetry, once a second.
+  metrics() { const N = this.now; return N ? { theme: N.theme.number, look_level: N.level, triangles: Math.round(this.triangles), draws: this.calls } : {}; }
 
   // Ends the worker. The page may go on with another drawing.
   close() { this.lost = true; this.builder.close(); }

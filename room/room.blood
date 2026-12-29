@@ -22,6 +22,7 @@ priv const LEAST_SIDE: f64 = 12.0
 priv const MOST_SIDE: f64 = 150.0
 /// The width while the host hasn't set a size.
 priv const USUAL_WIDTH: f64 = 24.0
+priv const LONGEST_KEY: u64 = 16
 
 /// A message to one connection.
 pub struct Out {
@@ -73,6 +74,9 @@ pub struct Room {
     priv game: game.Game
     priv seats: Vec<Seat>
     priv host: i32
+    /// The look of the arena that the host has chosen, or empty: the minigame's own. The room doesn't know which there are;
+    /// a page without this one shows the minigame's own.
+    priv theme: str
     priv length_cm: f64
     priv width_cm: f64
     priv corners: f64
@@ -102,6 +106,7 @@ pub fn Room.new(code: str, seed: u32) -> Room {
         game: new_game(seed),
         seats,
         host: -1,
+        theme: "",
         length_cm: USUAL_WIDTH,
         width_cm: USUAL_WIDTH,
         corners: 1.0,
@@ -147,6 +152,15 @@ priv fn set_size(mut r: Room, wish: Wish) {
     if corners is .Some(c) { r.corners = c }
     r.own_size = false
     r.reshaped = true
+}
+
+/// The key of a theme: small letters, or nothing.
+priv fn is_key(key: str) -> bool {
+    if key.len() > LONGEST_KEY { return false }
+    for c in key.chars() {
+        if c < 'a' || c > 'z' { return false }
+    }
+    true
 }
 
 /// What the host has chosen for the arena reaches the core as soon as it is possible.
@@ -369,6 +383,7 @@ priv fn hear_wish(mut r: Room, slot: u64, wish: Wish) {
     let mode = whole(wish.mode, 0, 1000) ?? mode_of(r.game)
     let option = whole(wish.option, 0, 1000) ?? (if mode == mode_of(r.game) { option_of(r.game) } else { 0 })
     if (mode != mode_of(r.game) || option != option_of(r.game)) && choose_mode(mut r.game, mode, option) { fit_size(mut r) }
+    if wish.theme is .Some(key) && is_key(key) { r.theme = key.clone() }
     if wish.own_size is .Some(true) {
         r.own_size = true
         fit_size(mut r)
@@ -442,6 +457,7 @@ priv fn listing(r: Room) -> Vec<u8> {
         host: r.host,
         mode: mode_of(r.game),
         option: option_of(r.game),
+        theme: r.theme.clone(),
         length_cm: r.length_cm,
         width_cm: r.width_cm,
         corners: r.corners,

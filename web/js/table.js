@@ -1,4 +1,4 @@
-// What there is to draw at one moment, put together for arena.js and ground.js from the game's numbers (game.js). The objects are used again for every picture, so nobody may keep one.
+// What there is to draw at one moment, put together for the minigames' modules (modes/) and look.js from the game's numbers (game.js). The objects are used again for every picture, so nobody may keep one.
 import { HEAD, EACH, SLOTS, LOBBY, THINGS, THING, MOST_THINGS, PLACE, OUT, WAITING, floorAt } from './game.js';
 
 const pool = (n, make) => Array.from({ length: n }, make);
@@ -16,7 +16,7 @@ export class Table {
   // The height of the ground at a place.
   floor(x, z) { return floorAt(this.g, x, z); }
 
-  // As in Arena.draw().
+  // As in Look.draw().
   fill(g, me, now, aim, { things = g.subarray(THINGS + 1), n = g[THINGS], walls = g[1] === LOBBY, scores = null, phones = null, page = null } = {}) {
     const { shape, full } = this;
     this.g = g; this.now = now; this.me = me; this.aim = aim; this.walls = walls; this.page = page;

@@ -11,7 +11,11 @@ import { renderTag, y4m, lookAt, pixel } from './render.mjs';
 import * as M from '../js/mat.js';
 import { Heading } from '../js/controls.js';
 import { LocalGame, blend, SIZE } from '../js/game.js';
-import { HIGH } from '../js/arena.js';
+import { Look } from '../js/look.js';
+import { Models } from '../js/look-build.js';
+import { COLORS } from '../js/skins.js';
+import { Labels } from '../js/labels.js';
+import { contrast, light, styleOf } from '../js/dress.js';
 
 const here = dirname(fileURLToPath(import.meta.url)), shotDir = process.argv.includes('--shots') ? process.argv[process.argv.indexOf('--shots') + 1] : null;
 const PORT = +process.env.TEST_PORT || 20031, BASE = `http://localhost:${PORT}/`, D = Math.PI / 180;
@@ -26,6 +30,9 @@ const test = async (name, f, browser) => {
 const gameWasm = await readFile(join(here, '../wasm/game.wasm'));
 globalThis.window = { addEventListener() {} }; // net.js, which tune.js uses, listens for errors
 const { TUNES } = await import('../js/tune.js');
+const models = await Models.load(await readFile(join(here, '../wasm/look.wasm'))), THEMES = models.themes();
+// The picture is looked at in Neon, whose rim shines. HIGH: its platform above the table.
+const NEON = 'neon', HIGH = models.about(THEMES.find(t => t.key === NEON).number).numbers[0];
 let numbersKnown;
 const newGame = async () => new LocalGame((await WebAssembly.instantiate(gameWasm, {})).instance.exports);
 
@@ -96,6 +103,59 @@ const numbers = async () => {
     const rows = (await readFile(join(here, '../../game/README.md'), 'utf8')).matchAll(/^\| (\d+) \| (\w+) \| ([\d.]+) \|/gm);
     assert.deepEqual(TUNES.map(t => [t[0], t[1], t[3]]), [...rows].map(r => [+r[1], r[2], +r[3]]));
     assert.equal(numbersKnown, TUNES.length);
+  });
+
+  await test('levels of detail: down when pictures come slowly, up only in the lobby, never to and fro', () => {
+    // cost(level): ms from picture to picture. Returns the levels, one for each second or so.
+    const run = (cost, calm, level = 1, n = 60) => {
+      const look = { level, times: [], tried: {}, last: 0, fixed: false, next: null }, seen = [level];
+      let now = 0;
+      for (let i = 0; i < n; i++) { for (let k = 0; k < 45; k++) { now += cost(look.level) * (k % 9 === 8 ? 2 : 1); Look.prototype.measure.call(look, now, calm(i)); } seen.push(look.level); }
+      return seen;
+    };
+    const changes = l => l.filter((v, i) => i && v !== l[i - 1]).length, always = () => true, never = () => false;
+    assert.equal(run(() => 17, always).pop(), 2, 'a fast phone gets the most');
+    assert.equal(run(() => 17, never).pop(), 1, 'but not in the middle of a round');
+    const weak = run(l => [30, 48, 70][l], never); assert.equal(weak.pop(), 0); assert.equal(changes(weak), 1);
+    const back = run(l => [30, 48, 70][l], i => i > 10); assert.equal(back.pop(), 0, 'what was too slow is not tried again'); assert.equal(changes(back), 1);
+    const between = run(l => [30, 33, 45][l], always); assert.equal(between.pop(), 1); assert.ok(changes(between) <= 2, 'one try: ' + between);
+    const camera = run(() => 45, always); assert.equal(camera.pop(), 1, 'when the camera is the slow part, less detail would be for nothing'); assert.ok(changes(camera) <= 2, 'one try: ' + camera);
+  });
+
+  await test('names: apart from each other and off the balls, without jumping about', () => {
+    const fake = more => new Proxy({ ...more }, { get: (o, k) => (k in o ? o[k] : () => 1), set: (o, k, v) => { o[k] = v; return true; } });
+    globalThis.document = { createElement: () => ({ getContext: () => fake({ measureText: t => ({ width: t.length * 20 }) }) }) };
+    let out = null;
+    const l = new Labels(fake({ bufferSubData: (t, at, d) => { out = d; } })), names = Array.from({ length: 16 }, (_, i) => 'Player ' + i), slots = names.map((_, i) => i);
+    // Balls in a heap, seen from above at half a metre on a phone of 412 x 915; they tremble a little.
+    const proj = [1.9, 0, 0, 0, 0, 0.86, 0, 0, 0, 0, -1, -1, 0, 0, -0.04, 0], view = [0.12, 0, 0, 0, 0, 0, 0.12, 0, 0, -0.12, 0, 0, 0, 0, -0.5, 1];
+    for (const [n, most] of [[4, 0.02], [8, 0.1], [16, 0.3]]) {
+      let before = null, jumps = 0, worst = 0;
+      for (let t = 0; t < 120; t++) {
+        l.begin(names, slots, slots);
+        for (let i = 0; i < n; i++) { const a = i * 2.4, r = 0.2 * Math.sqrt(i); l.add(i, i, r * Math.cos(a) + 0.004 * Math.sin(t * 0.9 + i), 0, r * Math.sin(a), 0.1, 1, 0); }
+        l.draw(proj, view, 0.12, 1, 412, 915);
+        if (t < 40) continue; // they glide to their places
+        const at = Array.from({ length: n }, (_, i) => Array.from(out.slice(i * 9, i * 9 + 4)));
+        let all = 0, over = 0;
+        at.forEach(([x, y, w, h], i) => { all += 4 * w * h; for (const [X, Y, W, H] of at.slice(i + 1)) over += Math.max(0, w + W - Math.abs(x - X)) * Math.max(0, h + H - Math.abs(y - Y)); });
+        worst = Math.max(worst, over / all);
+        if (before) at.forEach(([x, y], i) => { if (Math.hypot((x - before[i][0]) * 206, (y - before[i][1]) * 457) > 6) jumps++; }); before = at;
+      }
+      console.log(`     ${n} names in a heap: ${(worst * 100).toFixed(0)}% covered, ${jumps} jumps in 80 pictures`);
+      assert.ok(worst <= most, `${n} names: ${(worst * 100).toFixed(0)}% covered`); assert.ok(jumps <= 2 * n, jumps + ' jumps');
+    }
+    delete globalThis.document;
+  });
+
+  await test('the page in the style of every theme can be read', () => {
+    const back = c => c.map(v => v * 0.88 + 0.12); // the panels let a white picture shine through
+    for (const { key, colors } of THEMES) {
+      const s = styleOf({ main: colors.slice(0, 3), trim: colors.slice(3, 6), glow: colors.slice(6) });
+      assert.ok(contrast([0.918, 0.965, 1], back(s.back)) >= 7, `${key}: words on a panel over white`);
+      assert.ok(contrast(s.ink, s.accent) >= 4.5, `${key}: words on the main button ${contrast(s.ink, s.accent)}`);
+      assert.ok(contrast(s.line, back(s.back)) >= 4.5 && light(s.line) >= 0.49, `${key}: frames`);
+    }
   });
 
   await test('time for steps and view in one picture at 30 a second', async () => {
@@ -279,7 +339,7 @@ const flat2 = async (b, srv) => {
   }, b);
 
   await test('jump and dash: slide between them, short taps, early dash, clear direction, left-handed, landscape, levels', async () => {
-    const s = srv.site('j'), p = await b.page(BASE + 'j/?try', { inject: [spy, tuned({ COUNTDOWN: 1, LIVES: 9, SHRINK_AFTER: 180, PROTECT: 6, WAIT: 0.5, ACCEL: 1, DASH_SPEED: 0.7 }), remember('bots', 1)] });
+    const s = srv.site('j'), p = await b.page(BASE + 'j/?try&look=0', { inject: [spy, tuned({ COUNTDOWN: 1, LIVES: 9, SHRINK_AFTER: 180, PROTECT: 6, WAIT: 0.5, ACCEL: 1, DASH_SPEED: 0.7 }), remember('bots', 1)] });
     await until('the card', () => p.shown('card'), 20000);
     await p.eval(`document.querySelectorAll('#levels button')[1].click()`);
     await until('medium', async () => (await state(p)).levels.slice(-1)[0] === 2);
@@ -386,10 +446,10 @@ const flat2 = async (b, srv) => {
   await test('heavy ball: a bright ring shows after a fall, runs down like a clock and is gone with the protection', async () => {
     const p = await b.page(BASE + 'h/', { inject: [spy] });
     // The real core and the real drawing, step by step; the ring is read right after each picture.
-    const seen = await p.eval(`(async () => {
-      const [{ Arena }, { LocalGame }, { FlatView }] = await Promise.all(['arena', 'game', 'flat'].map(m => import('./js/' + m + '.js')));
-      const c = document.createElement('canvas'); c.width = c.height = 800;
-      const gl = c.getContext('webgl2'), a = new Arena(gl), g = await LocalGame.load(), seen = [];
+    await p.eval(`void (async () => { window.__heavy = null;
+      const [{ Look }, { LocalGame }, { FlatView }] = await Promise.all(['look', 'game', 'flat'].map(m => import('./js/' + m + '.js')));
+      const c = document.createElement('canvas'); c.width = c.height = 600;
+      const gl = c.getContext('webgl2', { antialias: false }), a = new Look(gl, { theme: '${NEON}', level: 1, fixed: true }), g = await LocalGame.load(), seen = [];
       g.tune(13, 3); g.start(1);
       let v, i = 0, bright = 0;
       const host = { gl, canvas: c, size: () => 0.24, onFrame: f => {
@@ -397,23 +457,26 @@ const flat2 = async (b, srv) => {
         const px = new Uint8Array(4); bright = 0;
         for (let w = 0; w < 72; w++) {
           const at = [(v[20] + v[5] * 2.17 * Math.cos(w * Math.PI / 36)) * 0.12, ${HIGH} * 0.12, (v[22] + v[5] * 2.17 * Math.sin(w * Math.PI / 36)) * 0.12, 1], q = [0, 1, 2, 3].map(r => at.reduce((n, e, k) => n + f.view[k * 4 + r] * e, 0)), o = [0, 1, 2, 3].map(r => q.reduce((n, e, k) => n + f.projection[k * 4 + r] * e, 0));
-          gl.readPixels((o[0] / o[3] + 1) * 400, (o[1] / o[3] + 1) * 400, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+          gl.readPixels((o[0] / o[3] + 1) * 300, (o[1] / o[3] + 1) * 300, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
           if (px[0] > 165 && px[1] > 165 && px[2] > 165) bright++;
         } } }, view = new FlatView(host);
-      view.running = true; window.requestAnimationFrame = () => 0;
+      view.running = true; const wait = window.requestAnimationFrame.bind(window); window.requestAnimationFrame = () => 0;
+      g.start(1); v = g.view(0); while (!a.ready) { view.frame(0); await new Promise(r => setTimeout(r, 15)); }
       let heavy = false, after = 0;
       for (; i < 1200 && after < 20; i++) {
         g.input(0, heavy ? 0 : 1, 0);
         v = g.view(i * 33); g.events().forEach(e => { if (e.kind !== 1) a.event(e, i * 33); }); // hits flash as white as the ring
         const state = v[19];
         if (state === 4) heavy = true;
-        if (!heavy) { view.frame(i * 33); continue; }
+        if (!heavy) continue;
         if (state !== 4) after++;
-        view.frame(i * 33);
+        if (i % 3 && state === 4) continue; // software drawing is slow
+        view.frame(i * 33); await new Promise(r => setTimeout(r));
         if (v[21] < v[5] + 0.01) seen.push([state, v[31], bright]);
       }
-      return seen;
-    })()`);
+      window.__heavy = seen;
+    })().catch(e => { window.__heavy = [String(e)]; })`);
+    const seen = await until('the ring to go', () => p.eval('__heavy'), 60000);
     const mean = l => l.reduce((n, x) => n + x[2], 0) / l.length, part = (from, to) => mean(seen.filter(x => x[0] === 4 && x[1] > from && x[1] <= to));
     const [early, middle, late, gone] = [part(2, 2.7), part(1.2, 1.8), part(0, 0.4), mean(seen.filter(x => x[0] === 1).slice(8))];
     console.log(`     bright places of 72: ${[early, middle, late, gone].map(x => x.toFixed(0)).join(', ')}`);
@@ -424,31 +487,34 @@ const flat2 = async (b, srv) => {
   await test('drawing: 8 and 16 balls, calls and triangles', async () => {
     const p = await b.page(BASE + 'd/?try', { inject: [spy, remember('bots', 7)] });
     await until('the card', () => p.shown('card'), 20000);
-    for (const n of [8, 16]) {
-      const r = await p.eval(`(async () => {
-        const [{ Arena }, { LocalGame }, { FlatView }] = await Promise.all(['arena', 'game', 'flat'].map(m => import('./js/' + m + '.js')));
-        const c = document.createElement('canvas'); c.width = 824; c.height = 1830;
-        const gl = c.getContext('webgl2', { antialias: true }), a = new Arena(gl), g = await LocalGame.load(), ms = [];
+    for (const [n, level, calls, most] of [[8, 0, 6, 14000], [16, 0, 6, 20000], [16, 1, 9, 40000], [16, 2, 10, 75000]]) {
+      await p.eval(`void (async () => { window.__drawn = null;
+        const [{ Look }, { LocalGame }, { FlatView }] = await Promise.all(['look', 'game', 'flat'].map(m => import('./js/' + m + '.js')));
+        const c = document.createElement('canvas'); c.width = 412; c.height = 915; // software drawing: the calls count, not the pixels
+        const gl = c.getContext('webgl2', { antialias: true }), a = new Look(gl, { theme: '${NEON}', level: LEVEL, fixed: true }), g = await LocalGame.load(), ms = [];
         g.start(${n - 1});
         for (let k = 0; k < 16; k++) a.look(k, 'Somebody ' + k, k, k);
         const host = { gl, canvas: c, size: () => 0.24, onFrame: f => { const t = performance.now(); a.draw(f.projection, f.view, f.strength, 0.12, v, g.me, i * 66, null); ms.push(performance.now() - t); } }, view = new FlatView(host);
         view.running = true; window.requestAnimationFrame = () => 0;
-        let v, i = 0;
-        for (; i < 120; i++) { v = g.view(i * 66); g.events().forEach(e => a.event(e, i * 66)); view.frame(i * 66); }
+        let v = g.view(0), i = 0;
+        while (!a.ready) { view.frame(0); await new Promise(r => setTimeout(r, 15)); }
+        ms.length = 0;
+        for (; i < 60; i++) { v = g.view(i * 66); g.events().forEach(e => a.event(e, i * 66)); view.frame(i * 66); gl.finish(); await new Promise(r => setTimeout(r)); }
         gl.finish(); ms.sort((x, y) => x - y);
-        return [ms[60], ms[114], a.calls, a.triangles, gl.getError()];
-      })()`);
-      console.log(`     ${n} balls: median ${r[0].toFixed(2)} ms, 95% ${r[1].toFixed(2)} ms of JavaScript for drawing, ${r[2]} calls, ${Math.round(r[3])} triangles`);
-      assert.equal(r[4], 0); assert.equal(r[2], 4, 'platform, balls, marks, names'); assert.ok(r[3] < 12000);
+        const r = [ms[30], ms[57], a.calls, a.triangles, gl.getError()]; gl.getExtension('WEBGL_lose_context').loseContext(); window.__drawn = r;
+      })().catch(e => { window.__drawn = [String(e)]; })`.replace('LEVEL', level));
+      const r = await until('60 pictures', () => p.eval('__drawn'), 60000);
+      console.log(`     ${n} balls, level ${level}: median ${r[0].toFixed(2)} ms, 95% ${r[1].toFixed(2)} ms of JavaScript for drawing, ${r[2]} calls, ${Math.round(r[3])} triangles`);
+      assert.equal(r[4], 0); assert.ok(r[2] <= calls, `${r[2]} calls: the arena's three parts, balls, marks, names, and the shadows`); assert.ok(r[3] < most, r[3] + ' triangles');
     }
   }, b);
 };
 
 // The platform covers the tracker, the rim is where the pose puts it. pose: true view; size in pixels of the shot.
-const cyan = ([r, g, b]) => g > 120 && b > 130 && r < 140;
+const shines = ([r, g, b]) => (g > 200 && b > 200 && r < 190) || (r > 215 && g < 170 && b > 110 && r - g > 70 && b - g > 20) || (b > 225 && r > 120 && g > 120 && b - Math.min(r, g) > 40); // the tube in cyan, pink or between them, not its glow on the table
 // Balls and names may cover it. Each picture comes with the game's view v taken right after it, so the places behind a ball are known.
 // The platform's pose is the same in all pictures of one call; a caller whose pose changes between pictures calls this once per pose.
-// Pictures go on, 300 ms apart, until 15 places came free of balls, names and panels; a place is right if a picture where it is free shows cyan.
+// Pictures go on, 300 ms apart, until 18 places, 3 degrees apart, came free of balls, names and panels; a place is right if a picture where it is free shines.
 // The places behind the balls and their names, from the game's view v: a function of a screen point.
 const coverOf = (v, view, k, toScreen) => {
   const balls = [];
@@ -459,19 +525,39 @@ const coverOf = (v, view, k, toScreen) => {
   }
   return q => balls.some(([[x, y], r]) => Math.hypot(q[0] - x, q[1] - y) < r || (Math.abs(q[0] - x) < 60 && q[1] < y && q[1] > y - r - 34));
 };
+// Every ball stands where the core says: its colour is there. `near` that place, since the picture is a little older than the view.
+const checkBalls = (png, v, view, k, toScreen, hidden, what) => {
+  let n = 0;
+  for (let slot = 0; slot < 16; slot++) {
+    const s = 16 + slot * 16;
+    if (!v[s] || v[s + 3] !== 1) continue;
+    const [x, y] = toScreen(pixel(view, k, [v[s + 4] * 0.12, (v[s + 5] + HIGH) * 0.12, v[s + 6] * 0.12])), c = COLORS[slot], most = Math.max(...c);
+    if (x < 12 || y < 12 || x > png.w - 12 || y > png.h - 12 || hidden([x, y])) continue;
+    // Light and shadow change how bright a ball is, but hardly the shares of red, green and blue.
+    const same = p => { const m = Math.max(...p); return m > 60 && c.every((q, i) => Math.abs(q / most - p[i] / m) < 0.3); };
+    let found = false;
+    for (let i = -8; i <= 8 && !found; i += 2) for (let j = -8; j <= 8 && !found; j += 2) found = same(png.at(x + i, y + j));
+    assert.ok(found, `${what}: the ball of slot ${slot} is not at ${x.toFixed(0)}, ${y.toFixed(0)}`);
+    n++;
+  }
+  assert.ok(n > 0, what + ': no ball to be seen');
+};
 const checkPlatform = async (p, name, view, k, toScreen, hidden, what) => {
+  await until('the arena drawn', () => p.eval(`document.getElementById('ar').dataset.theme === '${NEON}'`), 20000);
+  await sleep(300);
   const t0 = Date.now(), places = new Map(); // angle -> right in some picture where it is free
   for (let shots = 0; ; shots++) {
     const png = await shot(p, `${name}-${shots}`), v = await still(p);
+    if (!shots) checkBalls(png, v, view, k, toScreen, hidden, what);
     const covered = coverOf(v, view, k, toScreen);
-    const R = 0.12, some = ([x, y]) => { for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) if (cyan(png.at(x + i, y + j))) return true; return false; };
-    for (let a = 0; a < 360; a += 5) {
+    const R = 0.12, some = ([x, y]) => { for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) if (shines(png.at(x + i, y + j))) return true; return false; };
+    for (let a = 0; a < 360; a += 3) {
       const q = toScreen(pixel(view, k, [R * 0.99 * Math.cos(a * D), R * HIGH, R * 0.99 * Math.sin(a * D)]));
       if (q[0] < 8 || q[1] < 8 || q[0] > png.w - 8 || q[1] > png.h - 8 || hidden(q) || covered(q)) continue;
       places.set(a, places.get(a) || some(q));
     }
     const n = places.size, hit = [...places.values()].filter(Boolean).length;
-    if (n >= 15) { assert.ok(hit / n > 0.8, `${what}: rim at ${hit} of ${n} places`); return; }
+    if (n >= 18) { assert.ok(hit / n > 0.8, `${what}: rim at ${hit} of ${n} places`); return; }
     if (Date.now() - t0 > 10000) assert.fail(`${what}: only ${n} places came free of balls and names in 10 s (rim right at ${hit})`);
     await sleep(300);
   }
@@ -491,7 +577,7 @@ const checkOutline = async (p, name, view, k, toScreen, hidden, what) => {
     const words = await p.eval(`['big', 'small'].map(i => document.getElementById(i)).filter(e => e && e.textContent).map(e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; })`);
     const covered = coverOf(v, view, k, toScreen), r = v[4] * 0.12, word = q => words.some(([l, t, rr, b]) => q[0] > l && q[0] < rr && q[1] > t && q[1] < b);
     const inside = q => q[0] > 8 && q[1] > 8 && q[0] < png.w - 8 && q[1] < png.h - 8 && !hidden(q) && !covered(q) && !word(q);
-    const some = ([x, y]) => { for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) if (cyan(png.at(x + i, y + j))) return true; return false; };
+    const some = ([x, y]) => { for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) if (shines(png.at(x + i, y + j))) return true; return false; };
     for (let a = 0; a < 360; a += 5) {
       const c = Math.cos(a * D), s = Math.sin(a * D);
       const inner = toScreen(pixel(view, k, [r * 0.99 * c, HIGH * 0.12, r * 0.99 * s])), outer = toScreen(pixel(view, k, [r * 1.3 * c, 0, r * 1.3 * s]));
@@ -511,10 +597,10 @@ const checkOutline = async (p, name, view, k, toScreen, hidden, what) => {
   }
 };
 
-const TAG = 0.045, W = 1280, H = 720, KNOWN = { fx: 0.78 * W, fy: 0.78 * W, cx: W / 2, cy: H / 2 }, VIEW_AT = (dx = 0, dy = 0) => lookAt([0.005 + dx, dy, 0.004], 0.42, 52 * D, 25 * D, 4 * D), VIEW = VIEW_AT();
+const TAG = 0.045, W = 1280, H = 720, KNOWN = { fx: 0.78 * W, fy: 0.78 * W, cx: W / 2, cy: H / 2 }, VIEW_AT = (dx = 0, dy = 0) => lookAt([0.005 + dx, dy, 0.004], 0.5, 52 * D, 25 * D, 4 * D), VIEW = VIEW_AT();
 const [trackSpy, fakeXr, track] = await Promise.all([readFile(join(here, 'spy.js'), 'utf8'), readFile(join(here, 'fake-xr.js'), 'utf8'), readFile(join(here, '../wasm/track.wasm'))]);
 const bits = (await WebAssembly.instantiate(track, {})).instance.exports.trk_tag_bits(0) >>> 0;
-const base = [trackSpy, spy, remember('tag', 45), remember('bots', 2)];
+const base = [trackSpy, spy, remember('tag', 45), remember('bots', 2), remember('theme', NEON)];
 
 const camera = async (b, srv) => {
   await test('camera mode: the platform stands on the tracker, a round with touches, page in the background', async () => {

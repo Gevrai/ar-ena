@@ -1,0 +1,271 @@
+namespace synth
+
+// Layers to samples. All numbers stay finite whatever the layers say: pitches are kept below half the rate.
+
+/// No sound is longer, in seconds.
+pub const LONGEST: f32 = 3.0
+/// No sample is louder.
+const CEILING: f32 = 0.85
+/// Below this a sample stays as it is; above, it is bent softly towards the ceiling.
+const KNEE: f32 = 0.55
+
+@derive(Copy)
+struct Filter {
+    a: f32 = 0.0
+    b: f32 = 0.0
+}
+
+/// A state variable filter (Zavalishin's form), one sample.
+fn Filter.pass(mut f: Filter, x: f32, g: f32, k: f32, which: u32) -> f32 {
+    let a1 = 1.0 / (1.0 + g * (g + k))
+    let a2 = g * a1
+    let v3 = x - f.b
+    let v1 = a1 * f.a + a2 * v3
+    let v2 = f.b + a2 * f.a + g * a2 * v3
+    f.a = 2.0 * v1 - f.a
+    f.b = 2.0 * v2 - f.b
+    match which {
+        0 => v2,
+        2 => x - k * v1 - v2,
+        _ => k * v1,
+    }
+}
+
+fn steep(freq: f32, rate: f32) -> f32 {
+    let (s, c) = std.f32.sin_cos(std.f32.PI * std.f32.clamp(freq, 20.0, 0.45 * rate) / rate)
+    s / c
+}
+
+/// From -1 to 1.
+@overflow(wrap)
+fn chance(mut state: u32) -> f32 {
+    state = state ^ (state << 13)
+    state = state ^ (state >> 17)
+    state = state ^ (state << 5)
+    (state >> 8).to_f32() / 8_388_608.0 - 1.0
+}
+
+/// A seed that is never 0.
+@overflow(wrap)
+fn mixed(seed: u32, k: u32) -> u32 { ((seed * 747_796_405 + k * 0x9e37_79b9) ^ 0x5bd1_e995) | 1 }
+
+/// Makes up for what a filter takes from a noise, so that a gain means about the same as for a tone.
+fn made_up(l: Layer, rate: f32) -> f32 {
+    let freq = std.f32.max(l.freq, 40.0)
+    let wide: f32 = match l.pass { 0 => freq * 1.3, 2 => 0.5 * rate - freq, _ => freq * 1.6 / std.f32.max(l.q, 0.3) }
+    let grain: f32 = if l.grains > 0.0 { 2.5 } else { 1.0 }
+    grain * std.f32.clamp(std.f32.sqrt(0.5 * rate / std.f32.max(wide, 40.0)), 1.0, 8.0)
+}
+
+fn samples(seconds: f32, rate: f32) -> u64 { (std.f32.clamp(seconds, 0.0, LONGEST) * rate).to_u64() }
+
+/// Adds one layer to `out`, all its pitches times `pitch`.
+fn voice(l: Layer, rate: f32, pitch: f32, seed: u32, mut out: Vec<f32>) {
+    let from = samples(l.at, rate)
+    let rise = std.num.max(samples(l.attack, rate), 1u64)
+    let held = rise + samples(l.hold, rate)
+    let end = std.num.min(from + held + samples(l.decay, rate), out.len())
+    let fading = std.f32.exp(-6.9 / std.f32.max(l.decay * rate, 1.0))
+    let gliding = 1.0 - std.f32.exp(-1.0 / std.f32.max(l.glide * rate, 1.0))
+    let goal = if l.to > 0.0 { l.to } else { l.freq }
+    let k = 1.0 / std.f32.max(l.q, 0.3)
+    let loud = l.gain * (if l.wave == NOISE { made_up(l, rate) } else { 1.0 })
+    let freq = l.freq
+    let level: f32 = 1.0
+    let phase: f32 = 0.0
+    let other: f32 = 0.0
+    let swayed = mixed(seed, 1)
+    let sway = chance(mut swayed) * 0.5
+    let grain: f32 = 1.0
+    let fall = std.f32.exp(-1.0 / (0.0015 * rate))
+    let dice = mixed(seed, 2)
+    let g = steep(freq * pitch, rate)
+    let filter = Filter {}
+    for i in from..end {
+        let n = i - from
+        let env = if n < rise {
+            n.to_f32() / rise.to_f32()
+        } else if n < held {
+            1.0
+        } else {
+            level *= fading
+            level
+        }
+        freq += (goal - freq) * gliding
+        let lfo = if l.rate > 0.0 { std.f32.sin(std.f32.TAU * (l.rate * n.to_f32() / rate + sway)) } else { 0.0 }
+        let f = freq * pitch * (1.0 + l.bend * lfo)
+        let x: f32 = 0.0
+        if l.wave == NOISE {
+            if n % 32 == 0 { g = steep(f, rate) }
+            let raw = chance(mut dice)
+            if l.grains > 0.0 {
+                if chance(mut dice) * 0.5 + 0.5 < l.grains / rate { grain = 0.4 + 0.6 * std.f32.abs(chance(mut dice)) }
+                raw *= grain
+                grain *= fall
+            }
+            x = filter.pass(raw, g, k, l.pass)
+        } else {
+            phase = std.f32.fract(phase + std.f32.min(f, 0.45 * rate) / rate)
+            let at = std.f32.TAU * phase
+            if l.fm > 0.0 {
+                other = std.f32.fract(other + std.f32.min(f * l.ratio, 0.45 * rate) / rate)
+                at += l.fm * env * std.f32.sin(std.f32.TAU * other)
+            }
+            x = match l.wave {
+                1 => 4.0 * std.f32.abs(std.f32.fract(at / std.f32.TAU + 0.25) - 0.5) - 1.0,
+                2 => std.f32.tanh(3.0 * std.f32.sin(at)),
+                _ => std.f32.sin(at),
+            }
+        }
+        out[i] += x * loud * env * (1.0 - l.wobble * (0.5 + 0.5 * lfo))
+    }
+}
+
+/// Takes away what is below `cut` Hz, the direct offset with it. `laps` 2 for a loop: its beginning then follows its end.
+fn lift(mut out: Vec<f32>, cut: f32, rate: f32, laps: u32) {
+    let keep = std.f32.exp(-std.f32.TAU * cut / rate)
+    let last: f32 = 0.0
+    let held: f32 = 0.0
+    let first = out.clone()
+    for lap in 0..laps {
+        for i in 0..out.len() {
+            let x = first[i]
+            held = keep * (held + x - last)
+            last = x
+            if lap + 1 == laps { out[i] = held }
+        }
+    }
+}
+
+/// How loud it sounds: the root of the mean square in the loudest tenth of a second (a loop: all of it), with less weight
+/// below 150 Hz and more above 1.5 kHz, as ears have it.
+pub fn loudness(x: [f32], rate: f32, whole: bool) -> f32 {
+    let low = steep(150.0, rate)
+    let shelf = steep(1500.0, rate)
+    let a = Filter {}
+    let b = Filter {}
+    let step = std.num.max((rate * 0.01).to_u64(), 1u64)
+    let parts: Vec<f32> = []
+    let sum: f32 = 0.0
+    let n: u64 = 0
+    for v in x {
+        let y = a.pass(v, low, 1.4, ABOVE)
+        y += 0.58 * b.pass(y, shelf, 1.4, ABOVE)
+        sum += y * y
+        n += 1
+        if n == step {
+            parts.push(sum)
+            sum = 0.0
+            n = 0
+        }
+    }
+    parts.push(sum)
+    let many = if whole { parts.len() } else { 10 }
+    let most: f32 = 0.0
+    let window: f32 = 0.0
+    for i in 0..parts.len() {
+        window += parts[i]
+        if i >= many { window -= parts[i - many] }
+        most = std.f32.max(most, window)
+    }
+    let over = if whole { x.len() } else { 10 * step }
+    std.f32.sqrt(most / std.num.max(over, 1u64).to_f32())
+}
+
+fn bend(x: f32) -> f32 {
+    let a = std.f32.abs(x)
+    if a <= KNEE { return x }
+    std.f32.copysign(KNEE + (CEILING - KNEE) * std.f32.tanh((a - KNEE) / (CEILING - KNEE)), x)
+}
+
+/// Brings it to a loudness, bending the peaks that would go beyond the ceiling.
+fn level_to(mut out: Vec<f32>, target: f32, rate: f32, whole: bool) {
+    // Bending takes some loudness away again, so a second and third time.
+    for _ in 0..3 {
+        let is_at = loudness(out.view_of(), rate, whole)
+        if is_at <= 0.000001 { return }
+        let gain = std.f32.min(target / is_at, 1000.0)
+        for i in 0..out.len() {
+            out[i] = bend(out[i] * gain)
+        }
+    }
+}
+
+/// How long the layers sound.
+pub fn length(layers: [Layer]) -> f32 {
+    let most: f32 = 0.02
+    for l in layers {
+        most = std.f32.max(most, l.at + l.attack + l.hold + l.decay)
+    }
+    std.f32.min(most, LONGEST)
+}
+
+/// A sound that plays once. `target` is its loudness, 1 for the largest number a sample can be.
+pub fn once(layers: [Layer], rate: f32, pitch: f32, seed: u32, target: f32) -> Vec<f32> {
+    let out: Vec<f32> = Vec.filled(samples(length(layers), rate), 0.0)
+    for k in 0..layers.len() {
+        voice(layers[k], rate, pitch, mixed(seed, k.to_u32()), mut out)
+    }
+    lift(mut out, 80.0, rate, 1)
+    level_to(mut out, target, rate, false)
+    lift(mut out, 40.0, rate, 1)
+    // No silence at the end but 5 ms of it, and no click before.
+    let used = out.len()
+    while used > 1 && std.f32.abs(out[used - 1]) < 0.001 {
+        used -= 1
+    }
+    let fade = std.num.min((rate * 0.008).to_u64(), used)
+    let end = out.slice(0, used)
+    for i in 0..fade {
+        end[used - 1 - i] *= i.to_f32() / fade.to_f32()
+    }
+    for _ in 0..(rate * 0.005).to_u64() {
+        end.push(0.0)
+    }
+    end
+}
+
+/// So many whole turns fit into `seconds`, so that the end meets the beginning.
+fn fitted(freq: f32, seconds: f32) -> f32 { std.f32.max(std.f32.round(freq * seconds), 1.0) / seconds }
+
+/// A sound of `seconds` that goes round and round: every layer lasts all of it. Tones make whole turns; the end of a
+/// noise is laid over its beginning.
+pub fn around(layers: [Layer], seconds: f32, rate: f32, seed: u32, target: f32) -> Vec<f32> {
+    let n = samples(seconds, rate)
+    let over = samples(0.12, rate)
+    let turn = n.to_f32() / rate
+    let out: Vec<f32> = Vec.filled(n, 0.0)
+    // The first samples of a noise are its filter settling: they are left out.
+    let skip = samples(0.02, rate)
+    let noise: Vec<f32> = Vec.filled(n + over + skip, 0.0)
+    for k in 0..layers.len() {
+        let l = layers[k]
+        l.at = 0.0
+        l.hold = LONGEST
+        l.to = 0.0
+        if l.rate > 0.0 { l.rate = fitted(l.rate, turn) }
+        if l.wave == NOISE {
+            voice(l, rate, 1.0, mixed(seed, k.to_u32()), mut noise)
+        } else {
+            l.freq = fitted(l.freq, turn)
+            // Twice as long, and only the second half: the fade in at the start is left behind.
+            let long: Vec<f32> = Vec.filled(2 * n, 0.0)
+            voice(l, rate, 1.0, mixed(seed, k.to_u32()), mut long)
+            for i in 0..n {
+                out[i] += long[n + i]
+            }
+        }
+    }
+    for i in 0..n {
+        let v = noise[skip + i]
+        if i < over {
+            let (s, c) = std.f32.sin_cos(std.f32.HALF_PI * i.to_f32() / over.to_f32())
+            v = v * s + noise[skip + n + i] * c
+        }
+        out[i] += v
+    }
+    lift(mut out, 80.0, rate, 2)
+    level_to(mut out, target, rate, true)
+    lift(mut out, 40.0, rate, 2)
+    out
+}

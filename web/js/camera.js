@@ -183,7 +183,7 @@ export class CameraView {
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.clear(gl.DEPTH_BUFFER_BIT);
     this.bg.draw(win, w, h, canvas.width, canvas.height);
-    host.onFrame({ state, view, projection: proj, strength: state === 2 ? 0.6 : 1, t });
+    host.onFrame({ state, view, projection: proj, strength: state === 2 ? 0.6 : 1, t, port: [0, 0, canvas.width, canvas.height] });
   }
 
   // Once a second, for the measurements: the delay found, and the share of pictures with the tracker found though blurred.

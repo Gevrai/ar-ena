@@ -223,7 +223,7 @@ export class XRView {
       const p = layer.getViewport(v);
       gl.viewport(p.x, p.y, p.width, p.height);
       host.onFrame({ state, view: mul(invertRigid(v.transform.matrix), table), projection: v.projectionMatrix,
-        strength: state === 1 ? 1 : 0.6, preview: !this.table, t });
+        strength: state === 1 ? 1 : 0.6, preview: !this.table, t, port: [p.x, p.y, p.width, p.height] });
     }
   }
 

@@ -37,6 +37,7 @@ priv struct Wish {
     team: Option<f64> = .None
     mode: Option<f64> = .None
     option: Option<f64> = .None
+    theme: Option<str> = .None
     length_cm: Option<f64> = .None
     width_cm: Option<f64> = .None
     corners: Option<f64> = .None
@@ -70,6 +71,7 @@ priv struct Listing {
     host: i32
     mode: u32
     option: u32
+    theme: str
     length_cm: f64
     width_cm: f64
     corners: f64

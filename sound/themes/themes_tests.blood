@@ -1,0 +1,24 @@
+namespace themes
+
+test "every theme renders every sound: finite, below the ceiling, not silent" {
+    for t in 0..all().len().to_u32() {
+        for sound in 0..SOUNDS {
+            let x = render(t, sound, 0, 8000.0)
+            let most: f32 = 0.0
+            for v in x {
+                assert std.f32.is_finite(v)
+                most = std.f32.max(most, std.f32.abs(v))
+            }
+            assert most > 0.05 && most < 0.95
+        }
+    }
+}
+
+test "the events of the minigames name sounds that exist" {
+    for mode in 0u32..32 {
+        for (kind, sound) in minigame(mode) {
+            assert kind < 64 && about(sound) is .Some(_)
+        }
+    }
+    assert sound_of(7, 9) == GRAVEL && sound_of(0, 9) == LAND && sound_of(0, 5) == NONE
+}

@@ -61,6 +61,7 @@ export class Lobby {
   open(tab) {
     this.tab = tab;
     $('sheet').hidden = !tab;
+    $('lobby').classList.toggle('gaming', tab === 'game');
     document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-expanded', String(b.dataset.tab === tab)));
     document.querySelectorAll('#sheet > div').forEach(d => { d.hidden = d.dataset.sheet !== tab; });
     if (tab && this.game) this.draw();

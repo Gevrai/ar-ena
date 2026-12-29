@@ -121,7 +121,7 @@ export const BALL_FS = `in vec3 n, own, p; flat in vec4 c, l; out vec4 o; unifor
   }`;
 
 // Flat on the ground: 0 shadow, 1 ring (param: inner edge), 2 clock (param: share left), 3 disc. Facing the camera: 4 glow,
-// 5 spark, 6 the own ball's arrow, 7 puff, 8 pair of eyes, 9 flame, 10 dot.
+// 5 spark, 6 the own ball's arrow, 7 puff, 8 pair of eyes, 9 flame, 10 dot, 11 clock (param: the share that is full).
 export const MARK_VS = `layout(location=0) in vec2 corner; layout(location=1) in vec4 at; layout(location=2) in vec4 col; layout(location=3) in vec4 what;
   uniform mat4 pv; uniform vec3 right, up, eye, arena; uniform float dome; out vec2 c;
   ${RISE} out vec3 w; flat out vec4 color, k;
@@ -146,6 +146,22 @@ export const MARK_FS = `in vec2 c; in vec3 w; flat in vec4 color, k; uniform flo
     else if (k.x < 7.5) { float n = texture(noiseT, c * .23 + t + w.xz * .05).r; a = 1. - over(.15, 1., d + (n - .5) * .9); a *= a * (1. - over(.6, .98, d)); }
     else if (k.x < 8.5) { vec2 q = vec2(abs(c.x) - .42, c.y + abs(c.x) * .28 - .1); float s = length(q * vec2(1., 1.25)); a = 1. - over(.3, .36, s); col = mix(col, vec3(.02, .05, .02), 1. - over(.09, .14, length(q + vec2(0., .06)))); a = max(a, .5 * max(0., 1. - s * 1.4)); }
     else if (k.x < 9.5) { float f = sin(time * 9. + t * 20.) * .08 * (c.y + 1.); vec2 q = vec2(c.x + f, c.y); float s = length(vec2(q.x * (1.7 + max(0., q.y) * 1.8), q.y * .9 + .15)); a = 1. - over(.35, .75, s); col = mix(vec3(1., .95, .7), col, over(0., .5, s)); add = .7; }
-    else a = 1. - over(.8, 1., d);
+    else if (k.x < 10.5) a = 1. - over(.8, 1., d);
+    else { a = over(.76, .8, d) * (1. - over(.95, 1., d)); a *= atan(-c.x, -c.y) / 6.2832 + .5 < t ? 1. : .25; }
     a = min(a, 1.) * color.a; o = vec4(min(col, 1.) * a, a * (1. - add)) * strength;
+  }`;
+
+// The wall on the throwing line: red squares in the air, only the part near the eye. box: half sides and corner; near: 0 to 1.
+export const WALL_VS = `layout(location=0) in vec4 way; layout(location=1) in vec3 what; uniform mat4 pv; uniform vec3 box, eye; uniform float foot; out vec3 p; out float s;
+  void main() {
+    float arc = box.z * 1.5708, n = what.x; vec2 side = 2. * (box.xy - box.z), e = way.zw * (box.xy - box.z) + way.xy * box.z;
+    s = (n + what.y) * arc + side.x * ceil(n / 2.) + side.y * floor(n / 2.);
+    float all = 4. * arc + 2. * (side.x + side.y); s *= floor(all / .25 + .5) / all;
+    p = vec3(e.x, mix(foot, eye.y + 2.5, what.z), e.y); gl_Position = pv * vec4(p, 1.);
+  }`;
+export const WALL_FS = `in vec3 p; in float s; uniform vec3 eye; uniform float near, strength; out vec4 o;
+  void main() {
+    vec2 q = vec2(s, p.y / .25), g = abs(fract(q) - .5), f = fwidth(q), l = smoothstep(.5 - .035 - f, vec2(.5 - .035), g);
+    float a = max(max(l.x, l.y) * .85, .2) * near * (1. - smoothstep(1., 3.2, distance(p, eye)));
+    o = vec4(vec3(1., .1, .12) * a, a) * strength;
   }`;
