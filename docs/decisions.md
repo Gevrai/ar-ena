@@ -183,3 +183,10 @@ decided. Never delete an entry; write a new one that replaces it.
 ## 2026-12-29 — iPhone sideways, tested (user)
 - "iphone landscape works now, both ways. it is very stable , more than expected"; "it offsets really only noticeably at
   the end moving fast, rest is quite good". Following details of the table is still not built; it stays planned.
+
+## 2026-12-29 — Themes, first look (user)
+- "I really like them !" All eight stay for now; which come first is still open.
+- "there is a sizing issue in some of them, the arena could be bigger or smaller balls or both (like the tag or zombie is
+  way way too cramped)".
+- "remove the figurines from the sumo set".
+- "the petanque should be longer with smaller balls, but it might be mainly gameplay decisions".
