@@ -245,4 +245,8 @@ From the telemetry of about 100 s in the lobby, alone; no recording yet.
 | Switching between both, 10 s | 33 / 566 px | 5.4 / 46 px |
 | Upright, 10 s | 3.4 / 16 px, lens 0.90 | the same |
 
+Fixed in `web/js/motion.js`: iOS uses `window.orientation`, and gravity decides where a browser says a wrong angle for
+half a second. The recordings now give the numbers of the right column. Known gap: a phone locked sideways and held
+upside down from the start would be turned wrongly.
+
 The user: "it actually felt pretty good" upright. It is our own tracking; Safari gives pages no ARKit.
