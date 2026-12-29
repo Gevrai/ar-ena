@@ -7,62 +7,183 @@ pub enum Source {
     Seen
 }
 
-/// The smooth pose. The camera's position lives in the table's frame: while the tracker isn't seen, the sensors turn the
-/// camera and the position stays.
+/// The smooth pose. The camera's place lives in the table's frame: while the tracker isn't seen, the sensors turn the
+/// camera and carry it on for a moment, then the place stays. Everything the pictures and the sensors say is weighed by
+/// how sure it is (an extended Kalman filter), and the picture's delay, the lens and gravity are found on the way.
 pub struct Smooth {
     source: Source
-    /// State at time `t`: how the camera is turned, where it is, how fast it moves (metres per ms).
+    /// State at time `t` on the sensors' clock: how the camera is turned, where it is, how fast it moves (m/s).
     t: f64
     q: math.DQuat
     eye: math.DVec3
     speed: math.DVec3
+    /// What the acceleration sensor shows at rest, in table axes; takes in a slanted table and the sensor's error.
+    pull: math.DVec3
+    /// How much earlier than its time a picture was taken, ms.
+    delay: f64
+    /// Focal length as a share of the picture's long side: as estimated, and as the page gives it (0 at first).
+    focal: f64
+    given: f64
+    doubt: Doubt
     seen: f64
+    /// The last time the whole tracker was measured, not only its direction.
+    clear: f64
     /// What was shown when the pose had to jump, relative to the new pose; fades out from `jump_t` on.
     jump_q: math.DQuat
     jump_eye: math.DVec3
     jump_t: f64
+    fade: f64
     /// Frames in a row that contradict the state.
     strange: u32
+    /// Pictures in a row further off than expected.
+    odd: u32
 }
 
 const LONG_AGO: f64 = 0.0 - 1.0e15
+/// Delay of a picture before anything is known about it, ms, and its limits.
+const DELAY_START: f64 = 30.0
+const DELAY_LEAST: f64 = 0.0 - 20.0
+const DELAY_MOST: f64 = 150.0
 
 pub fn Smooth.new() -> Smooth {
-    Smooth {
+    let s = Smooth {
         source: .Nothing,
         t: 0.0,
         q: math.DQuat.IDENTITY,
         eye: math.DVec3.ZERO,
         speed: math.DVec3.ZERO,
+        pull: math.DVec3 { x: 0.0, y: GRAVITY, z: 0.0 },
+        delay: DELAY_START,
+        focal: 0.0,
+        given: 0.0,
+        doubt: Doubt.new(),
         seen: LONG_AGO,
+        clear: LONG_AGO,
         jump_q: math.DQuat.IDENTITY,
         jump_eye: math.DVec3.ZERO,
         jump_t: LONG_AGO,
+        fade: FADE,
         strange: 0,
+        odd: 0,
     }
+    s.doubt.set(9, 0.4)
+    s.doubt.set(10, 0.15)
+    s.doubt.set(11, 0.4)
+    s.doubt.set(DELAY, 0.02)
+    s.doubt.set(LENS, 0.1)
+    s
 }
 
-/// A movement goes on for this long (ms) after the last sight of the tracker, then fades out over about `COAST` ms.
-const CARRY: f64 = 40.0
-const COAST: f64 = 60.0
-/// Blending after a jump, ms.
-const FADE: f64 = 250.0
+/// The movement goes on for this long (ms) after the last sight, then fades out over about `COAST` ms.
+const CARRY: f64 = 300.0
+const COAST: f64 = 80.0
+/// Errors of the carried place to expect: they grow with the time (m/s) and its square (m/s²).
+const SPEED_ERROR: f64 = 0.02
+const PUSH_ERROR: f64 = 0.1
+/// Blending after a jump, ms: a small one, which happens after every loss, and a large one.
+const FADE: f64 = 100.0
+const FADE_MOST: f64 = 250.0
+/// Errors of the sensors: turning rate (rad/s, and as a share of it) and acceleration (m/s²).
+const RATE_NOISE: f64 = 0.03
+const RATE_SLIP: f64 = 0.02
+const PUSH_NOISE: f64 = 0.3
+/// Turning at this rate (rad/s), half of the acceleration counts.
+const SWING: f64 = 0.8
+/// Speed (m/s) to expect before anything is known about it.
+const SPEED_START: f64 = 0.3
+/// Least error of a mark, pixels, and how many marks all of them together are worth.
+const MARK_LEAST: f64 = 0.15
+const MARKS_WORTH: f64 = 4.0
+/// Share of what the marks say that counts, about perspective and distance.
+const OWN_LENS: f64 = 0.01
+const OWN_DEPTH: f64 = 0.2
+/// A picture this many times further off than expected (squared) is odd.
+const ODD: f64 = 4.0
+/// How fast delay (s) and lens may change, per root of a second.
+const DELAY_DRIFT: f64 = 0.001
+const LENS_DRIFT: f64 = 0.002
+/// Longest time to carry the place on without sensors, ms.
+const BLIND_CARRY: f64 = 40.0
 /// The tracker counts as seen for this long, ms.
 const FRESH: f64 = 150.0
+/// After this long without the tracker nothing is known about the place any more, ms.
+const LOST: f64 = 500.0
 
-/// The state carried on to time `t` by the sensors, without blending.
-pub fn Smooth.predict(s: Smooth, m: Motions, t: f64) -> Pose {
-    let turn = m.between(s.t, t)
-    let q = turn.conjugate().mul(s.q).normalize_or_identity()
-    let dt = (t - s.t).max(0.0 - 50.0)
-    let way = if dt <= CARRY { dt } else { CARRY + COAST * (1.0 - std.f64.exp((CARRY - dt) / COAST)) }
-    Pose.from_eye(q, s.eye.add(s.speed.scale(way)))
+/// How the camera is turned at sensor time `t`.
+fn Smooth.turned(s: Smooth, m: Motions, t: f64) -> math.DQuat {
+    m.between(s.t, t).conjugate().mul(s.q).normalize_or_identity()
 }
 
-/// The pose to draw at time `t`.
-pub fn Smooth.show(s: Smooth, m: Motions, t: f64) -> Pose {
-    let p = s.predict(m, t)
-    let u = (t - s.jump_t) / FADE
+/// Share of the acceleration that counts. The sensor sits some centimetres from the camera: while the phone turns, it
+/// feels the swing around the camera, not the camera's own movement.
+fn trust(rate: math.DVec3) -> f64 { 1.0 / (1.0 + rate.length_sq() / (SWING * SWING)) }
+
+/// Place and speed at sensor time `t`, from the last speed and the accelerometer; stops after a while.
+fn Smooth.moved(s: Smooth, m: Motions, t: f64) -> (math.DVec3, math.DVec3) {
+    let eye = s.eye
+    let speed = s.speed
+    let dt = (t - s.t).max(0.0 - 50.0)
+    if dt <= 0.0 { return (eye.add(speed.scale(dt * 0.001)), speed) }
+    let sensed = m.has_pull(t)
+    let limit = if sensed { CARRY } else { BLIND_CARRY }
+    let end = s.t + dt.min(limit)
+    if sensed {
+        let at = s.t
+        let i = m.index(at)
+        while at < end {
+            let p = m.piece(i, at, end)
+            let step = (p.to - at) * 0.001
+            let pull = s.turned(m, (at + p.to) * 0.5).conjugate().mul_vec3(p.acc).sub(s.pull)
+            pull = pull.scale(if p.known { trust(p.rate) } else { 0.0 })
+            eye = eye.add(speed.scale(step)).add(pull.scale(0.5 * step * step))
+            speed = speed.add(pull.scale(step))
+            if at >= m.list[i].t { i += 1 }
+            at = p.to
+        }
+    } else {
+        eye = eye.add(speed.scale((end - s.t) * 0.001))
+    }
+    if dt > limit {
+        let coast = COAST
+        let left = std.f64.exp((limit - dt) / coast)
+        eye = eye.add(speed.scale(coast * 0.001 * (1.0 - left)))
+        speed = speed.scale(left)
+    }
+    (eye, speed)
+}
+
+/// The place to draw at sensor time `t`: of the way made since the last sight, only what stands out from the error to
+/// expect, separately to the side, up and along the view. Small wrong moves would look worse than none.
+fn Smooth.place_at(s: Smooth, m: Motions, t: f64) -> math.DVec3 {
+    let (eye, _) = s.moved(m, t)
+    let dt = (t - s.t) * 0.001
+    if dt <= 0.0 { return eye }
+    let error = SPEED_ERROR * dt + PUSH_ERROR * dt * dt
+    let way = s.q.mul_vec3(eye.sub(s.eye))
+    let some = math.DVec3 { x: worth(way.x, error), y: worth(way.y, error), z: worth(way.z, error) }
+    s.eye.add(s.q.conjugate().mul_vec3(some))
+}
+
+fn worth(x: f64, error: f64) -> f64 { x * x * x / (x * x + error * error).max(1e-12) }
+
+/// The state carried on to the picture with time `t` by the sensors, without blending.
+fn Smooth.carried(s: Smooth, m: Motions, t: f64) -> Pose {
+    let at = t - s.delay
+    Pose.from_eye(s.turned(m, at), s.place_at(m, at))
+}
+
+/// The estimated lens isn't always the one the page draws with: moves the pose along the line of sight so that it looks
+/// the same through the page's.
+fn Smooth.as_given(s: Smooth, p: Pose) -> Pose {
+    if !(s.focal > 0.0 && s.given > 0.0) { return p }
+    Pose { q: p.q, t: math.DVec3 { x: p.t.x, y: p.t.y, z: p.t.z * s.given / s.focal } }
+}
+
+pub fn Smooth.predict(s: Smooth, m: Motions, t: f64) -> Pose { s.as_given(s.carried(m, t)) }
+
+fn Smooth.blended(s: Smooth, m: Motions, t: f64) -> Pose {
+    let p = s.carried(m, t)
+    let u = (t - s.jump_t) / s.fade
     if u >= 1.0 { return p }
     let x = u.max(0.0)
     let left = 1.0 - x * x * (3.0 - 2.0 * x)
@@ -70,90 +191,184 @@ pub fn Smooth.show(s: Smooth, m: Motions, t: f64) -> Pose {
     Pose.from_eye(q, p.eye().add(s.jump_eye.scale(left)))
 }
 
-/// Takes a new pose; what was shown before fades into it.
-fn Smooth.jump(mut s: Smooth, m: Motions, t: f64, p: Pose, source: Source) {
-    if s.source is .Nothing {
-        s.jump_t = LONG_AGO
-    } else {
-        let old = s.show(m, t)
-        s.jump_q = p.q.conjugate().mul(old.q).normalize_or_identity()
-        s.jump_eye = old.eye().sub(p.eye())
-        s.jump_t = t
-    }
+/// The pose to draw with the picture of time `t`.
+pub fn Smooth.show(s: Smooth, m: Motions, t: f64) -> Pose { s.as_given(s.blended(m, t)) }
+
+/// Starts again at pose `p`; delay, lens and gravity stay as they are.
+fn Smooth.restart(mut s: Smooth, t: f64, p: Pose, source: Source) {
     s.source = source
-    s.t = t
+    s.t = t - s.delay
     s.q = p.q
     s.eye = p.eye()
     s.speed = math.DVec3.ZERO
     s.strange = 0
+    s.odd = 0
+    for i in 0u64..3 {
+        s.doubt.set(i, 0.3)
+        s.doubt.set(3 + i, 0.5)
+        s.doubt.set(6 + i, SPEED_START)
+    }
 }
 
-pub fn Smooth.place(mut s: Smooth, m: Motions, t: f64, p: Pose) {
-    s.jump(m, t, p, .Placed)
+/// What was shown before, `old`, fades into the new state.
+fn Smooth.fade_from(mut s: Smooth, m: Motions, t: f64, old: Pose) {
+    let p = s.carried(m, t)
+    s.jump_q = p.q.conjugate().mul(old.q).normalize_or_identity()
+    s.jump_eye = old.eye().sub(p.eye())
+    s.jump_t = t
+    s.fade = (FADE + 1000.0 * s.jump_eye.length() + 300.0 * vector_of(s.jump_q).length()).min(FADE_MOST)
+}
+
+/// The player put the arena at `p`, as seen through the page's lens.
+pub fn Smooth.place(mut s: Smooth, t: f64, p: Pose) {
+    let at = p
+    if s.focal > 0.0 && s.given > 0.0 { at.t.z = p.t.z * s.focal / s.given }
+    s.restart(t, at, .Placed)
     s.jump_t = LONG_AGO
     s.seen = LONG_AGO
 }
 
-/// How much of a difference to follow: little when it is within the usual noise, nearly all when it is far larger.
-fn gain(diff: f64, noise: f64, least: f64) -> f64 {
-    let r = diff / (3.0 * noise)
-    let sq = r * r
-    (least + (1.0 - least) * sq / (1.0 + sq)).min(0.95)
+/// The lens to measure with: the estimate.
+pub fn Smooth.lens(mut s: Smooth, l: Lens, long: f64) -> Lens {
+    s.given = l.fx / long
+    if !(s.focal > 0.0) { s.focal = s.given }
+    let k = s.focal / s.given
+    Lens { fx: l.fx * k, fy: l.fy * k, ..l }
 }
 
-/// Brings in a pose measured at time `t`. `size` is the tracker's size in pixels, `focal` the lens in pixels.
-pub fn Smooth.measure(mut s: Smooth, m: Motions, t: f64, p: Pose, size: f64, focal: f64) {
-    if !(s.source is .Seen) || t - s.seen > 1000.0 || s.t - t > 2000.0 {
-        s.jump(m, t, p, .Seen)
-        s.seen = t
-        return
-    }
-    // A picture that arrives late says nothing new.
-    if t <= s.t { return }
-    let old = s.predict(m, t)
-    let dist = p.t.length()
-    let sight = p.t.scale(1.0 / dist)
-    let dt = p.t.sub(old.t)
-    let turn = vector_of(p.q.mul(old.q.conjugate()))
-    let gap = t - s.seen
-    let far = turn.length() > 0.35 || dt.length() > 0.2 * dist
-    if far && gap < 400.0 {
-        // Most likely the mirrored pose or a wrong reading: believe it only when it stays.
-        s.strange += 1
-        if s.strange < 4 { return }
-    }
-    if far || gap > FRESH {
-        s.jump(m, t, p, .Seen)
-        s.seen = t
-        return
-    }
-    s.strange = 0
-    let pixel = 0.25f64
-    let depth = dt.dot(sight)
-    let side = dt.sub(sight.scale(depth))
-    let roll = turn.dot(sight)
-    let lean = turn.sub(sight.scale(roll))
+/// True while the turn and the distance are known well enough to look for a smeared tracker.
+pub fn Smooth.may_follow(s: Smooth, t: f64) -> bool { s.source is .Seen && t - s.seen < 350.0 && t - s.clear < 1500.0 }
+
+/// How fast the tracker moves in the picture of time `t`, pixels per ms.
+fn Smooth.sweep(s: Smooth, m: Motions, t: f64, l: Lens) -> math.DVec2 {
+    let at = t - s.delay
+    let p = s.carried(m, t)
+    let (_, speed) = s.moved(m, at)
+    let rate = if m.is_alive(at) { m.rate(at) } else { math.DVec3.ZERO }
+    let step = rate.cross(p.t).add(p.q.mul_vec3(speed)).scale(0.0 - 0.001)
+    l.project(p.t.add(step)).sub(l.project(p.t))
+}
+
+/// Carries state and uncertainty to sensor time `t`.
+fn Smooth.advance(mut s: Smooth, m: Motions, t: f64) {
+    let q = s.turned(m, t)
+    let (eye, speed) = s.moved(m, t)
     let sensed = m.is_alive(t)
-    let least = if sensed { 0.12f64 } else { 0.3 }
-    let g_side = gain(side.length(), pixel * dist / focal, 0.5)
-    let g_depth = gain(depth.abs(), pixel * 1.5 * dist / size, 0.2)
-    let g_roll = gain(roll.abs(), pixel * 3.0 / size, least * 2.0)
-    let g_lean = gain(lean.length(), pixel * 4.0 / size, least)
-    let fix = sight.scale(roll * g_roll).add(lean.scale(g_lean))
-    let q = quat_of(fix).mul(old.q).normalize_or_identity()
-    let at = old.t.add(side.scale(g_side)).add(sight.scale(depth * g_depth))
-    let new = Pose { q, t: at }
-    let step = (t - s.t).max(8.0)
-    let speed = s.speed.scale(std.f64.exp(0.0 - step / 1000.0))
-    speed = speed.add(new.eye().sub(old.eye()).scale(0.2 / step))
-    let most = 0.0015f64
-    let size_now = speed.length()
-    if size_now > most { speed = speed.scale(most / size_now) }
+    let felt = m.has_pull(t)
+    let at = s.t
+    let i = m.index(at)
+    while at < t {
+        let p = if sensed { m.piece(i, at, t) } else { Piece { to: t, rate: math.DVec3.ZERO, acc: math.DVec3.ZERO, known: false } }
+        let dt = (p.to - at) * 0.001
+        let mid = s.turned(m, (at + p.to) * 0.5)
+        let feels = felt && p.known
+        s.doubt.carry(mid, p.rate, if feels { p.acc } else { mid.mul_vec3(s.pull) }, dt)
+        let turn_noise = if p.known { RATE_NOISE * RATE_NOISE * 0.016 } else { 0.1 }
+        let push = PUSH_NOISE + 0.7 * p.rate.length()
+        let push_noise = if feels { push * push * 0.016 } else { 0.1 }
+        // An error of the scale adds up in one direction.
+        let slip = RATE_SLIP * dt
+        let turns: [f64; 3] = [p.rate.x, p.rate.y, p.rate.z]
+        for k in 0u64..3 {
+            s.doubt.add(k, turn_noise * dt + slip * slip * turns[k] * turns[k])
+            s.doubt.add(6 + k, push_noise * dt)
+            s.doubt.add(9 + k, 0.0009 * dt)
+        }
+        s.doubt.add(DELAY, DELAY_DRIFT * DELAY_DRIFT * dt)
+        s.doubt.add(LENS, LENS_DRIFT * LENS_DRIFT * dt)
+        if sensed && at >= m.list[i].t { i += 1 }
+        at = p.to
+    }
     s.q = q
-    s.eye = new.eye()
+    s.eye = eye
     s.speed = speed
     s.t = t
+}
+
+/// Brings in a picture with time `t`; `n` marks lie `error` pixels off.
+pub fn Smooth.measure(mut s: Smooth, m: Motions, t: f64, sight: Sight, n: u64, error: f64, clear: bool) {
+    let p = sight.pose
+    let old = s.blended(m, t)
+    let nothing = s.source is .Nothing
+    let first = !(s.source is .Seen)
+    let gap = t - s.seen
+    let fresh = first || gap > LOST || s.t - t > 2000.0
+    if !fresh {
+        let at = t - s.delay
+        // A picture that arrives late says nothing new.
+        if at <= s.t { return }
+        let now = s.carried(m, t)
+        let dist = p.t.length()
+        let turned = vector_of(p.q.mul(now.q.conjugate())).length() > 0.35
+        if turned || p.t.distance(now.t) > 0.2 * dist {
+            // Most likely the mirrored pose or a wrong reading: believe it only when it stays. After a while without a
+            // sight only the turn is still sure enough to say so.
+            s.strange += 1
+            if s.strange < 4 && gap < if turned { 400.0 } else { FRESH } { return }
+            fresh = true
+        }
+    }
+    s.strange = 0
+    if fresh { s.restart(t, p, .Seen) } else { s.advance(m, t - s.delay) }
+    // The marks' errors are alike, so all together are worth only a few.
+    let sigma = error.max(MARK_LEAST)
+    let weight = 1.0 / (sigma * sigma * (n.to_f64() / MARKS_WORTH).max(1.0))
+    s.learn(m, (if clear { sight.humbled(OWN_LENS, OWN_DEPTH) } else { sight }).scaled(weight))
     s.seen = t
+    if clear { s.clear = t }
+    if nothing { return }
+    if fresh || gap > FRESH { s.fade_from(m, t, old) }
+}
+
+/// The delay known from an earlier time, ms.
+pub fn Smooth.know_delay(mut s: Smooth, delay: f64) {
+    s.delay = delay.max(DELAY_LEAST).min(DELAY_MOST)
+    s.doubt.set(DELAY, 0.006)
+}
+
+/// The focal length as a share of the picture's long side, or 0 while it isn't known to about 3%.
+pub fn Smooth.known_lens(s: Smooth) -> f64 {
+    if s.source is .Seen && s.doubt.sigma(LENS) < 0.03 { s.focal } else { 0.0 }
+}
+
+fn Smooth.learn(mut s: Smooth, m: Motions, weighed: Sight) {
+    let at = Pose.from_eye(s.q, s.eye)
+    let turn = vector_of(at.q.mul(weighed.pose.q.conjugate()))
+    let shift = at.t.sub(weighed.pose.t)
+    let off: [f64; 7] = [turn.x, turn.y, turn.z, shift.x, shift.y, shift.z, 0.0]
+    let rate = if m.is_alive(s.t) { m.rate(s.t) } else { math.DVec3.ZERO }
+    let l = Link.of(at, s.speed, rate)
+    let .Some(look) = s.doubt.learn(l, weighed, off, false) else { return }
+    let k = look.surprise / ODD
+    let w = weighed
+    if k > 1.0 {
+        // Much further off than expected. Once it is a bad reading, blurred or half covered by a reflection, and counts
+        // less; when it stays, something moves in a way the sensors don't tell, and the picture is right.
+        s.odd += 1
+        if s.odd < 3 { w = w.scaled(1.0 / k) } else { s.doubt.widen(9, k.min(100.0).sqrt()) }
+    } else {
+        s.odd = 0
+    }
+    let .Some(c) = s.doubt.learn(l, w, off, true) else { return }
+    let x = c.x
+    for i in 0..N {
+        // Cannot happen with sound numbers; the next picture starts afresh.
+        if !std.f64.is_finite(x[i]) || !std.f64.is_finite(s.doubt.sigma(i)) {
+            let given = s.given
+            s = Smooth.new()
+            s.given = given
+            return
+        }
+    }
+    s.q = quat_of(math.DVec3 { x: x[0], y: x[1], z: x[2] }).mul(s.q).normalize_or_identity()
+    s.eye = s.eye.add(math.DVec3 { x: x[3], y: x[4], z: x[5] })
+    s.speed = s.speed.add(math.DVec3 { x: x[6], y: x[7], z: x[8] })
+    let most = 1.5f64
+    if s.speed.length() > most { s.speed = s.speed.scale(most / s.speed.length()) }
+    s.pull = s.pull.add(math.DVec3 { x: x[9], y: x[10], z: x[11] })
+    // The state keeps its time on the sensors' clock; the picture turns out to be a little before or after it.
+    s.delay = (s.delay + x[12] * 1000.0).max(DELAY_LEAST).min(DELAY_MOST)
+    s.focal = (s.focal * std.f64.exp(x[13].max(0.0 - 0.1).min(0.1))).max(0.3).min(3.0)
 }
 
 /// 0 no pose, 1 the tracker was seen just now, 2 carried on by the sensors.

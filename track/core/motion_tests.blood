@@ -1,0 +1,199 @@
+namespace track
+
+/// A phone in a restless hand: turning up and down and sideways, moving by `sway` metres to each side.
+@derive(Copy)
+struct Hand {
+    turn: f64 = 0.12
+    sway: f64 = 0.05
+    /// Errors of the acceleration, camera axes.
+    bias: math.DVec3 = math.DVec3.ZERO
+    /// The pictures show the world this much earlier than their time, ms.
+    late: f64 = 0.0
+    /// The lens the page believes in, against the true one.
+    lens: f64 = 1.0
+    sensors: bool = true
+}
+
+priv fn Hand.view(h: Hand, t: f64) -> sim.View {
+    let s = t * 0.001
+    let v = sim.look(0.5, 48.0, 0.0, 3.0, ORIGIN)
+    let up = h.turn * (s * 3.1).sin()
+    let side = h.turn * (s * 2.3 + 1.0).sin()
+    let q = quat_of(math.DVec3 { x: up, y: side, z: 0.04 * (s * 1.7).sin() }).mul(v.q).normalize_or_identity()
+    let swing = math.DVec3 { x: h.sway * (s * 2.9).sin(), y: h.sway * 0.3 * (s * 2.1).sin(), z: h.sway * 0.4 * (s * 1.9).cos() }
+    let eye = v.q.conjugate().mul_vec3(v.t).neg().add(swing)
+    sim.View { q, t: q.mul_vec3(eye).neg() }
+}
+
+/// Feeds the sensors at time `t` with what this hand does.
+priv fn Hand.feel(h: Hand, mut c: Camera, t: f64) {
+    let a = as_pose(h.view(t - 2.0))
+    let b = as_pose(h.view(t))
+    let d = as_pose(h.view(t + 2.0))
+    let rate = vector_of(a.q.mul(d.q.conjugate())).scale(1000.0 / 4.0)
+    let push = a.eye().add(d.eye()).sub(b.eye().scale(2.0)).scale(1.0 / 0.000004)
+    let acc = b.q.mul_vec3(push.add(math.DVec3 { x: 0.0, y: 9.81, z: 0.0 })).add(h.bias)
+    c.tracker.motions.add(t, rate, acc)
+}
+
+priv fn Hand.guess(h: Hand) -> Lens { Lens { fx: FX * h.lens, fy: FX * h.lens, ..test_lens() } }
+
+/// Runs from `from` to `to` (ms) with 60 readings and 30 pictures a second; with `hidden` there is no tracker.
+priv fn Hand.run(h: Hand, mut c: Camera, from: f64, to: f64, hidden: bool, smear: f64) {
+    let i = (from / 1000.0 * 60.0 + 0.5).to_u64()
+    while i.to_f64() * 1000.0 / 60.0 < to {
+        let t = i.to_f64() * 1000.0 / 60.0
+        if h.sensors { h.feel(mut c, t) }
+        if i % 2 == 0 {
+            let s = sim.Scene { move_x: smear, ..scene(0, if hidden { 9 } else { 1 }, i + 1) }
+            s.render(h.view(t - h.late), mut c.canvas, mut c.gray)
+            let found = c.tracker.frame(c.gray, 640, 480, h.guess(), t, mut c.out)
+            assert found != hidden
+        }
+        i += 1
+    }
+}
+
+/// How far from its true place the tracker's middle would be drawn, pixels, in the picture of time `t`.
+priv fn Hand.off(h: Hand, c: Camera, t: f64) -> f64 {
+    let at = h.guess().project(shown(c, t).t)
+    let v = h.view(t - h.late)
+    at.distance(test_lens().project(v.t))
+}
+
+/// The largest error of all pictures in the `length` ms after `from`, without the tracker.
+priv fn Hand.lose(h: Hand, mut c: Camera, from: f64, length: f64) -> f64 {
+    let worst = 0.0f64
+    let t = from
+    while t < from + length {
+        h.run(mut c, t, t + 30.0, true, 0.0)
+        worst = worst.max(h.off(c, t))
+        t += 1000.0 / 30.0
+    }
+    worst
+}
+
+test "the delay of the pictures is found while turning" {
+    for late in [0.0f64, 35.0, 70.0] {
+        let h = Hand { late, turn: 0.2 }
+        let c = camera_new()
+        h.run(mut c, 0.0, 4000.0, false, 0.0)
+        assert (c.tracker.value(0) - late).abs() < 5.0
+        assert c.tracker.value(1) < 5.0
+        assert h.lose(mut c, 4000.0, 200.0) < 12.0
+    }
+}
+
+test "without turning the delay stays where the page put it" {
+    let h = Hand { late: 35.0, turn: 0.0, sway: 0.0 }
+    let c = camera_new()
+    c.tracker.hint(0, 50.0)
+    h.run(mut c, 0.0, 2000.0, false, 0.0)
+    assert (c.tracker.value(0) - 50.0).abs() < 5.0
+    // Kept within bounds.
+    c.tracker.hint(0, 1e9)
+    assert c.tracker.value(0) == 150.0
+    c.tracker.hint(0, std.f64.NAN)
+    assert c.tracker.value(0) == 150.0
+}
+
+test "the lens is found while turning, also when the phone moves" {
+    for lens in [0.88f64, 1.15] {
+        let h = Hand { late: 35.0, turn: 0.2, lens, bias: math.DVec3 { x: 0.1, y: 0.2, z: 0.1 } }
+        let c = camera_new()
+        h.run(mut c, 0.0, 5000.0, false, 0.0)
+        assert c.out[14] > 0.0
+        assert (c.out[14].to_f64() / FX - 1.0).abs() < 0.05
+        // Drawn with the page's lens, it still lies on the tracker.
+        assert h.off(c, 4966.6) < 1.5
+    }
+}
+
+test "without sensors neither delay nor lens is claimed" {
+    let h = Hand { sensors: false }
+    let c = camera_new()
+    h.run(mut c, 0.0, 2000.0, false, 0.0)
+    assert c.out[14] == 0.0
+    assert c.tracker.value(1) > 8.0
+    assert h.off(c, 1966.6) < 1.5
+}
+
+test "a short loss while moving: the arena goes on with the tracker, also with a wrong accelerometer" {
+    let sum = 0.0f64
+    let still = 0.0f64
+    for k in 0u64..6 {
+        let h = Hand { late: 35.0, sway: 0.09, bias: math.DVec3 { x: 0.2, y: 0.0 - 0.3, z: 0.2 } }
+        let c = camera_new()
+        let t = 2000.0 + (k * 200).to_f64()
+        h.run(mut c, 0.0, t, false, 0.0)
+        let before = as_pose(h.view(t - 35.0))
+        let e = h.lose(mut c, t, 230.0)
+        sum += e
+        // What the error would be if the camera only turned.
+        let v = as_pose(h.view(t + 200.0 - 35.0))
+        still += test_lens().project(Pose.from_eye(v.q, before.eye()).t).distance(test_lens().project(v.t))
+        assert e < 25.0
+    }
+    assert sum < still * 0.4
+}
+
+test "a long loss: the arena stops instead of flying away" {
+    let h = Hand { sway: 0.09, bias: math.DVec3 { x: 0.4, y: 0.4, z: 0.4 } }
+    let c = camera_new()
+    h.run(mut c, 0.0, 2000.0, false, 0.0)
+    let _ = h.lose(mut c, 2000.0, 2500.0)
+    assert as_pose(h.view(2000.0)).eye().distance(shown(c, 4400.0).eye()) < 0.2
+}
+
+test "sensors that stop: the pictures alone go on" {
+    let h = Hand { late: 35.0 }
+    let c = camera_new()
+    h.run(mut c, 0.0, 1500.0, false, 0.0)
+    let deaf = Hand { sensors: false, ..h }
+    deaf.run(mut c, 1500.0, 3000.0, false, 0.0)
+    assert h.off(c, 2966.6) < 2.0
+    let _ = deaf.lose(mut c, 3000.0, 1000.0)
+    assert as_pose(h.view(2965.0)).eye().distance(shown(c, 3966.6).eye()) < 0.05
+    // And they come back.
+    h.run(mut c, 4000.0, 5000.0, false, 0.0)
+    assert h.off(c, 4966.6) < 1.5
+}
+
+test "a smeared tracker is followed when the page asks for it, and nothing else is taken for it" {
+    let h = Hand { late: 35.0, turn: 0.05 }
+    let c = camera_new()
+    c.tracker.hint(1, 1.0)
+    h.run(mut c, 0.0, 1500.0, false, 0.0)
+    let smeared: u32 = 0
+    for i in 0u64..10 {
+        let t = 1500.0 + (i * 2).to_f64() * 1000.0 / 60.0
+        h.feel(mut c, t - 1000.0 / 60.0)
+        h.feel(mut c, t)
+        // A fast jerk: 22 pixels while the shutter is open.
+        let s = sim.Scene { move_x: 22.0, ..scene(0, 1, i + 1) }
+        if take(mut c, s, h.view(t - 35.0), t) { smeared += c.out[15].to_u32() }
+        assert h.off(c, t) < 5.0
+    }
+    assert smeared >= 6
+    // The tracker gone, among other things.
+    for i in 0u64..20 {
+        let t = 1833.4 + i.to_f64() * 33.3
+        let s = sim.Scene { clutter: 20, ..scene(0, 9, i + 1) }
+        assert !take(mut c, s, h.view(t - 35.0), t)
+        assert c.out[15] == 0.0
+    }
+}
+
+test "no allocation while following a smeared tracker" {
+    let h = Hand { late: 35.0, turn: 0.05 }
+    let c = camera_new()
+    c.tracker.hint(1, 1.0)
+    h.run(mut c, 0.0, 1000.0, false, 0.0)
+    for i in 0u64..6 {
+        let t = 1000.0 + (i * 2).to_f64() * 1000.0 / 60.0
+        h.feel(mut c, t)
+        let s = sim.Scene { move_x: 22.0, ..scene(0, if i < 3 { 1 } else { 9 }, i + 1) }
+        s.render(h.view(t - 35.0), mut c.canvas, mut c.gray)
+        assert frame_without_allocating(mut c.tracker, c.gray, t, mut c.out) == (i < 3)
+    }
+}

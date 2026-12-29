@@ -49,3 +49,16 @@ pub fn trk_pose(h: u64, t_ms: f64, mut out: [f32]) -> u32 {
 pub fn trk_place(h: u64, view: [f32], t_ms: f64) {
     let _ = std.hot.try_with_box_mut<Tracker, ()>(h) { k => k.place(view, t_ms) }
 }
+
+@export("trk_hint")
+pub fn trk_hint(h: u64, what: u32, value: f32) {
+    let _ = std.hot.try_with_box_mut<Tracker, ()>(h) { k => k.hint(what, value.to_f64()) }
+}
+
+@export("trk_value")
+pub fn trk_value(h: u64, what: u32) -> f32 {
+    let .Some(k) = std.hot.try_box_take<Tracker>(h) else { return 0.0 }
+    let v = k.value(what).to_f32()
+    let _ = std.hot.try_box_put(h, move k)
+    v
+}
