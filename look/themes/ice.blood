@@ -81,6 +81,53 @@ fn ice_arena(a: shape.Arena, mut m: shape.Mesh) {
     m.prism(shape.rounded(a.wide + out, a.long + out, a.corner + out, steps), 0.0, 0.0,
         shape.Block { low: -0.2, high: -0.165, bevel: 0.006, side: m.color })
     lamps(a, mut m)
+    ice_left(a, mut m)
+}
+
+const ICE_SNOW: u32 = 0
+const ICE_PUCK: u32 = 1
+const ICE_STICK: u32 = 2
+
+/// On the stand: snow that the machine shaved off and threw out, a stick and a puck or two.
+fn ice_left(a: shape.Arena, mut m: shape.Mesh) {
+    let kinds: Vec<shape.Kind> = [
+        shape.Kind { what: ICE_SNOW, reach: 0.05, often: 2.0, leads: true, under: 0.7 },
+        shape.Kind { what: ICE_PUCK, reach: 0.032, often: 0.7, most: 4, leads: true },
+        shape.Kind { what: ICE_STICK, reach: 0.09, often: 0.6, most: 2, leads: true },
+    ]
+    let far = (a.corner + a.room * 0.55) * 0.7071
+    let taken: Vec<shape.Disc> = []
+    if a.room >= 0.11 {
+        for q in [(1.0f32, 1.0f32), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)] {
+            taken.push(shape.Disc { x: q.0 * (a.wide - a.corner + far), z: q.1 * (a.long - a.corner + far), r: 0.055 })
+        }
+    }
+    for l in a.scatter(shape.Scatter { seed: 12, from: 0.062, room: a.room - 0.03, most: 4, round: true }, kinds, taken) {
+        m.place(shape.Frame { move_by: shape.at(l.x, -0.035, l.z), turn: l.turn, scale: l.size })
+        match l.what {
+            ICE_PUCK => {
+                m.ink(shape.color(0x22252c), shape.MATT, 0.0)
+                m.lathe([shape.ring(0.028, 0.0), shape.ring(0.028, 0.013), shape.ring(0.026, 0.015), shape.ring(0.0, 0.015)], m.pick(8, 10, 14), 0.0)
+            }
+            ICE_STICK => {
+                m.ink(shape.color(0xc89a5c), shape.MATT, 0.0)
+                m.tube([shape.at(-0.08, 0.006, 0.0), shape.at(0.062, 0.006, 0.0)], 0.005, 0.005, m.pick(3, 4, 6))
+                m.ink(shape.color(0x2b303a), shape.MATT, 0.0)
+                m.tube([shape.at(0.06, 0.006, 0.0), shape.at(0.082, 0.007, 0.022)], 0.007, 0.006, m.pick(3, 4, 6))
+            }
+            _ => {
+                m.ink(shape.color(0xeaf2fa), shape.MATT, 0.0)
+                // Heaps that run together.
+                for (x, z, k) in [(0.0f32, 0.0f32, 1.0f32), (0.026, 0.012, 0.7), (-0.024, 0.016, 0.55), (0.012, -0.026, 0.45)] {
+                    m.place(shape.Frame { move_by: shape.at(l.x + (x * std.f32.cos(l.turn) + z * std.f32.sin(l.turn)) * l.size, -0.036,
+                        l.z + (z * std.f32.cos(l.turn) - x * std.f32.sin(l.turn)) * l.size), scale: l.size * k })
+                    m.lathe([shape.ring(0.05, 0.0), shape.ring(0.031, 0.015), shape.ring(0.0, 0.027)],
+                        m.pick(7, 8, 10), 0.0)
+                }
+            }
+        }
+        m.place_back()
+    }
 }
 
 /// Low lamps on the stand, in the four bends.
@@ -181,5 +228,10 @@ vec3 surface(int m, vec3 N, vec3 v) {
   }
   return lit(mix(c, S(.95, .76, .19), step(p.y, .022) * step(abs(N.y), .5)), N, s, a) + (window(q) * .35 + fres(N, v) * .2) * mix(1., .5, dark);
 }
-vec3 spill(vec2 p) { return S(.6, .75, 1.) * .1 * exp(-max(0., edge(p) - .2) * 4.) * dark; }
+vec3 spill(vec2 p) { return S(.6, .75, 1.) * .045 * exp(-max(0., edge(p) - .2) * 4.) * dark; }
+float foot(vec2 p) { return beyond(p) - full.w; }
+vec4 strew(vec2 p) { // frost creeping out over the table, and a few wet drops
+  float d = foot(p), n = bumps(p * .4 + .1).r, far = .2 * smoothstep(.4, .62, n) + .015, k = smoothstep(far, 0., d + (bumps(p * 1.6).g - .5) * .5 * far);
+  return vec4(S(.83, .89, .95), max(k * .5 * (.5 + bumps(p * 1.1).a), thin(p, d, .2) * .7));
+}
 "#

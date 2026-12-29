@@ -5,6 +5,7 @@ only hands the bytes to WebGL; shaders are GLSL.
 
 - `shape/`, a package that knows no theme: a mesh builder (`lathe`, `prism`, `box`, `ball`, `tube`, `card`, and `sweep`,
   `bar`, `cap` along an edge) and calculated surfaces (`Grain`, `Chance`).
+- `shape/scatter.blood`: strews decoration around the arena as by chance, see "Around the arena".
 - `marbles/`: the balls, 16 kinds of marble. `kinds.blood` is the list, `pattern.blood` what their pictures are made of.
 - `themes/`: one file for each theme, the list of them (`theme.blood`), plain shapes for all kinds of things (`plain.blood`).
 - `wasm/`: the exports. `./build.sh` writes `web/wasm/look.wasm`; `blood test` tests `shape`.
@@ -56,7 +57,7 @@ vec3 spill(vec2 p) { return vec3(0.); }
   shrinks. The visible outside must lie at `out` 0, because there a ball falls. `step` gives a place beyond the edge,
   `high_step` one on a thing, at a share of its half height. Everything else stays where it is.
 - **Around it**: below `LOW`, within `a.room` beyond the full size. What stands lower than the platform may use the
-  corners of a round arena.
+  corners of a round arena. How to fill it: "Around the arena".
 - **Things**: `thing(kind, m)` builds the kinds it wants and returns `false` for the others, which get a plain shape in the
   theme's `main`, `trim` and `glow`. A thing is built once and fits every size: use `m.edge()`.
 - **Materials**: `MATT`, `GLOSS`, `GLOW`, `OWNER` (glowing in the owner's colour, or a clock), `OWNED` (solid in that
@@ -89,6 +90,28 @@ vec3 spill(vec2 p) { return vec3(0.); }
 - **Pictures**: the settings are the names of the controls in `look.html` (`theme`, `long`, `corner`, `things` as listed
   there, `dark`, `shrink`, `walls`, `balls`, `size`), and `yaw`, `pitch`, `dist`, `room` (metres), `aim`, `wide`.
 
+## Around the arena
+The user wants arenas that belong to the real table: not arranged, not much of it, rather three good spots than twenty dots.
+- **`a.scatter(shape.Scatter { seed, from, room, apart, most }, kinds, taken)`** gives the places: a cluster for every `apart` of
+  edge with up to `most` things, unequal gaps, and the same for the same seed on every phone. It fits every shape: a longer
+  edge gets more, a large arena wider gaps (`a.coarse()`) and so no dearer picture. `round` for a plate, which has no corners to fill. `from` to `room` is the free table beyond the edge (after a tray; before a rim), `taken` are circles where
+  something stands. What finds no room is made smaller, below 0.4 of its size it is left out.
+- **A `shape.Kind`** has the caller's number `what`, its radius `reach`, how `often`, the `most` of it, whether it `leads` (is
+  large enough to begin a cluster), and how often it `leans` on the slab or a neighbour, lies half `under` the slab, or on
+  its `rim`. Never place decoration in even steps; `a.walk(apart)` is only for lines, such as a fence, and those have gaps.
+- **For each place** `m.lay(a, l, y)`, then build around 0 with `l.size` and the turn done, then `m.place_back()`. `l.way` is
+  `FREE`, `LEANS` (on the slab, which is at `-z`), `ON_THING` (the thing is at `-z`), `UNDER`, or `RIM` (give the platform's height
+  as `y`). What leans on the slab or lies on its rim goes with it while the arena shrinks. `l.odd` is a number for colours.
+- **What touches the table** gets `m.shade(hx, hz, strength)`, a soft shadow at its foot, and `m.stain(colour, x, z, hx, hz,
+  strength)`, a patch of dust or earth. Both are painted into the picture of the table beforehand, so they cost nothing later.
+- **`vec4 strew(vec2 p)`** in the shader, if there is one: dust, crumbs or frost on the table, colour and cover, lit as the room
+  is. `thin(p, d, far)` gives a cover that thins out unevenly; `beyond(p)` is the distance from the arena at its full size,
+  `outside(p, half sizes, corner)` that from any plate, `full` is half the full width and length, the corner and the free table.
+  **`float foot(vec2 p)`**, if there is one: the distance from what stands on the table (a plate, a block), for the shadow at its foot.
+- **In a dark room** `lit` makes all that lies below the platform's top as dark as the table. Only lamps and neon may shine there:
+  add their light to what `lit` gives, and keep `spill` for them.
+- `look.html#table=1` puts a computed wooden table under it. Look from above, from a player's eye and close up, light and dark.
+
 ## How to add a kind of marble
 One entry in `all()` of `marbles/kinds.blood`. There are always 16, and the place in the list is the number in messages and in
 what phones remember: so a new kind takes the place of an old one. Then `./build.sh`, `blood test`, and look at it.
@@ -109,6 +132,8 @@ fn belt(p: shape.Point) -> Spot { Spot { white: cut(0.25 - std.f32.abs(p.y)) } }
 - `vanes: 2` to `4` are blades around the upright axis instead of a picture (`inside: plain`), with `bend`; `turns` gives every
   other one the second colour.
 - `second` is replaced by `other` for a player whose own colour is too much like it. `shimmer`, `sparkle`, `metal`: 0 to 1.
+- From every side about a third of the ball shows the player's colour (a test counts it): little white over all, and with
+  `vanes` a `tint` of at least 0.9, because from above one sees nearly only glass.
 - Rolling has to show from every side: no kind without marks.
 - The own ball has a white rim, whatever its kind; a heavy one a cage of steel. `BALL_FS` in `look-shaders.js` does that.
 

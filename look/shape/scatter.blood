@@ -1,0 +1,314 @@
+namespace shape
+
+// Decoration around the arena, strewn as by chance but the same on every phone: a few loose clusters with long empty
+// stretches between them, never a row. What the things are is up to who asks.
+
+/// How a thing lies: by itself; leaning towards what is behind it (against its z), the slab or another thing; half under
+/// the slab; or on the slab itself, close to its rim.
+pub const FREE: u32 = 0
+pub const LEANS: u32 = 1
+pub const UNDER: u32 = 2
+pub const RIM: u32 = 3
+/// As `LEANS`, but against another thing.
+pub const ON_THING: u32 = 4
+
+/// One kind of thing that may lie there.
+@derive(Copy)
+pub struct Kind {
+    /// The caller's own number for it.
+    pub what: u32
+    /// Radius of the circle it needs, at size 1.
+    pub reach: f32
+    /// How often against the others.
+    pub often: f32 = 1.0
+    /// No more of them than this in all.
+    pub most: u32 = 99
+    /// Large enough to begin a cluster; the others gather around such a one.
+    pub leads: bool = false
+    /// How often, 0 to 1, it lies in one of the other ways.
+    pub leans: f32 = 0.0
+    pub under: f32 = 0.0
+    pub rim: f32 = 0.0
+}
+
+/// How they are strewn.
+@derive(Copy)
+pub struct Scatter {
+    pub seed: u32
+    /// Where the free table begins and ends, beyond the edge of the arena.
+    pub from: f32 = 0.0
+    pub room: f32
+    /// Length of edge for each cluster; more on a large arena, as `coarse` says, so that it costs no more.
+    pub apart: f32 = 2.1
+    /// Things in the largest cluster.
+    pub most: u32 = 4
+    /// The free table ends all around as far from the edge, like a plate; else it is a box and has room in its corners.
+    pub round: bool = false
+}
+
+/// A circle on the table where something is already.
+@derive(Copy)
+pub struct Disc {
+    pub x: f32
+    pub z: f32
+    pub r: f32
+}
+
+/// A thing and its place. Its x and z are free to turn: `turn` brings its z there, for one that leans away from what
+/// holds it.
+@derive(Copy)
+pub struct Lying {
+    pub what: u32
+    pub way: u32 = 0
+    pub x: f32
+    pub z: f32
+    pub turn: f32
+    pub size: f32
+    /// Any number, for colours and the like.
+    pub odd: u32
+    /// The nearest place on the edge.
+    pub edge: Station
+}
+
+/// Never more clusters than this, whatever is asked for.
+const MOST_CLUSTERS: u32 = 16
+
+/// Half the sizes of the arena.
+fn Arena.half(a: Arena) -> Flat { flat(a.wide, a.long) }
+
+/// Where a station of the edge is while the arena has its full size.
+pub fn Arena.full(a: Arena, s: Station) -> Flat {
+    let h = a.half()
+    flat(s.fx * (h.x - a.corner) + s.ux * a.corner, s.fz * (h.y - a.corner) + s.uz * a.corner)
+}
+
+fn share_of(v: f32, all: f32) -> f32 { if all > 0.000_1 { std.f32.clamp(v / all, -1.0, 1.0) } else { 0.0 } }
+
+/// The nearest station of the edge, for a place outside or close to it.
+pub fn Arena.nearest(a: Arena, x: f32, z: f32) -> Station {
+    let h = a.half()
+    let ix = h.x - a.corner
+    let iz = h.y - a.corner
+    let sx: f32 = if x < 0.0 { -1.0 } else { 1.0 }
+    let sz: f32 = if z < 0.0 { -1.0 } else { 1.0 }
+    let dx = x.abs() - ix
+    let dz = z.abs() - iz
+    if dx > 0.0 && dz > 0.0 {
+        let far = std.f32.hypot(dx, dz).max(0.000_001)
+        return Station { fx: sx, fz: sz, ux: sx * dx / far, uz: sz * dz / far }
+    }
+    if dx > dz { Station { fx: sx, fz: share_of(z, iz), ux: sx, uz: 0.0 } } else {
+        Station { fx: share_of(x, ix), fz: sz, ux: 0.0, uz: sz }
+    }
+}
+
+/// Places along the edge, each so far from the one before, all around: for lines such as a fence. Farther on a
+/// large arena, as `coarse` says.
+pub fn Arena.walk(a: Arena, apart: f32) -> Vec<Station> {
+    let way = a.around(0.04)
+    let length = a.girth(way)
+    let n = std.num.clamp((length / (apart.max(0.05) * a.coarse())).to_u32(), 4, 400)
+    let out: Vec<Station> = Vec.with_capacity(n.to_u64())
+    for k in 0..n {
+        out.push(a.along(way, (k.to_f32() + 0.5) / n.to_f32() * length))
+    }
+    out
+}
+
+/// Length of the edge.
+fn Arena.girth(a: Arena, way: Vec<Station>) -> f32 {
+    let sum: f32 = 0.0
+    for i in 1..way.len() {
+        let p = a.full(way[i - 1])
+        let q = a.full(way[i])
+        sum += std.f32.hypot(q.x - p.x, q.y - p.y)
+    }
+    sum
+}
+
+/// The place on the edge so far along it.
+fn Arena.along(a: Arena, way: Vec<Station>, far: f32) -> Station {
+    let gone: f32 = 0.0
+    for i in 1..way.len() {
+        let p = a.full(way[i - 1])
+        let q = a.full(way[i])
+        let piece = std.f32.hypot(q.x - p.x, q.y - p.y)
+        if gone + piece >= far && piece > 0.0 {
+            let t = (far - gone) / piece
+            return a.nearest(p.x + (q.x - p.x) * t, p.y + (q.y - p.y) * t)
+        }
+        gone += piece
+    }
+    way[0]
+}
+
+/// Strews things around the arena. `taken` is what stands there already.
+pub fn Arena.scatter(a: Arena, how: Scatter, kinds: Vec<Kind>, taken: Vec<Disc>) -> Vec<Lying> {
+    let out: Vec<Lying> = []
+    let c = Chance { state: how.seed * 7919 + 17 }
+    for _ in 0u32..4 {
+        let _ = c.next()
+    }
+    let used: Vec<Disc> = []
+    for d in taken {
+        used.push(d)
+    }
+    let count: Vec<u32> = []
+    for _ in kinds {
+        count.push(0)
+    }
+    let way = a.around(0.04)
+    let length = a.girth(way)
+    let n = std.num.clamp((length / (how.apart.max(0.2) * a.coarse()) + 0.5).to_u32(), 2, MOST_CLUSTERS)
+    // Unequal gaps: a short one now and then, and long empty stretches.
+    let gaps: Vec<f32> = []
+    let all: f32 = 0.0
+    for _ in 0..n {
+        let g = c.next()
+        let gap = 0.35 + 1.9 * g * g
+        gaps.push(gap)
+        all += gap
+    }
+    let at_ = c.next() * length
+    for k in 0..n {
+        at_ += gaps[k.to_u64()] / all * length
+        if at_ >= length { at_ -= length }
+        // The first is the largest, the next a single thing, the others as it comes.
+        let many = if k == 0 { how.most } else if k == 1 { 1 } else { 1 + (c.next() * how.most.to_f32()).to_u32() }
+        let from = used.len()
+        for i in 0..std.num.max(many, 1) {
+            for _ in 0u32..24 {
+                if a.try_one(how, kinds, mut c, mut count, mut used, mut out, at_, way, length, from) { break }
+            }
+            if i == 0 && used.len() == from { break }
+        }
+    }
+    out
+}
+
+/// One attempt to lay a thing: near `far` along the edge, or beside one of the cluster that begins at `from`.
+fn Arena.try_one(a: Arena, how: Scatter, kinds: Vec<Kind>, mut c: Chance, mut count: Vec<u32>, mut used: Vec<Disc>, mut out: Vec<Lying>,
+    far: f32, way: Vec<Station>, length: f32, from: u64) -> bool {
+    let first = from == used.len()
+    let which = pick(kinds, count, first, mut c)
+    if which >= kinds.len() { return false }
+    let kind = kinds[which]
+    // Less free table, smaller things; what would be tiny is left out.
+    let fits = (how.room - how.from) * 0.5 / kind.reach.max(0.001)
+    if fits < 0.4 { return false }
+    let size = (0.8 + 0.45 * c.next()).min(fits)
+    let r = kind.reach * size
+    let chance = c.next()
+    let way_ = if chance < kind.rim { RIM } else if chance < kind.rim + kind.under { UNDER } else if chance < kind.rim + kind.under + kind.leans { LEANS } else { FREE }
+    let turn = c.next() * std.f32.TAU
+    let x: f32 = 0.0
+    let z: f32 = 0.0
+    let held = false
+    if first || way_ == RIM || way_ == UNDER || (way_ == LEANS && c.next() < 0.5) {
+        let t = far + (c.next() - 0.5) * (if first { 0.0 } else { 0.7 })
+        let s = a.along(way, if t < 0.0 { t + length } else if t >= length { t - length } else { t })
+        let p = a.full(s)
+        let u = c.next()
+        let off = match way_ {
+            RIM => -r - 0.015 - 0.08 * u,
+            UNDER => how.from + r * (0.1 + 0.4 * u),
+            LEANS => how.from + r + 0.002,
+            _ => how.from + r + 0.012 + u * u * how.room,
+        }
+        x = p.x + s.ux * off
+        z = p.y + s.uz * off
+        if way_ == LEANS {
+            held = true
+            turn = std.f32.atan2(s.ux, s.uz)
+        }
+    } else {
+        // Beside one that lies there already, most of them close.
+        let near = used[from + (c.next() * (used.len() - from).to_f32()).to_u64()]
+        let (s, k) = std.f32.sin_cos(c.next() * std.f32.TAU)
+        let u = c.next()
+        let apart = (near.r + r) * (if way_ == LEANS { 1.0 } else { 1.02 + 1.1 * u * u })
+        x = near.x + k * apart
+        z = near.z + s * apart
+        if way_ == LEANS { turn = std.f32.atan2(k, s) }
+    }
+    if !a.free(how, way_, x, z, r, used) { return false }
+    // Leaning on another thing, it must not hang on the slab.
+    let edge = a.nearest(x, z)
+    used.push(Disc { x, z, r })
+    count[which] = count[which] + 1
+    out.push(Lying { what: kind.what, way: if way_ == LEANS && !held { ON_THING } else { way_ }, x, z, turn, size, odd: (c.next() * 65_536.0).to_u32(), edge })
+    true
+}
+
+
+/// A kind by chance; its number is too high when there is none left.
+fn pick(kinds: Vec<Kind>, count: Vec<u32>, first: bool, mut c: Chance) -> u64 {
+    let sum: f32 = 0.0
+    for i in 0..kinds.len() {
+        if (!first || kinds[i].leads) && count[i] < kinds[i].most { sum += kinds[i].often }
+    }
+    let left = c.next() * sum
+    for i in 0..kinds.len() {
+        if (first && !kinds[i].leads) || count[i] >= kinds[i].most { continue }
+        left -= kinds[i].often
+        if left < 0.0 { return i }
+    }
+    kinds.len()
+}
+
+/// Whether a circle lies in the free room and on nothing else.
+fn Arena.free(a: Arena, how: Scatter, way: u32, x: f32, z: f32, r: f32, used: Vec<Disc>) -> bool {
+    let h = a.half()
+    let off = a.beyond(x, z)
+    if how.round && off + r > how.room { return false }
+    let least = match way { RIM => -r - 0.12, UNDER => how.from, LEANS => how.from + r * 0.99, _ => how.from + r }
+    if off < least || (way == RIM && off > -r) { return false }
+    if x.abs() + r > h.x + how.room || z.abs() + r > h.y + how.room { return false }
+    for d in used {
+        if std.f32.hypot(d.x - x, d.z - z) < (d.r + r) * 0.999 { return false }
+    }
+    true
+}
+
+/// What is built next lies there, its foot at `y`: x and z around its middle, `turn` and `size` done. What leans on the
+/// slab or lies on its rim goes with the edge while the arena shrinks. `place_back` ends it.
+pub fn Mesh.lay(mut m: Mesh, a: Arena, l: Lying, y: f32) {
+    let f = Frame { move_by: at(l.x, y, l.z), turn: l.turn, scale: l.size }
+    if l.way != LEANS && l.way != RIM {
+        m.place(f)
+        return
+    }
+    let p = a.full(l.edge)
+    m.place(Frame { move_by: at(l.x - p.x, y, l.z - p.y), ..f })
+    m.hung = Spot { fx: l.edge.fx, fz: l.edge.fz, ux: l.edge.ux, uz: l.edge.uz }
+}
+
+/// A soft round stain on the table, painted before and so nearly free: black as the shadow right where something touches
+/// it, else dust or crumbs in that colour. Half its sizes before its turn; how dark in the middle, 0 to 1. It lies in the
+/// frame of what is being built, at any height.
+pub fn Mesh.stain(mut m: Mesh, color: Color, x: f32, z: f32, hx: f32, hz: f32, strength: f32) {
+    let old = (m.color, m.material, m.extra, m.part)
+    m.ink(color, STAIN, 1.0)
+    m.part = TABLE_PART
+    let hub = m.flat_corner(x, z, strength)
+    m.extra = 0.0
+    let last: u16 = 0
+    let n = m.pick(8, 12, 16)
+    for k in 0..=n {
+        let (s, c) = std.f32.sin_cos((k % n).to_f32() / n.to_f32() * std.f32.TAU)
+        let q = m.flat_corner(x + c * hx, z + s * hz, strength)
+        if k > 0 { m.face(hub, q, last) }
+        last = q
+    }
+    m.ink(old.0, old.1, old.2)
+    m.part = old.3
+}
+
+/// The shadow under a thing that touches the table.
+pub fn Mesh.shade(mut m: Mesh, hx: f32, hz: f32, strength: f32) { m.stain(color(0), 0.0, 0.0, hx, hz, strength) }
+
+/// On the table: the height doesn't count, and the share carries how strong it is.
+fn Mesh.flat_corner(mut m: Mesh, x: f32, z: f32, strength: f32) -> u16 {
+    let p = m.frame.placed(at(x, 0.0, z))
+    m.spot(Spot { off: at(p.x, 0.0, p.z), share: strength, ..m.hung }, at(0.0, 1.0, 0.0))
+}

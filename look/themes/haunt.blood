@@ -49,7 +49,7 @@ fn haunt_grain(u: f32, v: f32) -> shape.Dot {
 }
 
 /// A number from 0 to 1 that looks like chance.
-fn haunt_odd(i: u32, salt: u32) -> f32 { (((i + salt * 7) * 2654435 + salt * 911) % 1009).to_f32() / 1009.0 }
+fn haunt_odd(i: u32, salt: u32) -> f32 { ((((i % 1009) + salt * 7) * 26544 + salt * 911) % 1009).to_f32() / 1009.0 }
 
 fn haunt_arena(a: shape.Arena, mut m: shape.Mesh) {
     let edge = a.edge(m)
@@ -61,82 +61,70 @@ fn haunt_arena(a: shape.Arena, mut m: shape.Mesh) {
     haunt_graves(a, mut m)
 }
 
-/// A place beside the arena at its full size, and the way out there.
-@derive(Copy)
-struct HauntPlace {
-    x: f32
-    z: f32
-    nx: f32
-    nz: f32
-}
-
-/// So many places evenly around the edge; the first lies half a step along.
-fn haunt_walk(a: shape.Arena, apart_: f32) -> Vec<HauntPlace> {
-    let way = a.around(0.04)
-    let spots: Vec<shape.Flat> = Vec.with_capacity(way.len())
-    for s in way {
-        spots.push(full_size(a, s))
-    }
-    let length: f32 = 0.0
-    for i in 1..spots.len() {
-        length += std.f32.hypot(spots[i].x - spots[i - 1].x, spots[i].y - spots[i - 1].y)
-    }
-    let n = std.num.max((length / (apart_ * a.coarse())).to_u32(), 4)
-    let out: Vec<HauntPlace> = Vec.with_capacity(n.to_u64())
-    let gone: f32 = 0.0
-    let k: u32 = 0
-    for i in 1..spots.len() {
-        let p = spots[i - 1]
-        let q = spots[i]
-        let piece = std.f32.hypot(q.x - p.x, q.y - p.y)
-        while k < n && gone + piece >= (k.to_f32() + 0.5) / n.to_f32() * length {
-            let t = ((k.to_f32() + 0.5) / n.to_f32() * length - gone) / piece.max(0.000_001)
-            let s = way[i - 1]
-            let u = way[i]
-            let nx = s.ux + (u.ux - s.ux) * t
-            let nz = s.uz + (u.uz - s.uz) * t
-            let far = std.f32.hypot(nx, nz).max(0.000_001)
-            out.push(HauntPlace { x: p.x + (q.x - p.x) * t, z: p.y + (q.y - p.y) * t, nx: nx / far, nz: nz / far })
-            k += 1
-        }
-        gone += piece
-    }
-    out
-}
-
-/// A crooked iron fence at the outer end of the free table, broken here and there.
+/// What is left of a crooked iron fence at the outer end of the free table: a few stretches of it, their ends sinking down,
+/// here and there a piece lying on the ground.
 fn haunt_fence(a: shape.Arena, mut m: shape.Mesh) {
     let foot = -HAUNT_HIGH
     let out = (a.room - 0.022).max(0.07)
-    let places = haunt_walk(a, m.pick(20, 15, 12).to_f32() * 0.01)
+    let places = a.walk(0.15)
     let n = places.len().to_u32()
     let sides = m.pick(3, 4, 4)
-    let tops: Vec<shape.Point> = Vec.with_capacity(n.to_u64())
+    let c = shape.Chance { state: 79 }
+    // How well each post stands: 0 it is gone, 1 the end of a stretch, 2 between others.
+    let stands: Vec<u32> = []
+    while stands.len() < n.to_u64() {
+        let u = c.next()
+        let here = 2 + (u * u * 13.0).to_u32()
+        for i in 0..here {
+            stands.push(if i == 0 || i == here - 1 { 1 } else { 2 })
+        }
+        for _ in 0..3 + (c.next() * 12.0).to_u32() {
+            stands.push(0)
+        }
+    }
     let feet: Vec<shape.Point> = Vec.with_capacity(n.to_u64())
+    let tops: Vec<shape.Point> = Vec.with_capacity(n.to_u64())
     m.ink(shape.color(0x343048), shape.GLOSS, 0.0)
     for i in 0..n {
-        let p = places[i.to_u64()]
-        let x = p.x + p.nx * out
-        let z = p.z + p.nz * out
-        let lean = (haunt_odd(i, 1) - 0.5) * 0.042
-        let tall = 0.122 + haunt_odd(i, 2) * 0.028
-        let low = shape.at(x, foot, z)
-        let top = shape.at(x - p.nz * lean, foot + tall, z + p.nx * lean)
+        let s = places[i.to_u64()]
+        let p = a.full(s)
+        let off = out + (haunt_odd(i, 9) - 0.5) * 0.02
+        let low = shape.at(p.x + s.ux * off, foot, p.y + s.uz * off)
+        // Along the fence, and inwards, where the slab is lower than the post is long.
+        let much: f32 = if stands[i.to_u64()] == 1 { 0.11 } else { 0.045 }
+        let lean = (haunt_odd(i, 1) - 0.5) * much
+        let deep = haunt_odd(i, 3) * (much * -0.5).max(out * -0.3)
+        let tall = 0.115 + haunt_odd(i, 2) * 0.036
+        let top = shape.at(low.x - s.uz * lean + s.ux * deep, foot + tall, low.z + s.ux * lean + s.uz * deep)
+        feet.push(low)
+        tops.push(top)
+        if stands[i.to_u64()] == 0 { continue }
+        m.place(shape.Frame { move_by: low })
+        m.stain(shape.color(0x4b4038), 0.0, 0.0, 0.05, 0.05, 0.8)
+        m.shade(0.026, 0.026, 0.7)
+        m.place_back()
         m.tube([low, top], 0.0085, 0.007, sides)
-        // The spear head.
+        // The spear head; some are broken off.
+        if i % 5 == 3 { continue }
         m.place(shape.Frame { move_by: top })
         m.lathe([shape.ring(0.0, -0.006), shape.ring(0.016, 0.008), shape.ring(0.0, 0.032)], 4, 0.0)
         m.place_back()
-        feet.push(low)
-        tops.push(top)
     }
     for i in 0..n {
-        if i % 11 == 7 { continue }
-        let j = ((i + 1) % n).to_u64()
         let k = i.to_u64()
+        let j = ((i + 1) % n).to_u64()
+        if stands[k] == 0 || stands[j] == 0 || i == n - 1 {
+            // A post that fell into the gap.
+            if stands[k] == 1 && i % 2 == 0 && i + 2 < n {
+                let to = shape.at(feet[j].x + places[j].ux * -0.03, foot + 0.009, feet[j].z + places[j].uz * -0.03)
+                m.tube([shape.at(feet[k].x, foot + 0.009, feet[k].z), to], 0.0085, 0.007, sides)
+            }
+            continue
+        }
         for h in [0.38f32, 0.8] {
+            if h > 0.5 && i % 6 == 4 { continue }
             // One rail in a while hangs down.
-            let drop: f32 = if i % 13 == 3 && h > 0.5 { 0.5 } else { 0.0 }
+            let drop: f32 = if i % 7 == 3 && h > 0.5 { 0.6 } else { 0.0 }
             let from = feet[k].plus(tops[k].minus(feet[k]).times(h))
             let to = feet[j].plus(tops[j].minus(feet[j]).times(h - drop))
             m.tube([from, to], 0.0055, 0.0055, 3)
@@ -144,34 +132,55 @@ fn haunt_fence(a: shape.Arena, mut m: shape.Mesh) {
     }
 }
 
-/// Gravestones, pumpkins and trees between the slab and the fence.
+const HAUNT_TREE: u32 = 0
+const HAUNT_GRAVE: u32 = 1
+const HAUNT_LANTERN: u32 = 2
+const HAUNT_SMALL: u32 = 3
+const HAUNT_ROCK: u32 = 4
+
+/// Gravestones, pumpkins and trees in small groups between the slab and the fence, each on its patch of earth.
 fn haunt_graves(a: shape.Arena, mut m: shape.Mesh) {
-    let places = haunt_walk(a, 0.29)
-    let n = places.len().to_u32()
-    let out = std.f32.clamp(a.room * 0.45, 0.045, 0.14)
-    // Less free table, smaller things.
-    let k = std.f32.clamp(a.room * 3.5 + 0.25, 0.55, 1.0)
-    for i in 0..n {
-        let p = places[i.to_u64()]
-        let x = p.x + p.nx * out
-        let z = p.z + p.nz * out
-        let turn = std.f32.atan2(p.nx, p.nz) + (haunt_odd(i, 3) - 0.5) * 0.7
-        let lean = (haunt_odd(i, 4) - 0.5) * 0.4
-        match i % 8 {
-            1 | 5 => {
-                haunt_pumpkin(mut m, x, z, turn, 0.076 * k, i)
-                if i % 8 == 5 {
-                    // A small one beside it.
-                    haunt_pumpkin(mut m, x - p.nz * 0.1, z + p.nx * 0.1, turn + 0.5, 0.046 * k, i + 1)
-                }
+    let kinds: Vec<shape.Kind> = [
+        shape.Kind { what: HAUNT_TREE, reach: 0.07, often: 0.5, leads: true },
+        shape.Kind { what: HAUNT_GRAVE, reach: 0.08, often: 1.5, leads: true, leans: 0.12 },
+        shape.Kind { what: HAUNT_LANTERN, reach: 0.08, often: 0.6, most: 4, leads: true },
+        shape.Kind { what: HAUNT_SMALL, reach: 0.05, often: 0.5, most: 4 },
+        shape.Kind { what: HAUNT_ROCK, reach: 0.035, often: 1.1, under: 0.6 },
+    ]
+    for l in a.scatter(shape.Scatter { seed: 31, room: (a.room - 0.03).max(0.075), most: 4, apart: 1.9 }, kinds, []) {
+        m.lay(a, l, -HAUNT_HIGH)
+        let i = l.odd
+        // Graves look at the arena or at nobody.
+        let turn = if i % 3 == 0 { l.turn } else { std.f32.atan2(l.edge.ux, l.edge.uz) + (haunt_odd(i, 3) - 0.5) * 1.1 }
+        match l.what {
+            HAUNT_LANTERN => {
+                m.shade(0.078, 0.078, 0.7)
+                haunt_pumpkin(mut m, l.x, l.z, turn, 0.078 * l.size, i)
             }
-            3 | 6 => haunt_tree(mut m, p, x + p.nx * 0.01, z + p.nz * 0.01, k, i),
+            HAUNT_SMALL => {
+                m.shade(0.048, 0.048, 0.7)
+                haunt_pumpkin(mut m, l.x, l.z, turn, 0.047 * l.size, i)
+            }
+            HAUNT_TREE => {
+                m.stain(shape.color(0x4b4038), 0.0, 0.0, 0.14, 0.12, 0.9)
+                m.shade(0.055, 0.055, 0.7)
+                haunt_tree(mut m, l, i)
+            }
+            HAUNT_ROCK => {
+                m.stain(shape.color(0x4b4038), 0.0, 0.0, 0.08, 0.07, 0.8)
+                m.shade(0.036, 0.036, 0.6)
+                m.ink(shape.color(0x85808c), HAUNT_STONE, 0.0)
+                m.ball(shape.at(0.0, 0.006, 0.0), 0.024, m.pick(5, 7, 9), 0.25)
+                m.ball(shape.at(0.02, 0.0, 0.018), 0.012, m.pick(5, 6, 7), 0.25)
+            }
             _ => {
-                m.place(shape.Frame { move_by: shape.at(x, -HAUNT_HIGH, z), turn, lean, scale: k })
+                m.stain(shape.color(0x4b4038), 0.0, 0.02, 0.13, 0.11, 0.95)
+                m.place(shape.Frame { move_by: shape.at(l.x, -HAUNT_HIGH - 0.004, l.z), turn, lean: (haunt_odd(i, 4) - 0.5) * 0.55, scale: l.size })
+                m.shade(0.075, 0.032, 0.7)
                 haunt_grave(mut m, i)
-                m.place_back()
             }
         }
+        m.place_back()
     }
 }
 
@@ -276,10 +285,12 @@ fn HauntRoot.to(t: HauntRoot, along: f32, up: f32, deep: f32) -> shape.Point {
 }
 
 /// Bare and twisted. Its branches reach along the fence, so that it keeps to the free table.
-fn haunt_tree(mut m: shape.Mesh, p: HauntPlace, x: f32, z: f32, k: f32, i: u32) {
+fn haunt_tree(mut m: shape.Mesh, l: shape.Lying, i: u32) {
+    m.place_back()
     let sides = m.pick(3, 5, 6)
-    let side: f32 = if i % 16 < 6 { 1.0 } else { -1.0 }
-    let t = HauntRoot { x, z, ax: -p.nz * side, az: p.nx * side, ox: p.nx * k, oz: p.nz * k }
+    let k = l.size.min(1.0)
+    let side: f32 = if i % 2 == 0 { 1.0 } else { -1.0 }
+    let t = HauntRoot { x: l.x, z: l.z, ax: -l.edge.uz * side, az: l.edge.ux * side, ox: l.edge.ux * k, oz: l.edge.uz * k }
     m.ink(shape.color(0x66495a), HAUNT_STONE, 0.0)
     // A tube stays clean only while all its pieces are steep, or none is: `tube` turns its corners otherwise.
     m.tube([t.to(0.0, 0.0, 0.0), t.to(0.011, 0.045, 0.003), t.to(-0.008, 0.09, -0.002), t.to(0.008, 0.13, 0.004)], 0.034, 0.02, sides)
@@ -456,9 +467,14 @@ vec3 surface(int m, vec3 N, vec3 v) {
 }
 vec3 spill(vec2 p) {
   float d = edge(p);
-  // mist that drifts
+  // mist that drifts; where there is no light, it doesn't shine
   float n = tile(p * .33 + vec2(time * .012, time * .007)).r * .6 + tile(p * .71 - vec2(time * .017, 0.)).r * .4;
-  float mist = smoothstep(.42, .72, n) * smoothstep(0., .14, d) * (1. - smoothstep(.3, .8, d));
-  return S(.70, .78, .96) * mist * (.13 + .13 * dark) + S(1., .55, .18) * .1 * dark * exp(-max(d, 0.) * 5.);
+  float mist = smoothstep(.46, .76, n) * smoothstep(0., .14, d) * (1. - smoothstep(.2, .7, d));
+  return S(.70, .78, .96) * mist * mix(.08, .03, dark);
+}
+vec4 strew(vec2 p) { // earth, dead leaves and moss from the graveyard
+  vec4 t = tile(p * .9 + .3), f = tile(p * 2.7);
+  vec3 k = mix(S(.33, .27, .22), S(.40, .43, .24), smoothstep(.5, .62, t.r)); k = mix(k, S(.55, .36, .18), step(.66, f.g) * .7);
+  return vec4(k * (.6 + .8 * f.g), thin(p, beyond(p), .42) * .9);
 }
 "#

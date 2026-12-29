@@ -103,3 +103,67 @@ test "surfaces repeat without a seam and stay between 0 and 1" {
     assert paint(bumps, 4, 1, mut out) == 3 && out[48] == 7
     assert paint(bumps, 4, 4, mut out) == 0 && paint(bumps, 0, 0, mut out) == 0
 }
+
+test "strewn things keep apart, out of the arena, in their room, and are the same each time" {
+    let kinds: Vec<Kind> = [
+        Kind { what: 1, reach: 0.12, leads: true }, Kind { what: 2, reach: 0.05, often: 2.0, leads: true, leans: 0.4 },
+        Kind { what: 3, reach: 0.03, often: 3.0, under: 0.3, rim: 0.2 },
+    ]
+    for seed in 1u32..30 {
+        for (wide, long, corner, room) in [(1.0f32, 1.0f32, 1.0f32, 0.27f32), (1.0, 1.0, 0.1, 0.12), (1.0, 1.6, 0.5, 0.27), (1.0, 3.0, 0.1, 0.5), (1.0, 3.0, 1.0, 0.08),
+            (0.6, 0.6, 0.6, 0.27), (0.6, 7.5, 0.06, 0.5), (7.5, 7.5, 7.5, 0.27), (4.2, 6.0, 0.5, 0.5)] {
+            let a = Arena { wide, long, corner, room }
+            let how = Scatter { seed, from: 0.02, room }
+            let all = a.scatter(how, kinds, [Disc { x: 0.0, z: -long - 0.1, r: 0.3 }])
+            let again = a.scatter(how, kinds, [Disc { x: 0.0, z: -long - 0.1, r: 0.3 }])
+            assert all.len() == again.len()
+            for i in 0..all.len() {
+                let l = all[i]
+                let r = kinds[(l.what - 1).to_u64()].reach * l.size
+                assert l.x == again[i].x && l.z == again[i].z && l.turn == again[i].turn && l.odd == again[i].odd
+                let off = a.beyond(l.x, l.z)
+                if l.way == RIM { assert off < -r } else { assert off >= 0.02 + (if l.way == UNDER { 0.0 } else { r * 0.98 }) }
+                assert l.x.abs() + r <= wide + room + 0.000_1 && l.z.abs() + r <= long + room + 0.000_1
+                assert std.f32.hypot(l.x, l.z + long + 0.1) >= (0.3 + r) * 0.99
+                for j in 0..i {
+                    let o = all[j]
+                    assert std.f32.hypot(l.x - o.x, l.z - o.z) >= (r + kinds[(o.what - 1).to_u64()].reach * o.size) * 0.99
+                }
+                // The nearest place on the edge is as far away as `beyond` says.
+                let p = a.full(l.edge)
+                assert (std.f32.hypot(l.x - p.x, l.z - p.y) - off.abs()).abs() < 0.001
+            }
+        }
+    }
+    // More edge, more things; and room for something nearly everywhere.
+    let few = Arena { wide: 1.0, long: 1.0, corner: 1.0, room: 0.27 }.scatter(Scatter { seed: 5, room: 0.27 }, kinds, [])
+    let many = Arena { wide: 1.0, long: 3.0, corner: 0.1, room: 0.27 }.scatter(Scatter { seed: 5, room: 0.27 }, kinds, [])
+    assert few.len() >= 4 && few.len() <= 16 && many.len() > few.len() && many.len() < 40
+    let plate = Arena { wide: 1.0, long: 1.0, corner: 1.0, room: 0.27 }.scatter(Scatter { seed: 5, room: 0.27, round: true }, kinds, [])
+    for l in plate {
+        assert std.f32.hypot(l.x, l.z) < 1.27
+    }
+    // The largest arena gets no more than the longest of the usual width.
+    let huge = Arena { wide: 7.5, long: 7.5, corner: 0.75, room: 0.27 }
+    assert huge.scatter(Scatter { seed: 5, room: 0.27 }, kinds, []).len() < 40 && huge.walk(0.15).len() < 110
+    // None fits: none is laid, and nothing hangs.
+    assert Arena { wide: 1.0, long: 1.0, corner: 1.0, room: 0.1 }.scatter(Scatter { seed: 1, room: 0.0 }, kinds, []).len() == 0
+    assert Arena { wide: 1.0, long: 1.0, corner: 1.0, room: 0.1 }.scatter(Scatter { seed: 1, room: 0.1 }, [], []).len() == 0
+}
+
+test "a line walks all around, and what hangs on the edge goes with it" {
+    let a = Arena { wide: 1.0, long: 2.0, corner: 0.3, room: 0.2 }
+    let way = a.walk(0.2)
+    for s in way {
+        let p = a.full(s)
+        assert a.beyond(p.x, p.y).abs() < 0.001
+    }
+    assert way.len() > 50
+    let m = Mesh.new(0)
+    let l = Lying { what: 1, way: LEANS, x: 1.1, z: 0.5, turn: 0.0, size: 1.0, odd: 0, edge: a.nearest(1.1, 0.5) }
+    m.lay(a, l, 0.0)
+    let i = m.corner(at(0.0, 0.0, 0.0), at(0.0, 1.0, 0.0))
+    let before = placed(m, i, 1.0, 0.0, 2.0, 0.3)
+    let after = placed(m, i, 0.7, 0.0, 1.7, 0.3)
+    assert near(before.x, 1.1) && near(before.z, 0.5) && near(after.x, 0.8)
+}

@@ -62,6 +62,65 @@ fn wood_arena(a: shape.Arena, mut m: shape.Mesh) {
     let block = shape.Block { low: -0.2, high: -0.11, bevel: 0.016, side: shape.color(0xc98f55) }
     m.ink(shape.color(0xd9a066), RAW, 0.0)
     m.prism(shape.rounded(a.wide + a.room, a.long + a.room, 0.12, m.pick(2, 4, 6)), 0.0, 0.0, block)
+    wood_scraps(a, mut m)
+}
+
+const WOOD_BRICK: u32 = 0
+const WOOD_CURL: u32 = 1
+const WOOD_PEG: u32 = 2
+
+/// What is left from making it, on the block: curls of the plane, a peg, a brick or two.
+fn wood_scraps(a: shape.Arena, mut m: shape.Mesh) {
+    let kinds: Vec<shape.Kind> = [
+        shape.Kind { what: WOOD_BRICK, reach: 0.062, often: 0.7, most: 5, leads: true, leans: 0.25 },
+        shape.Kind { what: WOOD_CURL, reach: 0.062, often: 1.2, leads: true },
+        shape.Kind { what: WOOD_PEG, reach: 0.056, often: 0.8, most: 3, leads: true },
+    ]
+    for l in a.scatter(shape.Scatter { seed: 14, from: 0.045, room: a.room - 0.015, most: 4 }, kinds, []) {
+        // On the block it doesn't go with the edge.
+        m.place(shape.Frame { move_by: shape.at(l.x, -0.11, l.z), turn: l.turn, scale: l.size })
+        match l.what {
+            WOOD_BRICK => wood_brick(mut m, l),
+            WOOD_PEG => {
+                m.ink(shape.color(0xe0b983), RAW, 0.0)
+                m.tube([shape.at(-0.045, 0.015, 0.0), shape.at(0.045, 0.015, 0.0)], 0.015, 0.015, m.pick(5, 7, 10))
+                yard_end(mut m, shape.at(-0.045, 0.015, 0.0), shape.at(-1.0, 0.0, 0.0), 0.015, m.pick(5, 7, 10))
+                yard_end(mut m, shape.at(0.045, 0.015, 0.0), shape.at(1.0, 0.0, 0.0), 0.015, m.pick(5, 7, 10))
+            }
+            _ => wood_curl(mut m, l.odd),
+        }
+        m.place_back()
+    }
+}
+
+/// A child's building brick with worn paint.
+fn wood_brick(mut m: shape.Mesh, l: shape.Lying) {
+    let tints: [u32; 4] = [0x2f8492, 0xd8a73c, 0xc4503a, 0xe0b983]
+    m.ink(shape.color(tints[(l.odd % 4).to_u64()]), RAW, 0.0)
+    if l.odd % 3 == 0 { m.box(shape.at(0.0, 0.0, 0.0), shape.at(0.095, 0.042, 0.045), 0.005) } else {
+        m.box(shape.at(0.0, 0.0, 0.0), shape.at(0.056, 0.056, 0.056), 0.005)
+    }
+}
+
+/// A shaving, rolled up by the plane; both sides are seen.
+fn wood_curl(mut m: shape.Mesh, odd: u32) {
+    let n = m.pick(9, 15, 22)
+    let wide = 0.008 + shape.hash(odd, 1, 5) * 0.007
+    let rounds = 1.2 + shape.hash(odd, 2, 5) * 1.0
+    m.ink(shape.color(0xf0d3a2), RAW, 0.0)
+    let last = shape.at(0.0, 0.0, 0.0)
+    for k in 0..=n {
+        let t = k.to_f32() / n.to_f32()
+        let r = 0.032 - 0.014 * t
+        let (s, c) = std.f32.sin_cos(t * rounds * std.f32.TAU - 1.9)
+        // It winds to the side a little, as a screw does.
+        let p = shape.at(c * r, 0.032 + s * r, (t - 0.5) * 0.095)
+        if k > 0 {
+            let side = shape.at(0.0, 0.0, wide)
+            m.leaf(last.minus(side), last.plus(side), p.plus(side), p.minus(side))
+        }
+        last = p
+    }
 }
 
 fn wood_thing(kind: u32, mut m: shape.Mesh) -> bool {
@@ -128,4 +187,6 @@ vec3 surface(int m, vec3 N, vec3 v) {
   return lit(k, normalize(N + along * (t - .5) * .9), s, a);
 }
 vec3 spill(vec2 p) { return vec3(0.); }
+float foot(vec2 p) { return outside(p, full.xy + full.w, .12); }
+vec4 strew(vec2 p) { return vec4(S(.80, .66, .46) * (.7 + .6 * tile(p * 1.7).a), thin(p, foot(p), .22) * .75); } // sawdust
 "#

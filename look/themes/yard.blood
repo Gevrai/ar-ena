@@ -92,100 +92,66 @@ fn yard_arena(a: shape.Arena, mut m: shape.Mesh) {
     yard_around(a, mut m)
 }
 
-/// A place at the edge of the arena at its full size, and the way out there.
-@derive(Copy)
-struct YardSpot {
-    x: f32
-    z: f32
-    nx: f32
-    nz: f32
-}
+const YARD_BAG: u32 = 0
+const YARD_STUB: u32 = 1
+const YARD_MARBLE: u32 = 2
+const YARD_LEAF: u32 = 3
+const YARD_CAP: u32 = 4
+const YARD_CRUMB: u32 = 5
 
-/// So many places evenly around the edge.
-fn yard_walk(a: shape.Arena, apart_: f32) -> Vec<YardSpot> {
-    let way = a.around(0.05)
-    let spots: Vec<shape.Flat> = Vec.with_capacity(way.len())
-    for s in way {
-        spots.push(full_size(a, s))
-    }
-    let length: f32 = 0.0
-    for i in 1..spots.len() {
-        length += std.f32.hypot(spots[i].x - spots[i - 1].x, spots[i].y - spots[i - 1].y)
-    }
-    // A large arena has its things farther apart, so that it costs no more than a small one.
-    let n = std.num.clamp((length / apart_).to_u32(), 8, 40)
-    let out: Vec<YardSpot> = Vec.with_capacity(n.to_u64())
-    let gone: f32 = 0.0
-    let k: u32 = 0
-    for i in 1..spots.len() {
-        let p = spots[i - 1]
-        let q = spots[i]
-        let piece = std.f32.hypot(q.x - p.x, q.y - p.y)
-        while k < n && gone + piece >= (k.to_f32() + 0.5) / n.to_f32() * length {
-            let t = ((k.to_f32() + 0.5) / n.to_f32() * length - gone) / piece.max(0.000_001)
-            let s = way[i - 1]
-            let u = way[i]
-            let nx = s.ux + (u.ux - s.ux) * t
-            let nz = s.uz + (u.uz - s.uz) * t
-            let far = std.f32.hypot(nx, nz).max(0.000_001)
-            out.push(YardSpot { x: p.x + (q.x - p.x) * t, z: p.y + (q.y - p.y) * t, nx: nx / far, nz: nz / far })
-            k += 1
-        }
-        gone += piece
-    }
-    out
-}
-
-/// On the free table: grass and rubble at the foot of the slab, and what children left there.
+/// On the free table: a few things that children left there, and pieces that broke off the slab.
 fn yard_around(a: shape.Arena, mut m: shape.Mesh) {
-    let places = yard_walk(a, 0.3)
-    let n = places.len().to_u32()
-    // Less free table, smaller things.
-    let k = std.f32.clamp(a.room * 4.0 + 0.3, 0.6, 1.2)
-    let out = std.f32.clamp(a.room * 0.5, 0.042, 0.13)
-    for i in 0..n {
-        let p = places[i.to_u64()]
-        let far = out + (yard_odd(i, 1) - 0.5) * 0.012
-        let x = p.x + p.nx * far
-        let z = p.z + p.nz * far
-        // Lying roughly along the edge, so that nothing reaches far out.
-        let turn = std.f32.atan2(p.nx, p.nz) + (yard_odd(i, 2) - 0.5) * 0.8
-        // Grass grows where the slab meets the table.
-        if i % 3 == 1 { yard_tuft(mut m, p.x + p.nx * 0.026, p.z + p.nz * 0.026, k, i) }
-        // One bag of marbles on each half of the table.
-        if i == n / 8 || i == n / 8 + n / 2 {
-            yard_bag(mut m, x, z, std.f32.atan2(p.nx, p.nz), k)
-            continue
-        }
-        m.place(shape.Frame { move_by: shape.at(x, -YARD_HIGH, z), turn, scale: k })
-        match i % 7 {
-            0 | 4 => yard_chalks(mut m, i),
-            2 => yard_leaf(mut m, i),
-            5 => yard_cap(mut m, i),
-            _ => yard_rubble(mut m, i),
+    let kinds: Vec<shape.Kind> = [
+        shape.Kind { what: YARD_BAG, reach: 0.095, often: 0.8, most: 1, leads: true },
+        shape.Kind { what: YARD_STUB, reach: 0.062, often: 1.0, leads: true, leans: 0.45, under: 0.1 },
+        shape.Kind { what: YARD_MARBLE, reach: 0.033, often: 1.5, most: 7 },
+        shape.Kind { what: YARD_LEAF, reach: 0.105, often: 0.5, most: 4, leads: true, under: 0.35, rim: 0.3 },
+        shape.Kind { what: YARD_CAP, reach: 0.062, often: 0.4, most: 3, leads: true, leans: 0.5 },
+        shape.Kind { what: YARD_CRUMB, reach: 0.036, often: 1.2, under: 0.6 },
+    ]
+    for l in a.scatter(shape.Scatter { seed: 8, room: a.room, most: 5 }, kinds, []) {
+        m.lay(a, l, if l.way == shape.RIM { 0.0 } else { -YARD_HIGH })
+        match l.what {
+            YARD_BAG => yard_bag(mut m),
+            YARD_STUB => yard_stub(mut m, l),
+            YARD_MARBLE => yard_marble(mut m, l.odd),
+            YARD_LEAF => yard_leaf(mut m, l),
+            YARD_CAP => yard_cap(mut m, l),
+            _ => yard_crumbs(mut m, l.odd),
         }
         m.place_back()
     }
+    // Grass out of the earth at the side of the slab, in a few places only.
+    for l in a.scatter(shape.Scatter { seed: 3, room: 0.08, apart: 3.1, most: 2 }, [shape.Kind { what: 0, reach: 0.02, leans: 1.0, leads: true }], []) {
+        // Only what hangs on the slab, so that it goes with it.
+        if l.way == shape.LEANS { yard_tuft(a, mut m, l) }
+    }
 }
 
-/// Two or three stubs of chalk, one worn shorter than the other, with a little dust.
-fn yard_chalks(mut m: shape.Mesh, i: u32) {
-    let colors: [u32; 5] = [0xf6f3e8, 0xf4a6b8, 0x8fc3ee, 0xf7dc6a, 0xf6f3e8]
-    let r: f32 = 0.017
-    let sides = m.pick(5, 7, 9)
-    for j in 0u32..(2 + i % 2) {
-        let color = shape.color(colors[((i + j * 2) % 5).to_u64()])
-        let long = 0.05 + yard_odd(i + j, 3) * 0.035
-        let (s, c) = std.f32.sin_cos((yard_odd(i + j, 4) - 0.5) * 0.9 + j.to_f32() * 0.25)
-        let x = (j.to_f32() - 0.8) * 0.02
-        let z = (j.to_f32() - 0.9) * 0.034
-        let from = shape.at(x - c * long * 0.5, r, z - s * long * 0.5)
-        let to = shape.at(x + c * long * 0.5, r, z + s * long * 0.5)
-        m.ink(color, shape.MATT, 0.0)
-        m.tube([from, to], r, r * 0.86, sides)
-        yard_end(mut m, from, from.minus(to).unit(), r, sides)
-        yard_end(mut m, to, to.minus(from).unit(), r * 0.86, sides)
-    }
+/// A stub of chalk, worn at one end, with its dust; or it leans on something.
+fn yard_stub(mut m: shape.Mesh, l: shape.Lying) {
+    let colors: [u32; 5] = [0xe9e5d8, 0xd99aa8, 0x8fb0cc, 0xdcc472, 0xe9e5d8]
+    let color = shape.color(colors[(l.odd % 5).to_u64()])
+    let r: f32 = 0.02
+    let half = 0.034 + yard_odd(l.odd, 3) * 0.026
+    let sides = m.pick(5, 7, 10)
+    let leans = l.way == shape.LEANS || l.way == shape.ON_THING
+    if !leans { m.stain(color, 0.01, 0.0, 0.085, 0.06, 0.4) }
+    m.stain(shape.color(0), 0.0, 0.0, half + 0.02, r * 1.7, 0.62)
+    // z points away from what holds it.
+    let from = if leans { shape.at(0.02, r, half) } else { shape.at(-half, r, 0.0) }
+    let to = if leans { shape.at(-0.02, r + half * 0.9, -half - 0.01) } else { shape.at(half, r, 0.0) }
+    m.ink(color, YARD_ROUGH, 0.0)
+    m.tube([from, to], r, r * 0.9, sides)
+    yard_end(mut m, from, from.minus(to).unit(), r, sides)
+    yard_end(mut m, to, to.minus(from).unit(), r * 0.9, sides)
+}
+
+fn yard_marble(mut m: shape.Mesh, odd: u32) {
+    let colors: [u32; 5] = [0x2f8f76, 0xc98a2e, 0x4263b8, 0xb23a35, 0x8fa9b0]
+    m.shade(0.042, 0.042, 0.7)
+    m.ink(shape.color(colors[(odd % 5).to_u64()]), shape.GLOSS, 0.0)
+    m.ball(shape.at(0.0, 0.032, 0.0), 0.032, m.pick(7, 10, 14), 0.0)
 }
 
 /// Closes the end of a lying stick.
@@ -202,32 +168,28 @@ fn yard_end(mut m: shape.Mesh, p: shape.Point, out: shape.Point, r: f32, sides: 
     }
 }
 
-/// A small cloth bag, open at the neck, and two or three marbles that rolled out.
-fn yard_bag(mut m: shape.Mesh, x: f32, z: f32, turn: f32, k: f32) {
-    m.place(shape.Frame { move_by: shape.at(x, -YARD_HIGH, z), turn, scale: k })
+/// A small cloth bag, open at the neck. It has slumped to one side.
+fn yard_bag(mut m: shape.Mesh) {
     let around = m.pick(10, 14, 20)
-    m.ink(shape.color(0x9a5b3c), YARD_ROUGH, 0.0)
+    m.shade(0.12, 0.12, 0.75)
+    m.ink(shape.color(0x8a553b), YARD_ROUGH, 0.0)
     m.lathe([
-        shape.ring(0.044, 0.0), shape.ring(0.07, 0.024), shape.ring(0.064, 0.06), shape.ring(0.034, 0.094),
-        shape.ring(0.019, 0.11), shape.ring(0.044, 0.148),
+        shape.ring(0.06, 0.0), shape.ring(0.092, 0.02), shape.ring(0.088, 0.055), shape.ring(0.05, 0.092),
+        shape.ring(0.024, 0.108), shape.ring(0.05, 0.142),
     ], around, 0.0)
     m.ink(shape.color(0x4a2b1e), YARD_ROUGH, 0.0)
-    m.lathe([shape.ring(0.044, 0.148), shape.ring(0.0, 0.126)], around, 0.0)
+    m.lathe([shape.ring(0.05, 0.142), shape.ring(0.0, 0.12)], around, 0.0)
     // The string around the neck.
-    m.ink(shape.color(0xf2d367), shape.MATT, 0.0)
-    m.lathe([shape.ring(0.021, 0.102), shape.ring(0.031, 0.11), shape.ring(0.02, 0.119)], around, 0.0)
-    m.tube([shape.at(0.022, 0.116, 0.014), shape.at(0.034, 0.083, 0.022), shape.at(0.04, 0.05, 0.027)], 0.006, 0.004, 4)
-    let marbles: [(f32, f32, u32); 3] = [(0.098, -0.022, 0x2fae8c), (0.14, 0.008, 0xe8a53a), (0.092, 0.03, 0x4a6fd8)]
-    for b in marbles {
-        m.ink(shape.color(b.2), shape.GLOSS, 0.0)
-        m.ball(shape.at(b.0, 0.022, b.1), 0.022, m.pick(7, 9, 12), 0.0)
-    }
-    m.place_back()
+    m.ink(shape.color(0xcdb36a), shape.MATT, 0.0)
+    m.lathe([shape.ring(0.026, 0.1), shape.ring(0.036, 0.108), shape.ring(0.025, 0.116)], around, 0.0)
+    m.tube([shape.at(0.03, 0.112, 0.014), shape.at(0.052, 0.086, 0.028), shape.at(0.074, 0.05, 0.044)], 0.006, 0.004, 4)
 }
 
 /// A fallen leaf, seen from above: two halves that lift a little from the stalk to the rim.
-fn yard_leaf(mut m: shape.Mesh, i: u32) {
-    let color = shape.color(if i % 14 == 2 { 0xd99a2b } else { 0x8a9a32 })
+fn yard_leaf(mut m: shape.Mesh, l: shape.Lying) {
+    let tints: [u32; 3] = [0xb98a35, 0x9c5f2c, 0x86843a]
+    let color = shape.color(tints[(l.odd % 3).to_u64()])
+    if l.way != shape.RIM { m.shade(0.1, 0.05, 0.5) }
     m.ink(color, YARD_ROUGH, 0.0)
     let long: f32 = 0.1
     let steps = m.pick(5, 7, 9)
@@ -253,20 +215,22 @@ fn yard_leaf(mut m: shape.Mesh, i: u32) {
 }
 
 /// A bottle cap, its rim crimped.
-fn yard_cap(mut m: shape.Mesh, i: u32) {
-    let color = shape.color(if i % 3 == 0 { 0x2f7fb8 } else if i % 3 == 1 { 0xc9372c } else { 0x3f9455 })
+fn yard_cap(mut m: shape.Mesh, l: shape.Lying) {
+    let i = l.odd
+    let color = shape.color(if i % 3 == 0 { 0x3a6d92 } else if i % 3 == 1 { 0xa53a30 } else { 0x4a7a50 })
+    m.shade(0.07, 0.07, 0.65)
     let teeth = m.pick(16, 24, 32)
     let outline: Vec<shape.Flat> = []
     for j in 0..teeth {
         let (s, c) = std.f32.sin_cos(j.to_f32() / teeth.to_f32() * std.f32.TAU)
-        let r: f32 = if j % 2 == 0 { 0.043 } else { 0.036 }
+        let r: f32 = if j % 2 == 0 { 0.06 } else { 0.053 }
         outline.push(shape.flat(c * r, s * r))
     }
-    m.ink(shape.color(0xc9ccd2), shape.GLOSS, 0.0)
-    yard_disc(mut m, outline, 0.0, 0.016)
-    let round: Vec<shape.Flat> = shape.regular(m.pick(10, 14, 20), 0.033, 0.0)
+    m.ink(shape.color(0x9a9ca0), shape.GLOSS, 0.0)
+    yard_disc(mut m, outline, 0.0, 0.022)
+    let round: Vec<shape.Flat> = shape.regular(m.pick(10, 14, 20), 0.047, 0.0)
     m.ink(color, shape.GLOSS, 0.0)
-    yard_disc(mut m, round, 0.016, 0.022)
+    yard_disc(mut m, round, 0.022, 0.028)
 }
 
 /// A flat piece lying with its top at `high`, and its rim down to `low`; the outline goes around the upright axis.
@@ -289,28 +253,32 @@ fn yard_disc(mut m: shape.Mesh, outline: Vec<shape.Flat>, low: f32, high: f32) {
     }
 }
 
-/// A few stones that broke off.
-fn yard_rubble(mut m: shape.Mesh, i: u32) {
-    for j in 0u32..3 {
-        let r = 0.012 + yard_odd(i + j, 11) * 0.022
-        m.ink(shape.color(if (i + j) % 3 == 0 { 0xa08f7c } else { 0x77726c }), YARD_ROUGH, 0.0)
-        m.ball(shape.at((yard_odd(i, 12 + j) - 0.5) * 0.12, r * 0.45, (yard_odd(i, 15 + j) - 0.5) * 0.08), r, m.pick(5, 6, 8),
-            0.22)
+/// A few stones of the asphalt that broke off, with their grit.
+fn yard_crumbs(mut m: shape.Mesh, i: u32) {
+    m.stain(shape.color(0x6d6860), 0.0, 0.0, 0.1, 0.07, 0.6)
+    for j in 0u32..(1 + i % 4) {
+        let r = 0.007 + yard_odd(i + j, 11) * yard_odd(i + j, 12) * 0.02
+        let x = (yard_odd(i, 13 + j) - 0.5) * 0.055
+        let z = (yard_odd(i, 17 + j) - 0.5) * 0.055
+        m.stain(shape.color(0), x, z, r * 1.8, r * 1.8, 0.6)
+        m.ink(shape.color(if (i + j) % 3 == 0 { 0x8c8072 } else { 0x65625e }), YARD_ROUGH, 0.0)
+        m.ball(shape.at(x, r * 0.5, z), r, m.pick(5, 6, 8), 0.24)
     }
 }
 
-/// Blades of grass from one root.
-fn yard_tuft(mut m: shape.Mesh, x: f32, z: f32, k: f32, i: u32) {
-    m.place(shape.Frame { move_by: shape.at(x, -YARD_HIGH, z), scale: k })
-    let blades = m.pick(5, 8, 11)
+/// A few blades that grow out of the side of the slab and bend up.
+fn yard_tuft(a: shape.Arena, mut m: shape.Mesh, l: shape.Lying) {
+    let blades = m.pick(4, 6, 9)
+    m.lay(a, shape.Lying { size: 1.0, ..l }, -0.125 + yard_odd(l.odd, 5) * 0.03)
     for j in 0..blades {
-        let (s, c) = std.f32.sin_cos((j.to_f32() + yard_odd(i, j)) / blades.to_f32() * std.f32.TAU)
-        let tall = 0.055 + yard_odd(i + j, 21) * 0.075
+        let side = (yard_odd(l.odd + j, 20) - 0.5) * 0.07
+        let tall = 0.045 + yard_odd(l.odd + j, 21) * 0.05
         // Small against its height: `tube` twists where a piece is flatter than about 64 degrees.
-        let lean = tall * (0.1 + yard_odd(i + j, 22) * 0.18)
-        m.ink(YARD_GRASS.mix(shape.color(0xb9b05a), yard_odd(i + j, 23) * 0.7), YARD_ROUGH, 0.0)
-        m.tube([shape.at(c * 0.006, 0.0, s * 0.006), shape.at(c * (0.006 + lean * 0.4), tall * 0.62, s * (0.006 + lean * 0.4)),
-            shape.at(c * (0.006 + lean), tall, s * (0.006 + lean))], 0.006, 0.001, 3)
+        let lean = tall * (0.1 + yard_odd(l.odd + j, 22) * 0.2)
+        m.ink(YARD_GRASS.mix(shape.color(0x9a9a55), yard_odd(l.odd + j, 23)), YARD_ROUGH, 0.0)
+        // The slab begins at z -0.022.
+        m.tube([shape.at(side, 0.0, -0.026), shape.at(side, tall * 0.6, -0.022 + lean * 0.4), shape.at(side + lean * 0.3, tall, -0.022 + lean)],
+            0.005, 0.001, 3)
     }
     m.place_back()
 }
@@ -385,6 +353,10 @@ float yardStar(vec2 q) {
   for (int i = 0; i < 5; i++) { float a = float(i) * 1.2566, b = a + 2.5133; d = min(d, yardSeg(q, .13 * vec2(sin(a), cos(a)), .13 * vec2(sin(b), cos(b)))); }
   return d;
 }
+// How much chalk lies there: d from the middle of a line that is w wide to each side; more with pressure, first on what is high.
+float yardChalk(float d, float w, float high_, float press, float aa) {
+  float over = 1. - smoothstep(w * .35, w * 1.25 + aa, d); return over * smoothstep(.78 - .55 * press * over, .98 - .5 * press * over, high_ + .12);
+}
 vec4 paint(vec2 p) {
   vec4 t = tile(p * 2.3), big = tile(p * .23 + .37), mid = tile(p.yx * .71 + .13);
   float aa = max(fwidth(p.x), fwidth(p.y)), in_ = -edge(p);
@@ -408,32 +380,32 @@ vec4 paint(vec2 p) {
   k = mix(k, k * 1.22, (1. - smoothstep(0., .012, abs(crack - wide - .012))) * open_ * .5);
   k = mix(k, S(.20, .19, .18), line * .9);
   k = mix(k, mix(S(.30, .40, .15), S(.56, .62, .26), t.a + (t.r - .5)), moss * .93);
-  // chalk, drawn by hand: it wavers, it lies on the stones more than between them, and some of it is rubbed off
+  // chalk, drawn by hand: it wavers, and it is dust that stays on the high grains only; the hand presses unevenly
   vec2 q = p + (vec2(mid.b, tile(p.yx * .57 + .4).b) - .5) * .12;
-  float grit = clamp(.3 + .9 * tile(p * 3.7 + .2).a + (t.r - .5) * 1.3 + (t.g > 0. ? .18 : -.2), 0., 1.);
-  float worn = smoothstep(.26, .52, tile(p * .47 + .8).b);
+  float high_ = tile(p * 3.1 + .2).a * .5 + tile(p.yx * 5.3 + .6).a * .34 + (t.g > 0. ? .16 + .3 * (t.r - .5) : -.05);
+  float worn = smoothstep(.34, .6, tile(p * .47 + .8).b), press = smoothstep(.3, .66, tile(p * 1.3 + .55).b);
   // what is left of older drawings
   float hop = yardHop(q - vec2(.36, -.36));
   float doodle = min(yardSun(q - vec2(-.42, .3)), yardStar(q - vec2(-.34, -.46)));
   float far = min(yardHop((q - vec2(-.3, -2.1)).yx * vec2(1., -1.)), min(yardSun(q - vec2(.3, 1.9)), yardStar(q - vec2(-.4, 2.5))));
-  float ghost = (.3 + .4 * smoothstep(.35, .65, big.b)) * (.35 + .65 * worn) * smoothstep(.02, .06, in_);
-  k = mix(k, S(.96, .80, .48), (1. - smoothstep(.009, .011 + aa, hop)) * ghost * grit * 1.15);
-  k = mix(k, S(.95, .71, .76), (1. - smoothstep(.008, .010 + aa, doodle)) * ghost * grit);
-  k = mix(k, S(.72, .86, .96), (1. - smoothstep(.008, .010 + aa, far)) * ghost * grit);
+  float ghost = (.25 + .75 * worn) * smoothstep(.02, .06, in_);
+  k = mix(k, S(.78, .67, .44), yardChalk(hop, .013, high_, .12 + .42 * press * ghost, aa) * .62);
+  k = mix(k, S(.77, .60, .62), yardChalk(doodle, .012, high_, .12 + .42 * press * ghost, aa) * .6);
+  k = mix(k, S(.62, .70, .76), yardChalk(far, .012, high_, .12 + .42 * press * ghost, aa) * .6);
   // the circle for the marbles, a little inside the edge all around, drawn over twice in places
   float inset = clamp(.13 + .03 * min(arena.x, arena.y), .14, .24);
   vec2 half_ = max(arena.xy - inset, vec2(.2));
-  float ring = yardBox(q, half_, clamp(arena.z - inset, .14, min(half_.x, half_.y)));
-  float ring2 = ring + (big.b - .5) * .09;
+  float ring = abs(yardBox(q, half_, clamp(arena.z - inset, .14, min(half_.x, half_.y))) + (mid.a - .5) * .01);
+  float ring2 = abs(yardBox(q, half_, clamp(arena.z - inset, .14, min(half_.x, half_.y))) + (big.b - .5) * .09);
   float cross_ = min(yardSeg(q, vec2(-.075, -.065), vec2(.07, .08)), yardSeg(q, vec2(-.07, .075), vec2(.078, -.07)));
-  float wobble = (mid.a - .5) * .008;
-  float chalk = 1. - smoothstep(.017, .020 + aa, abs(ring) + wobble);
-  chalk = max(chalk, (1. - smoothstep(.006, .009 + aa, abs(ring2) + wobble)) * .7 * smoothstep(.5, .65, mid.b));
-  chalk = max(chalk, 1. - smoothstep(.015, .018 + aa, cross_ + wobble));
-  chalk *= clamp(.42 + .75 * grit, 0., 1.) * (.72 + .28 * worn) * (1. - line * .7);
-  float smudge = (1. - smoothstep(0., .11, min(abs(ring), cross_))) * smoothstep(.35, .75, tile(p * .9 + .2).b);
-  k = mix(k, S(.88, .86, .82), smudge * .42 * grit);
-  k = mix(k, S(.97, .96, .92), chalk * .96);
+  // dust beside the line, and where a sleeve or a foot went over it
+  float near = min(ring, cross_), wipe = smoothstep(.52, .7, tile(p * .37 + .15).b);
+  k = mix(k, S(.72, .71, .68), exp(-near * 34.) * (.1 + .16 * press) * (.4 + 1.2 * tile(p * 2.1).a));
+  k = mix(k, S(.72, .71, .68), wipe * (1. - smoothstep(.01, .15, near)) * .3 * smoothstep(.3, .6, tile(p.yx * vec2(.5, 2.6)).b));
+  float chalk = yardChalk(ring, .021, high_, .3 + .5 * press - .3 * wipe, aa);
+  chalk = max(chalk, yardChalk(ring2, .012, high_, .5 * press, aa) * smoothstep(.5, .65, mid.b));
+  chalk = max(chalk, yardChalk(cross_, .019, high_, .28 + .45 * press, aa));
+  k = mix(k, S(.82, .81, .77), chalk * (1. - line * .8) * .82);
   // the edge of the slab is chipped pale
   k = mix(k, S(.74, .70, .63) * (.7 + .6 * t.r), (1. - smoothstep(.008, .022 + aa, in_ + (mid.a - .5) * .03)) * .8);
   return vec4(k, 1.);
@@ -466,8 +438,9 @@ vec3 surface(int m, vec3 N, vec3 v) {
   // pebbles, leaves, grass, cloth
   return lit(c * (.72 + .56 * tile(vec2(p.x + p.y, p.z - p.y) * 2.7).a), N, s, mix(a, 1., .6)) + c * sunCol * s * .08;
 }
-vec3 spill(vec2 p) {
-  float d = max(edge(p), 0.);
-  return S(.86, .72, .50) * exp(-d * 8.) * .09 * smoothstep(.3, .7, tile(p * .9).b);
+vec3 spill(vec2 p) { return vec3(0.); }
+vec4 strew(vec2 p) { // grit and dust from under the slab
+  float d = beyond(p), grit = thin(p, d, .34); vec4 t = tile(p * 1.7);
+  return vec4(mix(S(.52, .46, .39), S(.40, .38, .36), smoothstep(.4, .6, t.b)) * (.7 + .6 * t.a), grit * .75);
 }
 "#
