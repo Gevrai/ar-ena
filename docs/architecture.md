@@ -54,3 +54,6 @@ Still mixed, to be sorted when the files move:
 - `web/js/remote.js`: counting dash and jump, which events are forecast and how they are matched, lives, states of balls
   and phases of a round, the layout of the numbers from `gm_view`, name, colour and pattern in wishes.
 - `web/js/main.js`, `play.js`, `lobby.js`, `index.html`, `style.css`: not looked at yet.
+- `game/`: `game/sim` has no rules, and `game/core` has one file for each minigame (`game/README.md`). Slots, phases, events
+  and the frame of a save are still in `core`, since `room/` reaches into `game.Game`; sumo's numbers for shrinking are in
+  the shared table; `game/bench.mjs` names the hill.

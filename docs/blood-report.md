@@ -12,9 +12,9 @@ libraries, what had to be written in another language and why.
 ## Totals
 | Measure | Value |
 |---|---|
-| Lines of Blood in the project (code / tests) | 6,814 / 3,624 (tests include a 404-line picture renderer) |
+| Lines of Blood in the project (code / tests) | 8,068 / 4,281 (tests include a 404-line picture renderer) |
 | Lines of other code (shell, HTML, JavaScript) | about 4,000, of which about 2,000 tests and measuring |
-| Compiler or library bugs met | 0 (16 small gaps, below) |
+| Compiler or library bugs met | 0 (19 small gaps, below) |
 
 ## 2026-12-28: setup and feasibility test (Opus 5.6)
 Throwaway test: a 40-line ball collision step with one test, compiled to WebAssembly and called from Node.
@@ -205,3 +205,20 @@ No new gaps. The same core now runs in the page and in the server, so the page c
 Writing the room without sockets and clocks paid off: server and phone run the same Blood code.
 Gaps: `Workspace { members: [".."] }` is refused; an `@export fn` can be called only in a test's own body, not in a
 helper; `blood build wasm` says "not found: definition" where `./wasm` works.
+
+## 2026-12-29: minigames, arena shapes, king of the hill (Opus 5.6)
+
+| Measure | Value |
+|---|---|
+| Blood in `game/`, code / tests, before and now | 1,620 / 1,433 and 2,820 / 2,090 lines |
+| Worker's time and tokens | 39 min, 306,000 tokens |
+| Before green | about 8 refused checks (half moved fields, half limits of the language), about 12 failed test runs |
+| Real bugs the tests found | 1: the hill moved without the option |
+| Step with 16 balls: sumo before / now, hill | 10.7 / 11.8, 20.7 microseconds |
+| WebAssembly size, before and now | 76,320 and 132,409 bytes, 47,073 gzipped |
+| Sumo, old core against new | 120,000 steps, no difference |
+
+Good: packages enforce which side may know which. The simulation can't reach the rules, because the compiler refuses it.
+A minigame is a value with functions in its fields; removing one or adding an empty one takes one line outside its files.
+Gaps: a `const` struct can't hold a function; `std.hot.try_box_new` refuses a struct with a function field, so a game
+keeps its minigame's number and looks it up; `dbg("$k ...")` in a test fails with only "unsupported construct: def_kind".
