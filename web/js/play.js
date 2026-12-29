@@ -9,6 +9,7 @@ import { pageOf } from './modes/list.js';
 import { RemoteGame } from './remote.js';
 import { Lobby } from './lobby.js';
 import { wordCss } from './skins.js';
+import * as hear from './sound-game.js';
 import { Tuning } from './tune.js';
 import { load, save, send } from './net.js';
 
@@ -58,7 +59,7 @@ export class GameScreen {
     // ?look=0 to 2 keeps one level of detail, for comparing on a phone and for tests.
     const level = /[?&]look=([0-2])/.exec(location.search);
     this.drawing = new Look(gl, level ? { level: +level[1], fixed: true } : {});
-    this.drawing.onshow = theme => dress(root, theme);
+    this.drawing.onshow = theme => { dress(root, theme); hear.theme(theme.key); };
     this.drawing.themes().then(list => { this.themes = list; this.soloGames.themed(list); this.lobby.games.themed(list); this.panels(); }).catch(() => {}); // the drawing tells what is wrong
     this.heading = new Heading();
     this.controls = new Controls($('pad'), $('stick'), [$('dashButton'), $('jumpButton'), $('throwButton')]);
@@ -208,6 +209,7 @@ export class GameScreen {
     this.controls.enabled = false;
     this.keepOff(false);
     if (this.remote) this.remote.sleep();
+    hear.hush();
     $('game').hidden = $('tune').hidden = true;
     this.root.classList.remove('arena', 'lobby');
   }
@@ -295,6 +297,7 @@ export class GameScreen {
   happened(e, g) {
     const { me } = this.source, mine = e.slot === me;
     this.drawing.event(e, this.now);
+    hear.event(e);
     if (this.page.leaves) this.page.leaves(e, (ms, draw) => this.drawing.leave(this.now, ms, draw), i => this.colors[i]);
     const words = this.page.says && this.phase === PLAY && !this.result ? this.page.says(e, me, i => this.names[i]) : null;
     if (words) { this.say(words.text, words.ms); if (words.buzz) buzz(words.buzz); }
@@ -326,6 +329,7 @@ export class GameScreen {
   won(slot, tick) {
     this.ended = tick;
     const won = slot === this.source.me;
+    hear.won(slot, this.watching);
     if (won) { this.result = { place: 1 }; buzz([60, 60, 60, 60, 200]); }
     const { scores } = this.source, list = this.about.score === 'lives' ? [] : this.slots.map(i => [i, Math.floor(scores[i] + 0.001), scores[i]]).sort((a, b) => (b[0] === slot) - (a[0] === slot) || b[2] - a[2]);
     if (!this.result) this.result = { place: this.watching ? 0 : Math.max(2, list.findIndex(([i]) => i === this.source.me) + 1) };
@@ -389,6 +393,7 @@ export class GameScreen {
     } else { controls.rest(); this.wish = 0; }
     const g = source.view(f.t), list = source.events();
     const before = this.phase, { about } = source;
+    hear.picture(source, g, now, this.there && f.view ? placeOf(f.view, metres, this.drawing.tall) : null, this.paused);
     this.phase = g[1]; this.tick = g[0]; this.long = g[8];
     if (about !== this.about) this.turnTo(about);
     this.slots = this.taken(g);

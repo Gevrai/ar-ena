@@ -2,14 +2,14 @@
 // WebAudio. How the game calls this: sound/README.md.
 import { Renderer, RATE } from './sound-render.js';
 
-const VOICES = 12, ROLLS = 3, NONE = 255, KINDS = 64, TOP_SPEED = 1.2, KEPT = 'sound-muted';
+const MASTER = 0.7, VOICES = 12, ROLLS = 3, NONE = 255, KINDS = 64, TOP_SPEED = 1.2, KEPT = 'sound-muted';
 // These are not cut off when many sounds come at once.
 const HELD = new Set(['go', 'win', 'lose', 'boom', 'goal']);
 const clamp = x => Math.max(0, Math.min(1, x || 0));
 
 export class Sound {
   constructor() {
-    this.renderer = new Renderer();
+    this.renderer = null; // made with the first theme, so that the start of the page waits for nothing
     this.about = null; this.theme = null; this.mode = 0; this.me = 0;
     this.data = []; this.buffers = []; this.voices = []; this.rolls = []; this.last = {};
     this.place = null; this.fuseAt = 0; this.count = null; this.ctx = null;
@@ -45,7 +45,7 @@ export class Sound {
   // voices -> bus (mute) -> limiter -> a curve that no sample gets past -> loudspeaker
   wire() {
     const { ctx } = this, bus = this.bus = ctx.createGain(), limit = ctx.createDynamicsCompressor(), roof = ctx.createWaveShaper();
-    bus.gain.value = this.muted ? 0 : 1;
+    bus.gain.value = this.muted ? 0 : MASTER;
     limit.threshold.value = -8; limit.knee.value = 4; limit.ratio.value = 20; limit.attack.value = 0.002; limit.release.value = 0.15;
     const curve = new Float32Array(1025);
     for (let i = 0; i < curve.length; i++) { const x = i / 512 - 1, a = Math.abs(x); curve[i] = a < 0.7 ? x : Math.sign(x) * (0.7 + 0.25 * Math.tanh((a - 0.7) / 0.25)); }
@@ -60,6 +60,7 @@ export class Sound {
     if (theme === this.theme) return this.loading;
     this.theme = theme;
     this.loading = (async () => {
+      if (!this.renderer) this.renderer = new Renderer();
       const about = this.about || await this.renderer.ask('about');
       this.about = about;
       const number = Math.max(0, about.themes.indexOf(theme)), data = [];
@@ -103,7 +104,7 @@ export class Sound {
 
   // An event of the game: `kind` as in gm_events (or a sound's name), strength 0 to 1, where: {x, y, z, slot} of the
   // event, or nothing. `where.won` says who won when it isn't just the slot (teams).
-  event(kind, strength = 1, where) {
+  event(kind, strength = 1, where, loud = 1) {
     if (!this.about) return;
     let name = kind;
     if (typeof kind === 'number') {
@@ -112,17 +113,17 @@ export class Sound {
       name = this.about.sounds[i].name;
       if (name === 'win' && !(where && (where.won !== undefined ? where.won : where.slot === this.me))) name = 'lose';
     }
-    this.play(name, strength, where);
+    this.play(name, strength, where, 1, loud);
   }
 
-  play(name, strength = 1, where, rate = 1) {
+  play(name, strength = 1, where, rate = 1, share = 1) {
     const { ctx } = this;
     // While nothing can be heard nothing is queued, or it would all come at once later.
     if (!ctx || ctx.state !== 'running' || this.muted || document.hidden || !this.ready) return;
     const i = this.about.sounds.findIndex(s => s.name === name);
     if (i < 0 || !this.buffers[i]) return;
     const sound = this.about.sounds[i], now = ctx.currentTime;
-    let loud = this.near(where);
+    let loud = this.near(where) * share;
     if (sound.physical) loud *= 0.15 + 0.85 * Math.sqrt(clamp(strength));
     // Many knocks at the same moment are one, unless a later one is much harder.
     const last = this.last[i];
@@ -159,18 +160,21 @@ export class Sound {
   }
 
   // Every picture: the speed of every ball that rolls on the ground (0 or nothing: not), in half widths a second.
-  // The three fastest are heard; pitch and loudness follow the speed.
-  roll(speeds) {
+  // Three are heard: the ball of slot `me` if it is told, and the fastest of the others, which are then quieter. Pitch and
+  // loudness follow the speed.
+  roll(speeds, me = -1) {
     const { ctx } = this;
     if (!ctx || ctx.state !== 'running' || !this.ready) return;
     const i = this.about.sounds.findIndex(s => s.name === 'roll');
     if (!this.rolls.length) {
+      if (!Array.from(speeds).some(v => v > 0)) return;
       const b = this.buffers[i][0];
       for (let k = 0; k < ROLLS; k++) this.rolls.push({ ...this.start(b, 0, 1, true, b.duration * k / ROLLS), loud: 0, rate: 1 });
     }
-    const fast = Array.from(speeds, v => v || 0).sort((a, b) => b - a), now = ctx.currentTime;
+    const fast = Array.from(speeds, (v, i) => (i === me ? 0 : v || 0)).sort((a, b) => b - a), now = ctx.currentTime, told = me >= 0;
+    if (told) fast.unshift(speeds[me] || 0);
     this.rolls.forEach((r, k) => {
-      const v = clamp((fast[k] || 0) / TOP_SPEED), loud = (k ? 0.7 : 1) * Math.pow(v, 1.4), rate = (0.65 + 0.7 * v) * [1, 1.09, 0.92][k];
+      const v = clamp((fast[k] || 0) / TOP_SPEED), loud = (k ? (told ? 0.4 : 0.7) : 1) * Math.pow(v, 1.4), rate = (0.65 + 0.7 * v) * [1, 1.09, 0.92][k];
       if (Math.abs(loud - r.loud) > 0.01 || (!loud && r.loud)) r.gain.gain.setTargetAtTime(r.loud = loud, now, 0.05);
       if (Math.abs(rate - r.rate) > 0.01) r.source.playbackRate.setTargetAtTime(r.rate = rate, now, 0.08);
     });
@@ -188,20 +192,20 @@ export class Sound {
   // Every picture: the seconds left of the countdown, or null. A tick for each whole second; "go" is the start event.
   countdown(left) {
     const n = left > 0 ? Math.ceil(left) : null;
-    if (n !== this.count && n !== null && n <= 3) this.play('tick');
-    this.count = n;
+    if (n !== null && n <= 3 && (this.count === null || n < this.count)) this.play('tick');
+    this.count = n === null || this.count === null || n > this.count + 1 ? n : Math.min(n, this.count);
   }
 
   mute(on) {
     this.muted = !!on;
     try { localStorage.setItem(KEPT, on ? '1' : '0'); } catch (e) { /* a private window */ }
-    if (this.bus) this.bus.gain.setTargetAtTime(on ? 0 : 1, this.ctx.currentTime, 0.01);
+    if (this.bus) this.bus.gain.setTargetAtTime(on ? 0 : MASTER, this.ctx.currentTime, 0.01);
   }
 
   close() {
     for (const e of ['touchend', 'pointerup', 'click', 'keydown']) removeEventListener(e, this.touched, true);
     document.removeEventListener('visibilitychange', this.hidden);
-    this.renderer.close();
+    if (this.renderer) this.renderer.close();
     if (this.ctx) this.ctx.close().catch(() => {});
     this.ctx = null;
   }

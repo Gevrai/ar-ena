@@ -246,3 +246,9 @@ h1 { margin: 0; font-size: 44px; line-height: 1.1; letter-spacing: 1px; color: #
 #tooNear::before { content: ''; position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: rgba(255, 0, 24, .5); animation: flash .8s ease-in-out infinite alternate; }
 #tooNear b { position: relative; padding: 8px 16px; border-radius: 12px; background: rgba(60, 0, 8, .9); font-size: 20px; }
 @keyframes flash { from { opacity: .25; } to { opacity: 1; } }
+/* The sound, on or off: small, under the Menu button and away from both thumbs, in the theme's colours. */
+#mute { position: absolute; right: calc(8px + var(--edge-right)); top: calc(62px + var(--edge-top)); width: 44px; min-height: 40px; height: 40px; padding: 0; background: var(--back); }
+#mute svg { width: 24px; height: 24px; fill: currentColor; }
+#mute .waves, #mute .cross { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+#mute .cross, #mute[aria-pressed=true] .waves { display: none; }
+#mute[aria-pressed=true] .cross { display: inline; }
