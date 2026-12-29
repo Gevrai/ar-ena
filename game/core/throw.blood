@@ -32,7 +32,7 @@ pub struct Throw {
     pub charge: f32 = 1.0
     /// How far above the phone's direction the ball goes: 0 straight, 1 up to 45 degrees more.
     pub lift: f32 = 0.8
-    /// Nobody throws from nearer to the platform's edge than this.
+    /// Nobody throws from nearer to the platform's edge than this. Below 0 there is no such ring.
     pub clear: f32 = 0.0
     /// Share of a fall that comes back from the ground and from rings, and how strongly rolling fades.
     pub bounce: f32 = 0.55
@@ -103,7 +103,8 @@ pub fn Game.is_too_near(g: Game, i: u64) -> bool {
     let p = g.phones[i]
     let platform = g.platform()
     let may_stand = g.rules().may_stand
-    p.is_known() && (platform.edge(p.x, p.z).out - platform.hx < g.throwing().clear || !may_stand(g, i))
+    let clear = g.throwing().clear
+    p.is_known() && (clear >= 0.0 && platform.edge(p.x, p.z).out - platform.hx < clear || !may_stand(g, i))
 }
 
 fn Game.throwing(g: Game) -> Throw {

@@ -159,7 +159,7 @@ What happens in several phases at once, or a round that never ends, is the usual
 | A stick, but no ball of one's own | `m.controls = USES_STICK \| NO_BALL`: the joystick stays in `g.bodies[i].sx sz`, and bots' `intend` steers it too |
 | Other lives than usual | `m.lives`, a `fn(Game) -> u32`, 9 at most |
 | Throwing | `m.controls = USES_THROW` and `m.throw`: balls in hand, throws in a round, speed, lift, closed ring, bounce, rolling (`core/throw.blood`) |
-| Standing over the arena | the closed ring of `clear: 0.0` already refuses a phone above the platform; `clear: -1.0` refuses none |
+| Standing over the arena | the closed ring of `clear: 0.0` already refuses a phone above the platform; below 0 it refuses none |
 | Loose balls | `g.loose[k]` with the body `g.bodies[SLOTS + k]`; to take one away, set its `y` below -1 in `play`; a mode's own ball is kept in by boards only once `landed` is true; `g.add_ball(..)`, `state` for a mark of your own, `g.is_still()`. After `play` places in the list change, `id` doesn't. A state from another phone can hold any loose balls, or none: look before `g.loose[0]` |
 | A ring in the air | `Thing { kind: RING, ring: true, y: .., high: tube, .. }`; `for p in g.passes`: ball `p.ball` fell through `things[p.ring]` |
 | Turns | `g.give_turn(slot, seconds)`, `g.turn`, `g.turn_left`; with a turn given only that one can throw |

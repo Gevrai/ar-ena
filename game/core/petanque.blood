@@ -134,7 +134,7 @@ fn petanque_throw(g: Game) -> Throw {
         fast: g.own(PETANQUE_FAST) * g.farther(3.0),
         charge: 1.0,
         lift: g.own(PETANQUE_LIFT),
-        // No closed ring: the line is what counts, also over the court. Below 0 is how deep inside one may stand.
+        // No closed ring: the line is what counts, also over the court.
         clear: -1.0,
         bounce: g.own(PETANQUE_BOUNCE),
         drag: g.own(PETANQUE_DRAG),

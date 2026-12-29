@@ -47,6 +47,23 @@ test "nobody throws from before the line, and only who has the turn" {
     assert g.phone(other, -0.5, 1.6, -1.5, 0.0, -0.5, 1.0) && !g.is_too_near(other.to_u64()) && !g.may_throw(other.to_u64())
 }
 
+test "on a wide court one throws from everywhere behind the line, and no bot misses its turn" {
+    let wide = Game.new(5)
+    assert wide.choose(7, 0) && wide.size(150.0, 150.0, 1.0, 0.1) && wide.join(3) is .Some(_) && wide.join(3) is .Some(_) && wide.start()
+    let lost: u32 = 0
+    for _ in 0..60 * 120 {
+        wide.step()
+        for e in wide.events {
+            if e.kind == PETANQUE_LOST { lost += 1 }
+        }
+        wide.events.clear()
+    }
+    assert lost == 0
+    for x in [-6.0f32, 0.0, 6.0] {
+        assert wide.set_phone(0, x, 1.6, -PETANQUE_BACK * wide.long * petanque_way(wide) - 0.1 * petanque_way(wide), 0.0, -0.5, 1.0) && !wide.is_too_near(0)
+    }
+}
+
 test "a thrown ball rolls to rest and the other one is next, who has no second throw meanwhile" {
     let g = petanque_end(2, [0, 0, 0, 0])
     let i = g.turn
