@@ -315,3 +315,7 @@ machine, one after the other, in the worker). 4.3 kB more to download in look.wa
 473 lines, 6.6 kB more to download, about 9,000 triangles of the arena at most (13,400 corners), about 25 minutes of work.
 Refused once: a method that only another branch had yet. Its winding test found faces turned around in a lying stick's end
 and in a star-shaped rim.
+
+## 2026-12-29: Ringer (Opus 5.6)
+394 lines of Blood and 278 of tests, accepted by the first build, no refused check. One round of failed tests: three mistakes in the tests, and one
+older test that took number 9 for a mode that doesn't exist. Native and wasm gave the same numbers at once.

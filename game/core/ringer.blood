@@ -96,6 +96,8 @@ fn ringer_throw(g: Game) -> Throw {
     let faster = g.farther(1.0).min(1.25)
     Throw {
         hands: if waits { 0 } else { 1 },
+        // More than anybody gets to; but where throws are counted, the page shows the button only to who has one.
+        throws: 255,
         slow: g.own(RINGER_SLOW) * faster,
         fast: g.own(RINGER_FAST) * faster,
         charge: 1.0,
@@ -324,7 +326,10 @@ const RINGER_DOSE: [f32; 3] = [0.35, 0.2, 0.08]
 const RINGER_THINKS: u32 = 90
 
 fn ringer_wish(mut g: Game, i: u64) {
-    if !g.may_throw(i) || g.turn_left + RINGER_THINKS > sim.ticks(g.own(RINGER_TURN)) || g.random() >= 0.15 { return }
+    let all = sim.ticks(g.own(RINGER_TURN))
+    if !g.may_throw(i) || g.turn_left + RINGER_THINKS > all { return }
+    // By chance, but surely once half of its time is gone.
+    if g.turn_left > all / 2 && g.random() >= 0.15 { return }
     let level = (g.balls[i].level - 1).to_u64()
     let p = g.phones[i]
     let n = g.loose.len().to_u32()

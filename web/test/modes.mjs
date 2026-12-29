@@ -4,7 +4,7 @@
 // Parts, all by default: sides, solo, view, missing, room, figures, version, phone, panel, theme, round-<key> (every minigame in its
 // theme, a whole round; about a minute each), and for bomb, crown and hoops with real play near-<key> (camera and WebXR), room-<key> and
 // phone-<key> (two phones, over the server and phone to phone). petanque and goals have the same, and xr-petanque, teams-petanque and roomteams-petanque (four
-// players in two teams, alone with bots and over the server), four-petanque, throw-<key>, throw-ar and throw-room (what is drawn when a ball leaves the hand), floor-goals and sides-goals (without a browser), paddle (from the phone's movement to the drawn paddle, from every side) and delay.
+// players in two teams, alone with bots and over the server), four-petanque, near-ringer, xr-ringer, room-ringer, phone-ringer, throw-<key>, throw-ar and throw-room (what is drawn when a ball leaves the hand), floor-goals and sides-goals (without a browser), paddle (from the phone's movement to the drawn paddle, from every side) and delay.
 import assert from 'node:assert/strict';
 import { readFile, writeFile, mkdir, rm, mkdtemp, cp } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
@@ -53,6 +53,7 @@ const spy = `(() => { const start = WebAssembly.instantiate, log = window.__gm =
     // There is no panel for teams yet: a test can set them, slot by slot.
     x.gm_start = h => { (log.teams || []).forEach((t, i) => e.gm_team(h, i, t)); return e.gm_start(h); };
     x.gm_input = (h, s, ...i) => { log.me = s; log.input = i; return e.gm_input(h, s, ...i); };
+    x.gm_hand = (h, s, i, k, p, n) => { const r = e.gm_hand(h, s, i, k, p, n); if (r) log.hand = Array.from(new Float32Array(e.memory.buffer, p, 4)); return r; };
     x.gm_load = (...i) => { log.loads++; return e.gm_load(...i); };
     x.gm_view = (h, p, n) => { const k = e.gm_view(h, p, n); log.view = Array.from(new Float32Array(e.memory.buffer, p, n)); if (log.view[1] === 3 && !document.getElementById('card').hidden) log.result = document.getElementById('title').textContent; return k; };
     x.gm_things = (h, p, n) => { const k = e.gm_things(h, p, n); log.things = Array.from(new Float32Array(e.memory.buffer, p, k * 12)); return k; };
@@ -454,7 +455,7 @@ for (const m of MODES) await test('round-' + m.key, `${m.name} in ${ownTheme(m)}
   await p.click('go');
   await is(p, 2);
   // Who doesn't throw loses every turn's 15 s: here a thumb throws whenever it can.
-  if (m.key === 'petanque') await p.eval(`(() => { let held = false; setInterval(() => { const b = document.getElementById('throwButton'), r = b.getBoundingClientRect(); if (!held && b.hidden) return; document.getElementById('pad').dispatchEvent(new PointerEvent(held ? 'pointerup' : 'pointerdown', { clientX: r.x + r.width / 2, clientY: r.y + r.height / 2, pointerId: 41 })); held = !held; }, 350); })()`);
+  if (['petanque', 'ringer'].includes(m.key)) await p.eval(`(() => { let held = false; setInterval(() => { const b = document.getElementById('throwButton'), r = b.getBoundingClientRect(); if (!held && b.hidden) return; document.getElementById('pad').dispatchEvent(new PointerEvent(held ? 'pointerup' : 'pointerdown', { clientX: r.x + r.width / 2, clientY: r.y + r.height / 2, pointerId: 41 })); held = !held; }, 350); })()`);
   for (let i = 0; i < 3; i++) { await sleep(500); await shot(p, `round-${m.key}-${i}`); }
   await until('the result', () => p.shown('card'), 90000); // it is short: the page may be back in the lobby already
   await shot(p, `round-${m.key}-end`);
@@ -702,15 +703,78 @@ if (PETANQUE) {
   });
 }
 
+// ---- Ringer
+const RINGER = MODES.find(m => m.key === 'ringer');
+if (RINGER) {
+  const small = async p => (await marks(p, BALLS)).filter(t => t[8] < 0), won = p => p.eval(`[...document.querySelectorAll('#board .points')].map(e => +e.textContent)`);
+  for (const name of ['camera', 'xr']) await test(name === 'xr' ? 'xr-ringer' : 'near-ringer', `Ringer in ${name === 'xr' ? 'WebXR' : 'the camera view'}: the cross, a shot, the board, too near`, async () => {
+    const inject = await XR(), p = await open(FILES + 'v/', { ...camera, mode: RINGER.mode, bots: 1, level: 1 }, { inject: name === 'xr' ? inject.xr : inject.cam, width: 360, height: 640 });
+    await p.eval(`document.getElementById('playGame').click()`);
+    await arena(p); await until('the card', () => p.shown('card')); await dressed(p, 'yard');
+    await shot(p, `${name}-ringer-card`);
+    await p.click('go'); await is(p, 1); await sleep(600); await shot(p, `${name}-ringer-start`); await is(p, 2);
+    assert.equal((await small(p)).length, 13);
+    await until('the board', () => p.shown('board'));
+    await bowl(p, `${name}-ringer-aim`);
+    for (let i = 0; i < 4; i++) { await sleep(250); await shot(p, `${name}-ringer-shot-${i}`); }
+    await until('at rest, and the next one is on', async () => !(await myTurn(p)) || (await own(p))[7] > 0, 15000);
+    const v = await won(p), left = (await small(p)).length;
+    assert.ok(v.length === 2 && left <= 13, 'the board: ' + v);
+    if (name === 'xr') { // over the arena nobody shoots
+      await until('my turn', () => myTurn(p), 60000);
+      await p.eval(`(() => { __xr.views.push(${JSON.stringify(Array.from(lookAt([0.2, -0.6, -0.4], 0.3, 80 * D, 0.6)))}); __xr.phase = __xr.views.length - 1; })()`);
+      await until('red', () => p.shown('tooNear'), 6000); await shot(p, 'xr-ringer-too-near');
+    }
+    quiet(p);
+  });
+  // Two people to the end: the same marbles and points at both.
+  const ringerPair = async (a, b, name) => {
+    await until('both', async () => (await count(a)) === '2' && (await count(b)) === '2');
+    await tab(a, 'game'); await mode(a, RINGER.mode, 'roomGames');
+    for (const p of [a, b]) await dressed(p, 'yard');
+    await a.eval(`document.querySelector('[data-tab=game]').click()`); await sleep(1300);
+    await a.click('startRound');
+    for (const p of [a, b]) await is(p, 2);
+    for (let i = 0; i < 6 && (await phase(a)) === 2; i++) {
+      await until('somebody’s turn', async () => (await myTurn(a)) || (await myTurn(b)) || (await phase(a)) !== 2, 20000);
+      if ((await phase(a)) !== 2) break;
+      const [p, q] = (await myTurn(a)) ? [a, b] : [b, a];
+      await until('no button for the other', async () => !(await q.shown('throwButton')) || (await myTurn(q)));
+      const used = (await own(p))[9]; await release(p, 0.6);
+      await until('thrown', async () => (await own(p))[9] > used, 6000);
+      await sleep(700); await shot(q, `${name}-ringer-${i}`);
+    }
+    await until('the same at both', async () => { const [x, y] = [await won(a), await won(b)], [m, n] = [await small(a), await small(b)]; return x.slice().sort().join() === y.slice().sort().join() && m.length === n.length; }, 12000);
+    const points = await won(a), left = (await small(a)).length;
+    console.log(`     ${name}: points ${points}, ${left} marbles left`);
+    assert.ok(points.reduce((s, n) => s + n, 0) > 0, 'something was won');
+    quiet(a, b);
+  };
+  await test('room-ringer', 'Ringer over the server: six shots', async () => {
+    const a = await open(SERVER, { name: 'Ada' }, { width: 360, height: 640 });
+    await a.click('together');
+    const c = await code(a), b = await open(SERVER + '?room=' + c, { name: 'Bo', color: 3 }, { width: 740, height: 360, angle: 90 });
+    await b.click('join');
+    await ringerPair(a, b, 'room');
+  });
+  await test('phone-ringer', 'Ringer phone to phone: six shots', async () => {
+    const { h, g } = await phones({ name: 'Ada' }, { name: 'Bo', color: 3 }, { width: 740, height: 360, angle: 90 });
+    await until('the lobby', () => g.shown('lobby'));
+    await ringerPair(h, g, 'phone');
+  });
+}
+
 // ---- Throwing, the same for every minigame: the ball in hand is the one that flies
 // Keeps for every picture the own balls as they are drawn, [x, y, pixels in radius, place], and the dots of the line.
 // A picture brings its balls in two lots, those with blades apart, and then its marks.
 const balls = `(() => { const G = WebGL2RenderingContext.prototype, log = window.__balls = [], places = new WeakSet(); let now = null, pv = null, dots = [], open = false;
+  // The ball in hand isn't marked as one's own: it is the one where the core has it, or shaking beside that.
+  const held = (d, i) => { const h = __gm.hand; return !!h && Math.abs(d[i + 3] - h[3]) < 1e-4 && Math.hypot(d[i] - h[0], d[i + 1] - h[1], d[i + 2] - h[2]) < 0.45 * h[3]; };
   const find = G.getUniformLocation, put = G.uniformMatrix4fv, fill = G.bufferSubData, draw = G.drawElementsInstanced;
   G.getUniformLocation = function (p, name) { const l = find.call(this, p, name); if (l && name === 'pv') places.add(l); return l; };
   G.uniformMatrix4fv = function (l, ...a) { if (l && places.has(l)) pv = Array.from(a[1]); put.call(this, l, ...a); };
   G.bufferSubData = function (t, o, d, ...a) { const n = a[1];
-    if (d.length === 96 * 16) { if (!open) log.push(now = { t: performance.now(), own: [], dots: [], power: __gm.view ? __gm.view[16 + 16 * __gm.me + 14] : 0, thrown: false, screen: [] }); open = true; for (let i = 0; i < n; i += 16) if (d[i + 12] === 1 && d[i + 13] === 0) now.own.push(Array.from(d.subarray(i, i + 4))); const g = __gm.things; for (let i = 0; i < g.length; i += 12) if (g[i] === 2 && g[i + 8] === __gm.me) now.thrown = true; if (log.length > 900) log.shift(); }
+    if (d.length === 96 * 16) { if (!open) log.push(now = { t: performance.now(), own: [], dots: [], power: __gm.view ? __gm.view[16 + 16 * __gm.me + 14] : 0, thrown: false, screen: [] }); open = true; for (let i = 0; i < n; i += 16) if (d[i + 12] === 1 && d[i + 13] === 0 || held(d, i)) now.own.push(Array.from(d.subarray(i, i + 4))); const g = __gm.things; for (let i = 0; i < g.length; i += 12) if (g[i] === 2 && g[i + 8] === __gm.me) now.thrown = true; if (log.length > 900) log.shift(); }
     if (d.length === 320 * 12) open = false;
     if (d.length === 320 * 12 && now) for (let i = 0; i < n; i += 12) if (d[i + 8] === 12) now.dots.push(Array.from(d.subarray(i, i + 3)));
     fill.call(this, t, o, d, ...a); };

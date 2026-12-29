@@ -5,7 +5,7 @@ what is needed to add a minigame ("mode" in the code).
 
 ## Add a minigame
 1. **Number and key**: the next free number up to 25, never one that was used before; 26 to 31 are for trials. Given so
-   far: 0 sumo, 1 hill, 2 bomb, 3 crown, 4 tag, 5 zombies, 6 hoops, 7 petanque, 8 goals. Add yours here. The key is a
+   far: 0 sumo, 1 hill, 2 bomb, 3 crown, 4 tag, 5 zombies, 6 hoops, 7 petanque, 8 goals, 9 ringer. Add yours here. The key is a
    short word and names the files.
 2. **`core/<key>.blood`** with `fn <key>() -> Mode`: begin with `plain(number)` and replace what differs. `Mode` in
    `core/modes.blood` explains every place. All names in the file begin with the key: there is one namespace.
@@ -17,7 +17,12 @@ what is needed to add a minigame ("mode" in the code).
 6. Add `LongPlay` lines (below) with `sum: 0`, build, and `node bench.mjs --same` prints all their checksums at once,
    as `wasm N`; a test shows only the first. Put them in: `blood test` then proves that native plays the same.
 7. The page shows it by itself: name, help, options, controls, scores, things by their kind. Something of its own to
-   draw goes to `web/js/modes/<key>.js`.
+   draw, a board or words for its events go to `web/js/modes/<key>.js`, with its line in `web/js/modes/list.js`, whose head
+   explains every place; `petanque.js` has a board and turns, `tag.js` only words. Themes are named by their key (`theme` in
+   `About`): `yard` is the schoolyard, `look/themes/theme.blood` lists them all.
+8. The page's checks: `web/test/modes.mjs` plays every minigame as `round-<key>`, and as `throw-<key>` where one throws. A mode
+   whose turns wait for a throw needs its key in the line of `round-` that lets a thumb throw. Then `room/build.sh`, since the
+   room holds the core, and the checks over the server need a server built from this state.
 
 Taking one out: delete its files and its line. `node check-modes.mjs`, which `build.sh` runs too, checks that no other
 file names a mode; `node try.mjs --without <key>` tests the core without it.
@@ -169,7 +174,7 @@ What happens in several phases at once, or a round that never ends, is the usual
 | Loose balls of another size | `m.loose_size`: a ball's radius as a share of the others', from what the ball itself holds |
 | Where one throws from | `m.may_stand(g, i)`: false counts as too near, for a line of your own; show it yourself as a thing |
 | Chance | `g.random()`, `g.any_place(margin)`; nothing else, or phones disagree |
-| Events | `g.tell(kind, slot, other, strength)`, `g.tell_at(..)`; 10 to 29 are the mode's own |
+| Events | `g.tell(kind, slot, other, strength)`, `g.tell_at(..)`; 10 to 29 are the mode's own. `strength` is 0 to 1; a small count (up to 15) goes into `other` |
 | Is it in play? | `g.is_up(i)` |
 | Bots | `g.keeps_off_the_edge(i)` first, then one of `g.chase(i, j, dashes)`, `g.flee(i) { j => .. }`, `g.go_to(i, x, z)`, `g.hops(i)`, `g.throw_at(i, x, y, z)`; `g.nearest(i) { j => .. }`; `g.intend(..)` for anything else (`core/bots.blood`) |
 
@@ -212,6 +217,18 @@ The same for every minigame that throws; a mode gives only the numbers of `Throw
 - **The dotted line** (`Game.hand_of`) is the flight itself, computed ahead for `AHEAD` = 0.3 s: at full power about a third of
   the way, and shorter with less.
 - **Choosing `lift`**: 0.9 keeps the ball in sight. With more it rises over the upper edge of a phone held sideways.
+- **Low and rolling** (`ringer`): `lift` 0.2, `bounce` 0.1, and `slow` more than half of `fast`. The ball starts at the height of
+  the phone, so a weak throw comes down short: with `slow` 4 and `fast` 9 half of all throws fell beside the arena. Try heights
+  of 25 to 60 cm and looking at the middle and at the near edge (`bench/ringer.mjs` does). With so little lift
+  `g.throw_at` finds no speed that fits: set the phone with `g.set_phone`, press with `g.input(i, 0.0, 0.0, 4)`, and let go with
+  `g.intend(i, steps, 0.0, 0.0, 0)`.
+- **`throws` above 0** also tells the page to hide the button from who has no throw now: with turns give a number, 255 if any.
+- **`clear` above 0** gives the line, the red wall and the warning on the page. With 0.0 or `may_stand` the core refuses and the
+  page doesn't know: its module needs `stands`.
+- **Rolling out**: `drag` slows less and less, so a ball creeps for long. For an even slowing down, like that of a marble,
+  take a little speed away in `play`, then `settle()`. All loose balls weigh the same, whatever their size.
+- **Whose ball is it**: `add_ball` gives a ball that flies; one that shall lie there needs `flying = false` and `landed = true`. A ball that
+  rolls over the edge isn't `flying`, so `g.is_still()` can be true while it falls: ask `g.platform().holds(x, z)`, too.
 - **`g.throw_at`** aims from the hand of the bot's phone and lets go while the power rises.
   Check how many of the bots' throws go in, not only the points: standing too near or too low spoils a throw into a ring.
 
@@ -381,6 +398,13 @@ only. Mode `m` has its own from `100 * m` on.
 | 804 | GOALS_MORE | 20.0 | 2.0 to 120.0 | time until there is a ball more |
 | 805 | GOALS_EXACT | 0.05 | 0.0 to 0.2 | a press this far off the touch still hits with full strength |
 | 806 | GOALS_AWAY | 0.25 | 0.05 to 0.5 | from here on it adds nothing |
+| 900 | RINGER_TURN | 15.0 | 5.0 to 60.0 | time for a shot |
+| 901 | RINGER_SLOW | 6.0 | 1.0 to 8.0 | speed of the weakest shot |
+| 902 | RINGER_FAST | 10.0 | 4.0 to 11.5 | and of the strongest |
+| 903 | RINGER_LIFT | 0.2 | -0.5 to 1.0 | how far above the phone's direction it goes |
+| 904 | RINGER_ROUGH | 6.0 | 0.2 to 20.0 | speed a rolling marble loses in a second |
+| 905 | RINGER_TURNS | 36.0 | 6.0 to 200.0 | turns in all, shared out evenly |
+| 906 | RINGER_ROW | 3.0 | 1.0 to 99.0 | shots in a row at most |
 
 ## King of the hill
 - Who is over the hill is on it, also while jumping up there. Alone there scores, two or more don't.

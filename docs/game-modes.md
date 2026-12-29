@@ -4,6 +4,10 @@ Ideas and their state. Decisions go to `decisions.md`; a mode gets a plan of its
 
 ## Built
 - **Sumo**: push the others off the arena, last one standing.
+- **Ringer** (2 to 6 players, in turns): 13 small marbles in a cross. One shoots a larger one from the phone, low, so that it comes down
+  near the edge and rolls. What goes over the edge is won. Who won something and stayed inside shoots again, three times in a
+  row at most, but not after the very first shot of a round: with it, whoever began won 55 to 63 of 100 rounds of two. 15 s for a shot, 36 turns in
+  all, an early end when nobody can catch up, draws are possible. Out is what leaves the arena, not what crosses the chalk line.
 
 ## The user's ideas, 2026-12-29
 - **Hoops**: "there are hoops in the middle and the players press on the screen to charge a shot and release and the
