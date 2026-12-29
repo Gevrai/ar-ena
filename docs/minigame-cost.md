@@ -15,6 +15,10 @@ and trying it with real people come on top.
 | Goals, first step for 2 players (high effort) | the guide and more of the core | 24 min, 2.5 of them waiting | 256,000 | 580 / 388 | nothing of its own yet | 95 shared (dome that falls to the ends, and what paddles need), 1 in a list |
 | Ringer | the guide with the new throwing; more of the core read than needed, to decide how to shoot low | 76 min, about 40 of them waiting for the computer: about 36 min of work, page and its tests included (estimated) | not known to the worker | 394 / 278 | 65, and 77 to measure | 1 in the core's list, 2 in the page's; 1 old test that used number 9; 65 in the page's tests |
 
+Walls and clutter, options for five minigames (Opus): 2026-12-29, 21:37 to 21:56 UTC, waiting for the computer included and not measured
+apart; tokens not known to the worker. 195 lines and 252 of tests in `game/core/extras*.blood`; one word in the file of each minigame
+that allows them. 5.0 kB more to download in game.wasm, 0.6 in look.wasm.
+
 Groundwork, once: core tools and guide 54 min and 316,000 tokens; four themes with their tools in Blood 82 min and 346,000
 tokens. A further theme: Birthday cake took 24 min, 15 of them waiting, so 9 min of work, 158,000 tokens, one file of 293 lines, 1 line
 in the list and 4 shared; 4.5 kB more to download. Pop-up book: 35 min, 17 of them waiting, 173,000 tokens, 433 lines and 1 in the

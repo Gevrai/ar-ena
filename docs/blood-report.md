@@ -319,3 +319,8 @@ and in a star-shaped rim.
 ## 2026-12-29: Ringer (Opus 5.6)
 394 lines of Blood and 278 of tests, accepted by the first build, no refused check. One round of failed tests: three mistakes in the tests, and one
 older test that took number 9 for a mode that doesn't exist. Native and wasm gave the same numbers at once.
+
+## 2026-12-29: walls and clutter (Opus 5.6)
+About 240 lines of Blood in the core and 252 of tests; a few lines in the room and in each theme. All older checksums stayed the same.
+- Refused: `println` in a test (once more), and a struct literal in a room test that lacked two new fields: one cause, 16 refused tests.
+- The themes were accepted by the first build.

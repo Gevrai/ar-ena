@@ -9,6 +9,11 @@ Ideas and their state. Decisions go to `decisions.md`; a mode gets a plan of its
   row at most, but not after the very first shot of a round: with it, whoever began won 55 to 63 of 100 rounds of two. 15 s for a shot, 36 turns in
   all, an early end when nobody can catch up, draws are possible. Out is what leaves the arena, not what crosses the chalk line.
 
+## Walls and clutter, options of a minigame
+The host's, both off at first, and each phone remembers them for every minigame. **Walls** around the outside: king of the hill, hot bomb,
+crown, tag, zombies. Not sumo, which ends by falling. **Clutter**, a few low solid pieces laid anew each round: hot bomb, crown, tag, zombies.
+Not king of the hill, whose hill moves and needs the room. One can jump onto a piece, never over a wall.
+
 ## The user's ideas, 2026-12-29
 - **Hoops**: "there are hoops in the middle and the players press on the screen to charge a shot and release and the
   ball shoots from their phone and needs to get into the hoop for different ammount of points. the different players
