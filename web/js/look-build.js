@@ -4,17 +4,20 @@
 const URL_WASM = new URL('../wasm/look.wasm', import.meta.url);
 export const CORNER = 24, EFFECT = 11; // bytes of a corner, numbers of an effect
 
-// Every material has a program, so the triangles of a part are put in that order. Returns [material, the first index, how
-// many] for each.
-const sorted = (corners, all, from, n) => {
-  const part = all.subarray(from, from + n), piles = new Map();
+// Every material has a program, so the triangles of a part are put in that order. In what is solid the high ones come first:
+// they hide most of what lies below, which then costs nothing. Returns [material, the first index, how many] for each.
+const sorted = (corners, all, from, n, solid) => {
+  const part = all.subarray(from, from + n), v = new DataView(corners.buffer, corners.byteOffset, corners.byteLength), piles = new Map();
+  const height = i => v.getInt16(i * CORNER + 10, true) + v.getInt16(i * CORNER + 14, true);
   for (let i = 0; i < n; i += 3) {
-    const k = corners[part[i] * CORNER + 19] & 31;
+    const list = [part[i], part[i + 1], part[i + 2]], k = corners[list[0] * CORNER + 19] & 31;
     if (!piles.has(k)) piles.set(k, []);
-    piles.get(k).push(part[i], part[i + 1], part[i + 2]);
+    piles.get(k).push({ list, high: height(list[0]) + height(list[1]) + height(list[2]) });
   }
+  const order = [...piles];
+  if (solid) { order.forEach(([, p]) => p.sort((a, b) => b.high - a.high)); order.sort((a, b) => b[1][0].high - a[1][0].high); }
   let at = 0;
-  return [...piles].map(([k, list]) => { part.set(list, at); at += list.length; return [k, from + at - list.length, list.length]; });
+  return order.map(([k, p]) => { p.forEach((t, i) => part.set(t.list, at + i * 3)); at += p.length * 3; return [k, from + at - p.length * 3, p.length * 3]; });
 };
 
 export class Models {
@@ -54,7 +57,7 @@ export class Models {
     try {
       const [bytes, a, b, c, effects] = this.read(Uint32Array, 5, p => x.lk_sizes(h, p, 5)), n = a + b + c;
       const corners = this.read(Uint8Array, bytes, p => x.lk_corners(h, p, bytes)), indices = this.read(Uint16Array, n, p => x.lk_indices(h, p, n));
-      return { parts: [a, b, c], solid: sorted(corners, indices, a, b), clear: sorted(corners, indices, a + b, c), corners, indices,
+      return { parts: [a, b, c], solid: sorted(corners, indices, a, b, true), clear: sorted(corners, indices, a + b, c), corners, indices,
         effects: this.read(Float32Array, effects * EFFECT, p => x.lk_effects(h, p, effects * EFFECT), EFFECT) };
     } finally { x.lk_close(h); }
   }

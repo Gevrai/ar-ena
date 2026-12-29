@@ -31,8 +31,8 @@ const WHITE = [1, 1, 1], STEEL = [0.85, 0.92, 1], PINK = [1, 0.35, 0.8], INK = [
 const SHADOWS = [0, 512, 1024], PICTURES = [256, 512, 512], BUMPS = [128, 256, 256], SLANT = [1, 2, 4]; // by level
 // The painted pictures (Sheet): how wide, by level. They are painted again when an edge has moved by STEP, in half widths.
 const FLOORS = [512, 1024, 1024], TABLES = [256, 384, 512], LONGEST = 2048, STEP = 0.012, REACH = [0.7, 0.9, 0.9];
-const AT_ONCE = 6; // pieces of them in each frame while there is nothing else to see
-const STAYS = [KINDS.boards, KINDS.dome, KINDS.wall, KINDS.goal]; // their shadows on the table are painted
+const AT_ONCE = 6, BESIDE = 2; // pieces of them in each frame while there is nothing else to see, and beside a game
+const STAYS = [KINDS.boards, KINDS.dome, RIDGE, KINDS.wall, KINDS.goal]; // their shadows on the table are painted
 
 // Levels by the measured time between pictures, in ms. Pictures of the camera often come only 30 times a second, and
 // drawing less doesn't change that: so slower than this is slow, and a change that didn't help isn't tried again.
@@ -597,7 +597,10 @@ export class Look {
     const all = new Set(list.flatMap(t => t.mesh[which].map(([k]) => k)));
     for (const k of all) {
       if (k === FLOOR) this.use(this.made(o, k), { ...this.sheet(o.floor), ...own }); else this.use(this.made(o, k), own);
-      for (const t of list) for (const [material, ...range] of t.mesh[which]) if (material === k) this.part(this.made(o, k), t.mesh, t, range);
+      for (const t of list) for (const [material, ...range] of t.mesh[which]) if (material === k) {
+        if (t.closed && which === 'solid') this.gl.enable(this.gl.CULL_FACE); else this.gl.disable(this.gl.CULL_FACE); // a crown is seen from inside, too
+        this.part(this.made(o, k), t.mesh, t, range);
+      }
     }
   }
 
@@ -644,19 +647,20 @@ export class Look {
     const hill = this.standing.find(t => t.kind === KINDS.hill);
     if (hill) V.hot = [hill.x, hill.z, Math.min(hill.hx, hill.hz), Math.min(1, hill.hy * 20)];
     const ground = { x: 0, y: 0, z: 0, hx: g[4], hy: 0, hz, corner, turn: 0, grow: 1, owner: [1, 1, 1, -1] }, solid = this.standing.filter(t => t.mesh);
-    if (this.next && this.next.whole) this.paint(this.next, N ? 1 : AT_ONCE);
+    if (this.next && this.next.whole) this.paint(this.next, N ? BESIDE : AT_ONCE);
     if (N) this.paint(N, 1);
     const own = this.lights(k);
     gl.disable(gl.CULL_FACE); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.depthFunc(gl.LEQUAL);
     if (N && N.level) this.shadows(SHADOWS[N.level], N.arena, ground, solid, true);
+    gl.cullFace(gl.BACK);
     gl.bindFramebuffer(gl.FRAMEBUFFER, target); gl.viewport(port[0], port[1], port[2], port[3]);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     if (this.next && this.next.whole) this.rehearse(this.next);
     const ball = this.program('ball', N ? N.level : 0), mark = this.program('mark');
-    const mostly = ball.ready(this.parallel) && mark.ready(this.parallel), clear = strength < 1, arena = N && { ...ground, mesh: N.arena };
+    const mostly = ball.ready(this.parallel) && mark.ready(this.parallel), clear = strength < 1, arena = N && { ...ground, mesh: N.arena, closed: true };
     // What is solid needs no blending, and hides what is drawn later: so what is near comes first, then the arena, then the
     // table. Only a ball that fades away while it falls needs what lies behind it.
-    const balls = () => { if (mostly) { gl.enable(gl.BLEND); this.use(ball, own); this.copies(this.balls); } };
+    const balls = () => { if (mostly) { gl.enable(gl.BLEND); gl.enable(gl.CULL_FACE); this.use(ball, own); this.copies(this.balls); } };
     const pieces = list => { if (clear) gl.enable(gl.BLEND); else gl.disable(gl.BLEND); this.pieces(N, list, 'solid'); };
     const all = () => { if (!this.fading) balls(); if (N) pieces([...solid, arena]); if (this.fading) balls(); };
     if (clear) { gl.colorMask(false, false, false, false); all(); gl.colorMask(true, true, true, true); all(); } // depth first, so that hidden parts don't shine through
@@ -664,10 +668,10 @@ export class Look {
       pieces([arena]);
       gl.enable(gl.BLEND); gl.enable(gl.CULL_FACE); gl.cullFace(gl.FRONT); gl.depthFunc(gl.ALWAYS); gl.depthMask(false);
       this.use(this.program('mirror', 2), { ...own, mirror: k[1] }); this.copies(this.balls);
-      gl.disable(gl.CULL_FACE); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
+      gl.cullFace(gl.BACK); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
       pieces(solid); balls();
     } else all();
-    gl.enable(gl.BLEND);
+    gl.enable(gl.BLEND); gl.disable(gl.CULL_FACE);
     if (N) { gl.depthMask(false); const t = this.program('table'); this.use(t, this.sheet(N.table)); this.part(t, N.arena, ground, N.arena.table); }
     gl.depthMask(false);
     if (mostly) { this.use(mark); this.copies(this.marks); }

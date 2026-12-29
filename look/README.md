@@ -9,7 +9,7 @@ only hands the bytes to WebGL; shaders are GLSL.
 - `wasm/`: the exports. `./build.sh` writes `web/wasm/look.wasm`; `blood test` tests `shape`.
 
 `web/look.html` tries everything by hand, also on a phone. `node web/test/look.mjs` tests every listed theme by itself
-(`--models`: without a browser); `node web/test/look-shoot.mjs <folder> "name=theme=ice&long=2&things=goals&dark=1"` takes
+(`--models`: without a browser, `--drawn`: only with one), `node web/test/look-cost.mjs` what it costs; `node web/test/look-shoot.mjs <folder> "name=theme=ice&long=2&things=goals&dark=1"` takes
 pictures.
 
 ## How to add a theme
@@ -41,6 +41,8 @@ fn clay_arena(a: shape.Arena, mut m: shape.Mesh) {
 }
 
 const CLAY_SHADER: str = r#"
+vec4 paint(vec2 p) { return vec4(S(.71, .32, .18) * (.7 + .5 * tile(p * .5).r), 1.); }
+vec3 shine(vec4 k, vec3 N, vec3 v) { return lit(k.rgb, N, sun(p, N), open(p)); }
 vec3 surface(int m, vec3 N, vec3 v) { return lit(c * (.7 + .5 * tile(p.xz * .5).r), N, sun(p, N), open(p)); }
 vec3 spill(vec2 p) { return vec3(0.); }
 "#
@@ -56,7 +58,8 @@ vec3 spill(vec2 p) { return vec3(0.); }
   theme's `main`, `trim` and `glow`. A thing is built once and fits every size: use `m.edge()`.
 - **Materials**: `MATT`, `GLOSS`, `GLOW`, `OWNER` (glowing in the owner's colour, or a clock), `OWNED` (solid in that
   colour), `HALO`, `CLEAR`, and own ones from `OWN` on, in `surface`. `CLEAR_PART` holds what is see-through.
-- **The floor** is the theme's first own material, `OWN`: a dome is built from it.
+- **The floor** is the theme's first own material, `OWN`: a dome is built from it. It has two functions of its own instead of a
+  piece in `surface`, see "What it costs".
 - **Detail**: `m.pick(weak phone, normal, strong)` for the number of sides.
 - **In the shader**: `p` place, `c` colour, `e` extra number, `N` normal, `v` to the eye; `tile(p)`, `grain(p)`, `sun(p, N)`,
   `open(p)`, `lit(colour, N, sun, open)`, `window(r)`, `fres(N, v)`, `edge(p.xz)`, `S(colour)`, `dark`, `time`.
@@ -83,11 +86,31 @@ vec3 spill(vec2 p) { return vec3(0.); }
 - **Pictures**: the settings are the names of the controls in `look.html` (`theme`, `long`, `corner`, `things` as listed
   there, `dark`, `shrink`, `walls`, `balls`, `size`), and `yaw`, `pitch`, `dist`, `room` (metres), `aim`, `wide`.
 
+## What it costs
+Pixels cost, not triangles or draw calls: the arena fills most of the picture, and phones have many pixels. So:
+- **`vec4 paint(vec2 p)`**, the floor's colours, may be as rich as you like. It is painted into a texture, a few pieces in each
+  frame, and again only when the arena's shape has changed. It knows `tile`, `bumps`, `grain`, `edge(p)`, `arena`, `S`, `fwidth`,
+  but no light: not `sun`, `open`, `time`, `dark`, `eye`. The result's fourth number, 0 to 1, is free for `shine`.
+- **`vec3 shine(vec4 k, vec3 N, vec3 v)`** is worked out for every dot of the floor in every picture: `lit` with `sun` and
+  `open`, at most a `window` and `fres`, no `tile`. `k` is what `paint` gave.
+- **`spill(p)`** and all shadows on the table are painted beforehand, too. If it uses `time`, it drifts at levels 1 and 2, in
+  steps of a tenth of a second or more, and stands still at level 0.
+- **`surface`** is for the rest. Every material becomes a program of its own, in which `m == 9` is already decided: so write
+  `if (m == 9) { .. return ..; }`, with `==` and a number. What fills much of the picture (a block or plate around the arena)
+  should do with one or two `tile`. `sun` reads the shadow map four times, so call it once.
+- `S(.8, .5, .3)` with plain numbers costs nothing; `S` of something calculated is three powers.
+- **`#if LEVEL == 0`** gives a weak phone something simpler. There `fres` is 0 but on balls, the floor has no `window`, and only
+  the platform throws a shadow. `paint` has to give the same at every level.
+- The solid faces of the arena and its decoration are drawn from their outside only: a sheet seen from both sides needs both.
+  What is higher is drawn first and hides the rest, so nothing may lie in the very same place as something else.
+- No `discard`, no loops in what is worked out for every picture.
+- `node web/test/look-cost.mjs [theme ...]` compares every theme with a fixed drawing and fails when one costs far more.
+
 ## How the game uses it
 `web/js/look.js` draws the whole game; `play.js` is the only one to use it, and `web/look.html` for trying:
 
 ```js
-const look = new Look(gl, { theme: 'wood' });   // level: 0 to 2 to begin with; fixed: true keeps it
+const look = new Look(gl, { theme: 'wood' });   // level: 0 to 2 to begin with, else as this phone had it; fixed: true keeps it
 look.theme('ice', 'wood');                      // the first of these that there is, or neon; built beside, shown when it is ready
 look.look(slot, name, color, pattern); look.event(e, now); look.leave(now, ms, draw); look.clear();
 look.draw(proj, view, strength, metres, g, me, now, aim, { things, n, walls, dark, scores, phones, page, hand, port });
@@ -110,9 +133,11 @@ look.draw(proj, view, strength, metres, g, me, now, aim, { things, n, walls, dar
   State 1 of a wall is a line on the ground (`CHALK`, 81), of a dome one that falls to its two short sides only (`RIDGE`, 82).
   A mark's look is its state: 0 a coin, 1 bomb, 2 crown, 3 "it", 4 zombie; on its owner's nearest ball, or lying at its place.
   Unknown kinds get a plain block, unknown looks a coin. In Blood a mark's number is 64 + its state, the hill's next place is 80.
-- **Levels**: 0 without a shadow map, 1 with one, 2 with a larger one and the mirror. It goes down when pictures take over
-  38 ms, and up only in the lobby. A change that didn't help is taken back and not tried again.
-  `?look=0` (to 2) in the game's address keeps one level.
+- **Levels**: 0 without a shadow map, 1 with one, 2 with a larger one and the mirror. A phone begins with 0, later with what it
+  managed the last time (`ar-ena.detail` in the browser's storage). It goes up only in the lobby or after a round, after two
+  steady stretches of 0.7 s, and down when pictures take over 38 ms for 0.7 s; that needs only other shaders, which are there
+  already. What was too slow is tried again after 5 minutes, then 10, and on another day. `?look=0` (to 2) keeps one level.
+- **A new theme** is built, painted and drawn once unseen beside the running game, a little in each frame, then shown.
 - Models and surfaces are made in a worker, the shaders beside the game where the browser can.
 
 ## Between Blood and WebGL

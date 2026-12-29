@@ -1,5 +1,6 @@
 // The looks: the models from Blood against the shape of the core, and every theme drawn in several shapes without an
-// error of the graphics chip. `node web/test/look.mjs`; with --models only the first part, without a browser.
+// error of the graphics chip. `node web/test/look.mjs`; with --models only the first part, without a browser, with --drawn
+// only the second.
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { Models, CORNER } from '../js/look-build.js';
@@ -54,7 +55,7 @@ const core = async () => {
 
 const shapes = await core();
 check('the core shrinks its platform here', shapes.every(s => s.boxes[3].hx < s.boxes[0].hx), JSON.stringify(shapes[0]));
-for (const t of themes) {
+for (const t of process.argv.includes('--drawn') ? [] : themes) {
   let off = 0, holes = 0, bad = 0, high = 0, wide = 0, corners = 0, all = 0, room = 0;
   for (const detail of [0, 1, 2]) for (const { long, corner, boxes } of shapes) for (const free of [0.08, 0.27]) {
     const m = models.arena(t.number, long, corner, detail, free);

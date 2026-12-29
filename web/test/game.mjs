@@ -487,7 +487,7 @@ const flat2 = async (b, srv) => {
   await test('drawing: 8 and 16 balls, calls and triangles', async () => {
     const p = await b.page(BASE + 'd/?try', { inject: [spy, remember('bots', 7)] });
     await until('the card', () => p.shown('card'), 20000);
-    for (const [n, level, calls, most] of [[8, 0, 6, 14000], [16, 0, 6, 20000], [16, 1, 9, 40000], [16, 2, 10, 75000]]) {
+    for (const [n, level, calls, most] of [[8, 0, 9, 14000], [16, 0, 9, 20000], [16, 1, 11, 40000], [16, 2, 12, 75000]]) {
       await p.eval(`void (async () => { window.__drawn = null;
         const [{ Look }, { LocalGame }, { FlatView }] = await Promise.all(['look', 'game', 'flat'].map(m => import('./js/' + m + '.js')));
         const c = document.createElement('canvas'); c.width = 412; c.height = 915; // software drawing: the calls count, not the pixels
@@ -505,7 +505,7 @@ const flat2 = async (b, srv) => {
       })().catch(e => { window.__drawn = [String(e)]; })`.replace('LEVEL', level));
       const r = await until('60 pictures', () => p.eval('__drawn'), 60000);
       console.log(`     ${n} balls, level ${level}: median ${r[0].toFixed(2)} ms, 95% ${r[1].toFixed(2)} ms of JavaScript for drawing, ${r[2]} calls, ${Math.round(r[3])} triangles`);
-      assert.equal(r[4], 0); assert.ok(r[2] <= calls, `${r[2]} calls: the arena's three parts, balls, marks, names, and the shadows`); assert.ok(r[3] < most, r[3] + ' triangles');
+      assert.equal(r[4], 0); assert.ok(r[2] <= calls, `${r[2]} calls: one for each material of the arena, the table, balls, marks, names, and the shadows`); assert.ok(r[3] < most, r[3] + ' triangles');
     }
   }, b);
 };
