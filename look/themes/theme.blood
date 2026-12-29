@@ -53,6 +53,7 @@ pub fn all() -> Vec<Theme> {
         garden(),
         ice(),
         neon(),
+        cake(),
     ]
 }
 
