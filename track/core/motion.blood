@@ -8,6 +8,8 @@ struct Motion {
     acc: math.DVec3
     /// Turns camera axes into axes that stand still, with +Y up once the acceleration is known.
     q: math.DQuat
+    /// The same from the turning rate alone: better over a moment, as the acceleration of a moving hand isn't up.
+    spin: math.DQuat
 }
 
 const MOTIONS: u64 = 512
@@ -24,13 +26,16 @@ pub struct Motions {
 
 pub fn Motions.new() -> Motions { Motions { list: Vec.with_capacity<Motion>(MOTIONS), settled: 0.0 } }
 
+/// The turn between two readings.
+fn turn_of(a: Motion, b: Motion) -> math.DQuat {
+    let dt = b.t - a.t
+    if dt <= MAX_GAP { quat_of(a.rate.add(b.rate).scale(0.0005 * dt)) } else { math.DQuat.IDENTITY }
+}
+
 /// The turn from reading `a` to `b`, then a small correction that brings the measured up closer to +Y.
 fn follow(a: Motion, b: Motion, settled: f64) -> math.DQuat {
     let dt = b.t - a.t
-    let q = a.q
-    if dt <= MAX_GAP {
-        q = q.mul(quat_of(a.rate.add(b.rate).scale(0.0005 * dt)))
-    }
+    let q = a.q.mul(turn_of(a, b))
     let size = b.acc.length()
     let trust = 1.0 - (size - GRAVITY).abs() / 2.0
     if size > 1.0 && trust > 0.0 {
@@ -47,10 +52,11 @@ pub fn Motions.add(mut m: Motions, t: f64, rate: math.DVec3, acc: math.DVec3) {
     let r = if rate.is_finite() && rate.length() < 100.0 { rate } else { math.DVec3.ZERO }
     let a = if acc.is_finite() && acc.length() < 1000.0 { acc } else { math.DVec3.ZERO }
     let n = m.list.len()
-    let new = Motion { t, rate: r, acc: a, q: math.DQuat.IDENTITY }
+    let new = Motion { t, rate: r, acc: a, q: math.DQuat.IDENTITY, spin: math.DQuat.IDENTITY }
     // A clock that jumped by more than two seconds: start again, keeping the direction.
     if n > 0 && (t - m.list[n - 1].t).abs() > 2000.0 {
         new.q = m.list[n - 1].q
+        new.spin = m.list[n - 1].spin
         m.list.clear()
         m.list.push(new)
         return
@@ -87,29 +93,39 @@ pub fn Motions.add(mut m: Motions, t: f64, rate: math.DVec3, acc: math.DVec3) {
     m.list[at] = new
     for k in at..m.list.len() {
         m.list[k].q = follow(m.list[k - 1], m.list[k], m.settled)
+        m.list[k].spin = m.list[k - 1].spin.mul(turn_of(m.list[k - 1], m.list[k])).normalize_or_identity()
     }
 }
 
-/// How the camera was turned at time `t`; a little beyond the last reading it keeps turning.
-fn Motions.turned(m: Motions, t: f64) -> math.DQuat {
+/// How the camera was turned at time `t`; a little beyond the last reading it keeps turning. `spin`: by the turning
+/// rate alone.
+fn Motions.turned(m: Motions, t: f64, spin: bool) -> math.DQuat {
     let n = m.list.len()
     if n == 0 { return math.DQuat.IDENTITY }
-    let i = n - 1
-    while i > 0 && m.list[i].t > t {
-        i -= 1
-    }
+    let i = m.index(t)
     let a = m.list[i]
-    if t <= a.t { return a.q }
+    let q = if spin { a.spin } else { a.q }
+    if t <= a.t { return q }
     if i + 1 < n {
         let b = m.list[i + 1]
-        return a.q.slerp(b.q, (t - a.t) / (b.t - a.t))
+        return q.slerp(if spin { b.spin } else { b.q }, (t - a.t) / (b.t - a.t))
     }
-    a.q.mul(quat_of(a.rate.scale((t - a.t).min(60.0) * 0.001))).normalize_or_identity()
+    q.mul(quat_of(a.rate.scale((t - a.t).min(60.0) * 0.001))).normalize_or_identity()
 }
+
+fn Motions.part(m: Motions, from: f64, to: f64, spin: bool) -> math.DQuat {
+    m.turned(from, spin).conjugate().mul(m.turned(to, spin)).normalize_or_identity()
+}
+
+/// The turning rate alone is good for this long, ms; then errors add up, and gravity must help.
+const SPIN_TIME: f64 = 500.0
 
 /// The camera's turn between two times: turns camera axes at `to` into camera axes at `from`.
 pub fn Motions.between(m: Motions, from: f64, to: f64) -> math.DQuat {
-    m.turned(from).conjugate().mul(m.turned(to)).normalize_or_identity()
+    let mid = to.min(from + SPIN_TIME)
+    let first = m.part(from, mid, true)
+    if to <= mid { return first }
+    first.mul(m.part(mid, to, false)).normalize_or_identity()
 }
 
 /// True when readings arrive around time `t`.
@@ -120,5 +136,45 @@ pub fn Motions.is_alive(m: Motions, t: f64) -> bool {
 
 pub fn Motions.up(m: Motions, t: f64) -> Option<math.DVec3> {
     if !m.is_alive(t) || m.list[m.list.len() - 1].acc.length() <= 1.0 { return .None }
-    .Some(m.turned(t).conjugate().mul_vec3(math.DVec3.Y))
+    .Some(m.turned(t, false).conjugate().mul_vec3(math.DVec3.Y))
 }
+
+/// The last reading at or before time `t`.
+fn Motions.index(m: Motions, t: f64) -> u64 {
+    let i = m.list.len()
+    while i > 1 && m.list[i - 1].t > t {
+        i -= 1
+    }
+    if i > 0 { i - 1 } else { 0 }
+}
+
+/// What the sensors say about a stretch of time that ends at `to`; `known` is false where readings are missing.
+@derive(Copy)
+struct Piece {
+    to: f64
+    rate: math.DVec3
+    acc: math.DVec3
+    known: bool
+}
+
+/// Mean turning rate and acceleration from time `from` to the reading after `i`, or to `end` when that comes first.
+/// There must be a reading.
+fn Motions.piece(m: Motions, i: u64, from: f64, end: f64) -> Piece {
+    let n = m.list.len()
+    let a = m.list[std.num.min(i, n - 1)]
+    if from < a.t { return Piece { to: a.t.min(end), rate: math.DVec3.ZERO, acc: a.acc, known: false } }
+    if i + 1 >= n { return Piece { to: end, rate: a.rate, acc: a.acc, known: end - a.t < 60.0 } }
+    let b = m.list[i + 1]
+    let to = b.t.min(end).max(from)
+    let u = (((from + to) * 0.5 - a.t) / (b.t - a.t).max(1e-6)).max(0.0).min(1.0)
+    Piece { to, rate: a.rate.lerp(b.rate, u), acc: a.acc.lerp(b.acc, u), known: b.t - a.t <= MAX_GAP }
+}
+
+/// The turning rate at time `t`.
+fn Motions.rate(m: Motions, t: f64) -> math.DVec3 {
+    if m.list.len() == 0 { return math.DVec3.ZERO }
+    m.piece(m.index(t), t, t + 1.0).rate
+}
+
+/// True when readings with an acceleration arrive around time `t`.
+fn Motions.has_pull(m: Motions, t: f64) -> bool { m.is_alive(t) && m.list[m.list.len() - 1].acc.length() > 1.0 }
