@@ -67,7 +67,7 @@ WebXR adds kind 3: the camera's pose in XR space for the frame with the same t_m
 One package with the rules and physics, without clock, randomness from outside, files or network, so that phone, host
 phone and server run the same code. Built to `web/wasm/game.wasm` (no imports, no SIMD); the server uses it directly.
 
-- **Units**: the arena's starting radius is 1. Same axes as the table frame, origin at the platform's centre, y up.
+- **Units**: the arena's starting radius is 1 at its usual size (for others see "The size of the arena"). Same axes as the table frame, origin at the platform's centre, y up.
   The page scales to centimetres.
 - **Time**: fixed steps of 1/60 s. The same start and inputs give the same result on the same build.
 - **Rules**: up to 16 balls, people or bots. Everybody has 3 lives. Who falls off loses one and comes back after a
@@ -204,7 +204,7 @@ public service (decided by the user), in part 2.
 
 Built. How it is laid out and how to add a minigame: `game/README.md`.
 
-- **Shape**: a rectangle with rounded corners. The unit stays half the shorter side, so the arena reaches from -1 to 1
+- **Shape** (for the page and the room replaced by "The size of the arena"): a rectangle with rounded corners. The unit stays half the shorter side, so the arena reaches from -1 to 1
   in x and from -`long` to `long` in z. `gm_shape(h, long: f32, corner: f32) -> u32`: `long` 1 to 3, `corner` 0.1 to 1
   (1 with `long` 1 is the disc). In the lobby only; the balls there move along, so a slider can call it all the time.
   Everything follows it. The size now, while it shrinks, stands in `gm_view` 4, 8 and 9.
@@ -368,6 +368,28 @@ Differences from version 1; another version is refused with `version`, and the p
 - Input: 16 bytes, or 40 with the phone's place (six f32: place and direction in the arena's unit), about 10 times a second.
   The one that lets go of a throw always has it. The others' places come in the states (`gm_save`).
 
+## The size of the arena (built 2026-12-29)
+Three numbers, each on its own: **x** (left and right on the table) and **y** (away and back), 12 to 150 cm, either may be the
+longer one, and the **scale** of all that is on it, 0.5 to 3.
+- **A unit of the core is 12 cm times the scale.** So the scale changes how large balls, hoops, hill and decoration are, and speeds
+  and jumps with them; x and y change how many units there are. What a minigame has to do for that: `game/README.md`.
+- **What doesn't go together**: half the shorter side is at least 0.6 units and half the longer at most 7.5. Outside of that the core
+  uses the nearest scale that fits; nothing that was set changes, so it counts again when there is room. The page shows the used one.
+- **The longer side is always the core's z.** With x > y the game is turned: its place (x, z) is at (z, -x) on the table. The page
+  turns the table's matrix by the same right angle (`play.js`), and from there on all is as before: directions, places of phones,
+  drawing. The balls keep their places on the table when a slider passes the other one.
+- `gm_size(h, x_cm, y_cm, scale, corners) -> u32`, in the lobby; `corners` 0.1 to 1 of half the shorter side. `gm_scale(x_cm, y_cm,
+  scale) -> f32`: the scale that is used, 0 for numbers that can't be. `gm_arena(h, out: [f32]) -> u32`: 5 values at full size: cm
+  of a unit, 1 if turned, half its width, half its length, radius of its corners. `gm_shape` stays for tests and trials.
+- Saves are version 7. At its usual size every minigame plays as before.
+- **Until somebody sets something** every minigame has its usual size, 24 cm wide at scale 1, and its usual corners. x, y or scale set
+  once hold for all minigames and nights; so do the corners, on their own. "Usual size" gives all back. The phone remembers it.
+- **Page**: `sides.js` (rules and memory), `choice.js` (`Sizes`, the panel at the bottom), `ruler.js` (the lines in the arena).
+
+**Messages, protocol version 3**, otherwise like version 2: the wishes and the listing have `x_cm`, `y_cm` and `scale` in place of
+`length_cm` and `width_cm`; `corners` as before; `own_size: true` gives back size and corners. In the listing `own_size` speaks of x, y
+and scale, and `own_corners` of the corners.
+
 ## Game night and teams (built 2026-12-29)
 In `room/night.blood` and `room/teams.blood`; the server and the host's phone have it through `room/`.
 
@@ -399,7 +421,7 @@ core keeps them while other minigames are played. While anybody has a team, newc
 the smaller side (the host can't move bots); without any, bots have none. A night that would not start because all are on
 one side mixes them.
 
-**Messages** (version stays 2: only additions, an older page plays on and sees no night).
+**Messages** (only additions, an older page plays on and sees no night).
 - Wish, host: `{"night": [{"mode": 0}, {"mode": 1, "option": 1}]}` or `{"night_random": 5}` (2 to 10), then `{"start": true}`.
   The same wish again replaces a list that hasn't started.
 - Wish, host: `{"skip": 2}` (the value of `at`, so that two taps don't skip two), `{"night_end": true}` (ends it, or

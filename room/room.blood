@@ -17,10 +17,12 @@ priv const MAX_PRESSES: u32 = 8
 /// The list of players goes out at most this often, in steps.
 priv const LIST_PACE: u64 = 3
 priv const NO_PEER: u32 = 0
-/// The arena's sides, in cm. The length is at most three times the width: the core knows no longer platform.
+/// The arena's sides, in cm, and the scale of the game on it.
 priv const LEAST_SIDE: f64 = 12.0
 priv const MOST_SIDE: f64 = 150.0
-/// The width while the host hasn't set a size.
+priv const LEAST_SCALE: f64 = 0.5
+priv const MOST_SCALE: f64 = 3.0
+/// The shorter side while the host hasn't set a size.
 priv const USUAL_WIDTH: f64 = 24.0
 priv const LONGEST_KEY: u64 = 16
 
@@ -79,11 +81,13 @@ pub struct Room {
     /// The look of the arena that the host has chosen, or empty: the minigame's own. The room doesn't know which there are;
     /// a page without this one shows the minigame's own.
     priv theme: str
-    priv length_cm: f64
-    priv width_cm: f64
+    priv x_cm: f64
+    priv y_cm: f64
+    priv scale: f64
     priv corners: f64
-    /// The size follows the minigame until the host sets one.
+    /// The size and the corners follow the minigame until the host sets them.
     priv own_size: bool
+    priv own_corners: bool
     /// The core doesn't have the present shape yet: it takes one only in the lobby.
     priv reshaped: bool
     priv tag_mm: f64
@@ -112,10 +116,12 @@ pub fn Room.new(code: str, seed: u32) -> Room {
         seats,
         host: -1,
         theme: "",
-        length_cm: USUAL_WIDTH,
-        width_cm: USUAL_WIDTH,
+        x_cm: USUAL_WIDTH,
+        y_cm: USUAL_WIDTH,
+        scale: 1.0,
         corners: 1.0,
         own_size: true,
+        own_corners: true,
         reshaped: true,
         tag_mm: 45.0,
         bots: 0,
@@ -134,31 +140,36 @@ pub fn Room.new(code: str, seed: u32) -> Room {
 
 /// The size that the minigame likes, unless the host has set one.
 priv fn fit_size(mut r: Room) {
-    if !r.own_size { return }
     let liked = about(mode_of(r.game))
-    r.width_cm = USUAL_WIDTH
-    r.length_cm = (USUAL_WIDTH * liked.long.clamp(1.0, LONGEST)).round()
-    r.corners = liked.corner.clamp(0.1, 1.0)
-    r.reshaped = true
+    if r.own_size {
+        r.x_cm = USUAL_WIDTH
+        r.y_cm = (USUAL_WIDTH * liked.long).round().clamp(USUAL_WIDTH, MOST_SIDE)
+        r.scale = 1.0
+        r.reshaped = true
+    }
+    if r.own_corners {
+        r.corners = liked.corner.clamp(0.1, 1.0)
+        r.reshaped = true
+    }
 }
 
-/// The host's size. The side that was named counts, and the other one follows when it has to; of both, the length.
+/// The host's size: only what was named changes.
 priv fn set_size(mut r: Room, wish: Wish) {
-    let length = within(wish.length_cm, LEAST_SIDE, MOST_SIDE)
-    let width = within(wish.width_cm, LEAST_SIDE, MOST_SIDE)
-    let corners = within(wish.corners, 0.1, 1.0)
-    if length is .None && width is .None && corners is .None { return }
-    if width is .Some(w) {
-        r.width_cm = w
-        r.length_cm = r.length_cm.clamp(w, (w * LONGEST).min(MOST_SIDE))
+    let x = within(wish.x_cm, LEAST_SIDE, MOST_SIDE)
+    let y = within(wish.y_cm, LEAST_SIDE, MOST_SIDE)
+    let scale = within(wish.scale, LEAST_SCALE, MOST_SCALE)
+    if x is .Some(v) { r.x_cm = v }
+    if y is .Some(v) { r.y_cm = v }
+    if scale is .Some(v) { r.scale = v }
+    if x is .Some(_) || y is .Some(_) || scale is .Some(_) {
+        r.own_size = false
+        r.reshaped = true
     }
-    if length is .Some(l) {
-        r.length_cm = l
-        r.width_cm = r.width_cm.clamp((l / LONGEST).max(LEAST_SIDE), l)
+    if within(wish.corners, 0.1, 1.0) is .Some(c) {
+        r.corners = c
+        r.own_corners = false
+        r.reshaped = true
     }
-    if corners is .Some(c) { r.corners = c }
-    r.own_size = false
-    r.reshaped = true
 }
 
 /// The key of a theme: small letters, or nothing.
@@ -173,7 +184,7 @@ priv fn is_key(key: str) -> bool {
 /// What the host has chosen for the arena reaches the core as soon as it is possible.
 priv fn reshape(mut r: Room) {
     if !r.reshaped || !is_lobby(r.game) { return }
-    shape_arena(mut r.game, r.length_cm, r.width_cm, r.corners)
+    shape_arena(mut r.game, r.x_cm, r.y_cm, r.scale, r.corners)
     r.reshaped = false
 }
 
@@ -401,6 +412,7 @@ priv fn hear_wish(mut r: Room, slot: u64, wish: Wish) {
     if wish.theme is .Some(key) && is_key(key) { r.theme = key.clone() }
     if wish.own_size is .Some(true) {
         r.own_size = true
+        r.own_corners = true
         fit_size(mut r)
     }
     set_size(mut r, wish)
@@ -488,10 +500,12 @@ priv fn listing(r: Room) -> Vec<u8> {
         mode: mode_of(r.game),
         option: option_of(r.game),
         theme: r.theme.clone(),
-        length_cm: r.length_cm,
-        width_cm: r.width_cm,
+        x_cm: r.x_cm,
+        y_cm: r.y_cm,
+        scale: r.scale,
         corners: r.corners,
         own_size: r.own_size,
+        own_corners: r.own_corners,
         tag_mm: r.tag_mm,
         bot_level: r.bot_level,
         players,

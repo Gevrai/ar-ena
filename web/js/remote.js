@@ -17,7 +17,7 @@ import { CoreGame, blend, readEvents, HEAD, EACH, SLOTS, SIZE, PLACE, STEP, LOBB
 
 import { Connection, jsonOf } from './connection.js';
 import { INPUT, WISH, ROOM, STATE, EVENTS, NIGHT } from './link.js';
-import { shapeOf, USUAL } from './sides.js';
+import { change, sizeOf } from './sides.js';
 
 const KEPT = 256;       // own inputs remembered; a power of 2
 const AHEAD = 45;       // steps; further than this from the last state nothing is forecast
@@ -26,7 +26,7 @@ const FADE = 90;        // ms in which a difference fades to 37 %
 const SAME = 20;        // steps apart that two reports of the same event can be
 const SAMPLES = 6;      // states that settle how far ahead to run
 const PACE = 100;       // ms between two sizes while a slider moves
-const SIZES = ['length_cm', 'width_cm', 'corners', 'tag_mm'];
+const SIZES = ['x_cm', 'y_cm', 'scale', 'corners', 'tag_mm'];
 const FORESEEN = [HIT, DASH, BACK, JUMP, LAND];
 const now = () => performance.now();
 const middle = a => a.sort((x, y) => x - y)[a.length >> 1];
@@ -115,8 +115,9 @@ export class RemoteGame extends CoreGame {
     if (!SIZES.some(k => k in what) || !this.isHost) { this.line.tell(WISH, what); return; }
     // A moving slider: counts here at once, goes out at most every 100 ms, and always with its last value. The echo of
     // an earlier value doesn't move it back.
-    Object.assign(this.room, what, 'length_cm' in what || 'corners' in what ? { own_size: false } : {});
-    this.sizes = { ...this.sizes, ...what };
+    const now_ = change(what);
+    Object.assign(this.room, now_);
+    this.sizes = { ...this.sizes, ...now_ };
     this.sizedAt = now();
     this.next = { ...this.next, ...what };
     if (!this.pace) this.pace = setTimeout(() => { this.pace = null; const w = this.next; this.next = null; if (this.line.welcomed) this.line.tell(WISH, w); }, PACE);
@@ -202,8 +203,11 @@ export class RemoteGame extends CoreGame {
     if (bytes.length > 2048) return;
     new Uint8Array(x.memory.buffer, this.dataPtr, bytes.length).set(bytes);
     if (x.gm_load(this.h, this.dataPtr, bytes.length) !== 1) { if (this.line.wanted) { this.close(); this.onRefused('version'); } return; }
+    const [unit, turned] = this.arena;
     this.reshape();
     this.read(this.truth);
+    // Another unit or a turned arena: all places mean something else now.
+    const other = unit !== this.arena[0] || turned !== this.arena[1];
     this.fetch(x.gm_scores, this.scores);
     // In the lobby every ball shows with how many lives a round starts.
     const lives = this.truth[HEAD + this.me * EACH + 2];
@@ -243,7 +247,8 @@ export class RemoteGame extends CoreGame {
     }
     if (this.tick > tick) { this.read(this.new); if (this.tick === tick + 1) this.old.set(this.truth); }
     this.drain(null);
-    this.ease(start);
+    if (other) this.old.set(this.new);
+    this.ease(other || start);
   }
 
   // In the lobby the arena has the shape that belongs to the size in the list of players: the two come by different ways,
@@ -251,8 +256,10 @@ export class RemoteGame extends CoreGame {
   reshape() {
     if (!this.room) return;
     this.read(this.truth);
-    const { truth } = this, [long, corner] = shapeOf(this.room);
-    if (truth[1] === LOBBY && (Math.abs(truth[8] - long) > 0.01 || Math.abs(truth[9] - corner) > 0.01)) this.x.gm_shape(this.h, long, corner);
+    if (this.truth[1] !== LOBBY) return;
+    const { arena, room } = this, { x_cm, y_cm, corners } = room, unit = this.fits(room) * 12, half = [Math.min(x_cm, y_cm) / 2 / unit, Math.max(x_cm, y_cm) / 2 / unit];
+    const right = [unit, x_cm > y_cm ? 1 : 0, ...half, half[0] * corners];
+    if (unit && right.some((v, i) => Math.abs(arena[i] - v) > 0.01)) this.x.gm_size(this.h, ...sizeOf(room));
   }
 
   // The balls stay where they were drawn; the difference to where they should be fades.
@@ -348,9 +355,9 @@ export class RemoteGame extends CoreGame {
   get people() { return this.room ? this.room.players.filter(p => !p.bot).length : 0; }
   get isHost() { return !!this.room && this.status === 'on' && this.room.host === this.me; }
 
-  // For the telemetry, once a second. Corrections in mm at the present size of the arena.
+  // For the telemetry, once a second. Corrections in mm on the table.
   metrics() {
-    const mm = (this.room ? this.room.width_cm : USUAL) * 5, own = p95(this.wrongOwn.splice(0));
+    const mm = this.arena[0] * 10, own = p95(this.wrongOwn.splice(0));
     return { ping_ms: this.trips.length ? middle(this.trips.splice(0)) : undefined, state_gap_ms_p95: p95(this.gaps.splice(0)), correction_mm_p95: mm * p95(this.wrong.splice(0)),
       correction_own_mm_p95: own === undefined ? undefined : mm * own, ahead_ms: this.lead ? this.lead * STEP * 1000 : undefined, reconnects: this.reconnects, room_players: this.people };
   }

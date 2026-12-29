@@ -3,7 +3,7 @@ namespace room
 // The messages of `docs/plan.md`, "Playing together" and "Groundwork for many minigames". The first byte is the kind,
 // numbers are little-endian.
 
-pub const VERSION: u32 = 2
+pub const VERSION: u32 = 3
 /// The longest message a phone may send, with its kind.
 pub const MAX_MESSAGE: u64 = 2049
 
@@ -54,8 +54,9 @@ priv struct Wish {
     mode: Option<f64> = .None
     option: Option<f64> = .None
     theme: Option<str> = .None
-    length_cm: Option<f64> = .None
-    width_cm: Option<f64> = .None
+    x_cm: Option<f64> = .None
+    y_cm: Option<f64> = .None
+    scale: Option<f64> = .None
     corners: Option<f64> = .None
     own_size: Option<bool> = .None
     tag_mm: Option<f64> = .None
@@ -89,11 +90,14 @@ priv struct Listing {
     mode: u32
     option: u32
     theme: str
-    length_cm: f64
-    width_cm: f64
+    x_cm: f64
+    y_cm: f64
+    /// As it was asked for; where that doesn't fit the sides, the core uses the nearest that does.
+    scale: f64
     corners: f64
-    /// The size comes from the minigame and not from the host.
+    /// The sides and the scale, or the corners, come from the minigame and not from the host.
     own_size: bool
+    own_corners: bool
     tag_mm: f64
     bot_level: u32
     players: Vec<Player>

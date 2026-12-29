@@ -1,6 +1,7 @@
 // The panels for playing together: code and link, players, skins, and for the host the round. All of it lies at the
 // top edge, over the running arena. Names are other people's text: only ever set as textContent.
-import { Minigames, Sizes } from './choice.js';
+import { Minigames } from './choice.js';
+import { wordsOf } from './sides.js';
 import { TeamRow, known, mark } from './teams.js';
 import { COLOR_NAMES, PATTERN_NAMES, css } from './skins.js';
 
@@ -11,7 +12,7 @@ const PICTURE = 76; // pixels of a picture
 
 export class Lobby {
   // act: {wish(what), set(what: of the minigame or the arena, choice.js), skin({color or pattern}), pictures(color, size),
-  // night: the Night of night.js}
+  // night: the Night of night.js, sizing(on): the panel for the arena's size}
   constructor(act) {
     this.act = act;
     this.tab = '';
@@ -35,7 +36,6 @@ export class Lobby {
     $('livesFewer').onclick = () => this.change({ lives: this.lives - 1 });
     $('livesMore').onclick = () => this.change({ lives: this.lives + 1 });
     this.games = new Minigames($('roomGames'), 'room', act.set);
-    this.sizes = new Sizes($('roomSizes'), 'room', act.set);
     $('copy').onclick = () => this.copy();
     $('share').hidden = !navigator.share;
     $('share').onclick = () => navigator.share({ title: 'ar-ena', text: `Join my game ${this.code}`, url: this.link() }).catch(() => {});
@@ -63,7 +63,8 @@ export class Lobby {
 
   open(tab) {
     this.tab = tab;
-    $('sheet').hidden = !tab;
+    $('sheet').hidden = !tab || tab === 'arena'; // that one has its own, at the bottom
+    this.act.sizing(tab === 'arena');
     $('lobby').classList.toggle('gaming', tab === 'game');
     $('lobby').classList.toggle('open', !!tab);
     $('lobby').classList.toggle('nighting', tab === 'night');
@@ -138,7 +139,7 @@ export class Lobby {
         if (known(room) && this.about.teams) mark(row, p, game.isHost, p.slot === game.me, this.act.wish);
         $('people').append(row);
       }
-      text($('facts'), `Arena ${Math.round(room.length_cm)} x ${Math.round(room.width_cm)} cm${this.about.score === 'lives' ? `, ${this.lives === 1 ? '1 life' : this.lives + ' lives'}` : ''}`);
+      text($('facts'), `Arena ${wordsOf({ ...room, scale: game.fits(room) || room.scale })}${this.about.score === 'lives' ? `, ${this.lives === 1 ? '1 life' : this.lives + ' lives'}` : ''}`);
     }
     if (this.tab === 'skin') {
       const taken = new Map(room.players.filter(p => !p.bot && p.slot !== game.me).map(p => [p.color, p.name])); // bots step back
@@ -156,7 +157,6 @@ export class Lobby {
     $('livesFewer').disabled = this.lives <= 1; $('livesMore').disabled = this.lives >= 9;
     $('livesRow').hidden = this.about.score !== 'lives';
     this.games.show(this.game.modes, this.game.room);
-    this.sizes.show(this.game.room);
   }
 
   // The skin as the arena draws it.

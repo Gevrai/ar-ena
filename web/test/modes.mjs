@@ -14,7 +14,7 @@ import { serve, Browser, readPng, until, sleep } from './tools.mjs';
 import { renderTag, y4m, lookAt, pixel } from './render.mjs';
 import * as M from '../js/mat.js';
 import { Models } from '../js/look-build.js';
-import { withLength, withWidth, ownSize } from '../js/sides.js';
+import { follow, change, kept, remembered, wordsOf } from '../js/sides.js';
 import { LocalGame, floorAt, inside, THINGS } from '../js/game.js';
 
 
@@ -101,12 +101,19 @@ const climb = (p, ms = 20000) => p.eval(`new Promise(done => {
 
 const run = async () => {
 await test('sides', 'sides, shapes and the ground under a ball: the page counts as the core and the room', async () => {
-  assert.deepEqual(withLength({ width_cm: 24 }, 150), { length_cm: 150, width_cm: 50 });
-  assert.deepEqual(withLength({ width_cm: 40 }, 20), { length_cm: 20, width_cm: 20 });
-  assert.deepEqual(withWidth({ length_cm: 90 }, 12), { width_cm: 12, length_cm: 36 });
-  assert.deepEqual(withWidth({ length_cm: 30 }, 60), { width_cm: 60, length_cm: 60 });
-  for (let l = 12; l <= 150; l++) { const s = withLength({ width_cm: 12 }, l); assert.ok(s.width_cm >= 12 && s.width_cm <= l && l <= 3 * s.width_cm); }
-  assert.deepEqual(ownSize({ long: 2.5, corner: 0.3 }), { width_cm: 24, length_cm: 60, corners: 0.3 });
+  { // nothing set, one thing set, all given back; and what older pages remembered looks the same as before
+    const none = remembered(null), long = { long: 2.5, corner: 0.3 }, one = { ...none, ...change({ x_cm: 40 }) };
+    assert.ok(none.own_size && none.own_corners && kept(none) === null);
+    assert.deepEqual(follow(none, long), { x_cm: 24, y_cm: 60, scale: 1, corners: 0.3 });
+    assert.deepEqual(follow(one, long), { corners: 0.3 });
+    assert.deepEqual(kept(one), { x_cm: 40, y_cm: 24, scale: 1 });
+    assert.deepEqual(remembered(kept(one)), one);
+    assert.deepEqual(kept({ ...one, ...change({ own_size: true }) }), null);
+    assert.deepEqual(kept(remembered({ length_cm: 90, width_cm: 36, corners: 0.1 })), { x_cm: 36, y_cm: 90, scale: 1.5, corners: 0.1 });
+    assert.deepEqual(kept(remembered(undefined, 30)), { x_cm: 30, y_cm: 30, scale: 1.25, corners: 1 });
+    assert.ok(remembered(null, 30).own_size); assert.deepEqual(kept(remembered({ x_cm: 'x', y_cm: 1e9, scale: 2 })), { x_cm: 24, y_cm: 150, scale: 2 });
+    assert.equal(wordsOf({ x_cm: 60, y_cm: 40, scale: 1.5 }), '60 x 40 cm, scale 150%');
+  }
   near(inside(0.95, 1.95, 1, 2, 1), 1 - Math.hypot(0.95, 0.95), 1e-9, 'in a round corner'); near(inside(0.95, 0, 1, 2, 0.1), 0.05, 1e-9, 'at a side');
   { // the place of the phone: 40 cm up and 30 cm in front of the middle, looking there
     const z = Math.atan2(0.4, 0.3), p = placeOf(lookAt([0, 0, 0], 0.5, z, 0, 0), 0.12, 0.1);
@@ -114,7 +121,8 @@ await test('sides', 'sides, shapes and the ground under a ball: the page counts 
   }
   const g = new LocalGame((await WebAssembly.instantiate(await readFile(join(here, '../wasm/game.wasm')), {})).instance.exports);
   for (const m of g.modes) for (const k of ['key', 'name', 'help', 'options', 'controls', 'score']) assert.ok(k in m, `${m.key} lacks ${k}`);
-  g.choose({ mode: 1, option: 1, shape: [2, 0.5] });
+  g.choose({ mode: 1, option: 1, size: [48, 24, 1, 0.5] });
+  assert.deepEqual([...g.arena], [12, 1, 1, 2, 0.5]); near(g.fits({ x_cm: 150, y_cm: 150, scale: 0.5 }), 10 / 12, 1e-6, 'the scale that fits');
   assert.equal(g.start(3, 3), true);
   let t = 0, most = 0, heights = new Set();
   for (; t < 40000; t += 16) { const v = g.view(t); for (let i = 0; i < 4; i++) { const s = 16 + i * 16, h = v[s + 5] - v[5] - floorAt(v, v[s + 4], v[s + 6]); if (v[s + 3] === 1) most = Math.max(most, -h); } heights.add(v[THINGS + 1 + 6].toFixed(3)); }
@@ -135,15 +143,32 @@ await test('solo', 'alone: minigame, variant, sides and corners; the arena follo
   await until('its name', async () => (await p.text('title')) === 'King of the hill');
   await p.eval(`document.querySelectorAll('#soloGames .modes')[1].firstChild.click()`);
   assert.equal(await p.eval(`document.querySelectorAll('#soloGames .modes')[1].firstChild.getAttribute('aria-pressed')`), 'true');
-  for (let cm = 25; cm <= 60; cm += 5) { await set(p, 'soloLength', cm); await sleep(30); near((await view(p))[8], cm / 24, 0.01, 'the length at once'); }
-  await p.click('soloSquare');
+  await p.click('resize');
+  assert.equal(await p.shown('soloSheet'), false); assert.equal(await p.shown('card'), false);
+  for (let cm = 25; cm <= 60; cm += 5) { await set(p, 'arenaY', cm); await sleep(30); near((await view(p))[8], cm / 24, 0.01, 'the length at once'); }
+  await until('the line along Y', () => p.eval(`(document.querySelector('#ruler .on text') || {}).textContent === 'Y 60 cm'`), 1000);
+  await p.click('arenaSquare');
   await until('square', async () => Math.abs((await view(p))[9] - 0.1) < 0.01);
-  await set(p, 'soloWidth', 40);
-  await until('wider', async () => Math.abs((await view(p))[8] - 1.5) < 0.01);
-  await turned(p, 'solo-long');
-  await p.screen(360, 640, 0); await sleep(300); await shot(p, 'solo-small'); await p.screen(412, 915, 0);
-  await p.eval(`document.getElementById('soloLength').scrollIntoView()`);
-  await sleep(200); await shot(p, 'solo-sliders');
+  // X beyond Y: neither slider moves the other, and the game's length lies along X.
+  await set(p, 'arenaX', 90); await set(p, 'arenaScale', 150);
+  await until('90 x 60 at 150%', async () => { const v = await view(p); return Math.abs(v[8] - 2.5) < 0.01 && Math.abs(v[4] - 60 / 36) < 0.01; });
+  assert.deepEqual(await p.eval(`['arenaX', 'arenaY', 'arenaScale'].map(id => +document.getElementById(id).value)`), [90, 60, 150]);
+  // A scale that doesn't fit: the one that is used is said, the slider stays, and with more room it counts again.
+  await set(p, 'arenaX', 12);
+  assert.equal(await p.eval(`document.getElementById('arenaScale').nextSibling.textContent + document.getElementById('arenaScale').value`), '83% max150');
+  await set(p, 'arenaX', 90);
+  assert.equal(await p.eval(`document.getElementById('arenaScale').nextSibling.textContent`), '150%');
+  // The panel leaves the arena in sight, and what lies across the screen is X.
+  for (const [w, h, a] of [[360, 640, 0], [740, 360, 90]]) for (const [x, y] of [[90, 60], [24, 90], [150, 12], [12, 150], [150, 150]]) {
+    await p.screen(w, h, a); await set(p, 'arenaX', x); await set(p, 'arenaY', y); await sleep(900);
+    const r = await p.eval(`(() => { const s = document.getElementById('arenaSheet').getBoundingClientRect(), y = [...document.querySelectorAll('#ruler path:not(.dark)')].map(e => e.getBBox()); return { top: s.top, h: s.height, low: Math.max(...y.map(b => b.y + b.height)), high: Math.min(...y.map(b => b.y)), left: Math.min(...y.map(b => b.x)), right: Math.max(...y.map(b => b.x + b.width)), flat: y[0].width < 120 || y[0].width > y[0].height * 5 }; })()`);
+    assert.ok(r.flat, 'X across the screen'); assert.ok(r.high >= 0 && r.low <= r.top + 2 && r.left >= 0 && r.right <= w, `${x} x ${y} on ${w} x ${h}: ${JSON.stringify(r)}`);
+    assert.ok(r.h < h * 0.3, `the panel is ${r.h} high`); assert.ok(await p.eval(`['arenaX', 'arenaDone'].every(id => { const b = document.getElementById(id).getBoundingClientRect(); return document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2).id === id; })`), 'within reach');
+    await shot(p, `size-${w}-${x}x${y}`);
+  }
+  await p.screen(412, 915, 0); await set(p, 'arenaX', 40); await set(p, 'arenaY', 60); await set(p, 'arenaScale', 100);
+  await p.click('arenaDone');
+  await until('the card again', () => p.shown('card'));
   await p.click('go');
   await is(p, 1);
   assert.match(await p.text('small'), /^King of the hill: Jump/);
@@ -162,10 +187,10 @@ await test('solo', 'alone: minigame, variant, sides and corners; the arena follo
   await until('the card', () => p.shown('card'));
   assert.equal(await p.text('title'), 'King of the hill');
   const v = await view(p);
-  assert.ok(v[10] === 1 && v[11] === 1); near(v[8], 1.5, 0.01, 'length kept'); near(v[9], 0.1, 0.01, 'corners kept');
-  await p.click('choose'); await p.click('soloOwn');
+  assert.ok(v[10] === 1 && v[11] === 1); near(v[8], 2.5, 0.01, 'Y kept'); near(v[4], 20 / 12, 0.01, 'X kept'); near(v[9], 0.1 * v[4], 0.01, 'corners kept');
+  await p.click('resize'); await p.click('arenaOwn');
   await until('its own size', async () => Math.abs((await view(p))[8] - 1) < 0.01);
-  assert.ok(await p.eval(`document.getElementById('soloOwn').disabled`) && await pressed(p, 'soloRound'));
+  assert.ok(await p.eval(`document.getElementById('arenaOwn').disabled`) && await pressed(p, 'arenaRound'));
   quiet(p);
 });
 
@@ -236,19 +261,23 @@ const together = async (a, b, name) => {
   await tab(a, 'arena');
   await until('its own size', async () => (await facts(b)).startsWith('Arena 24 x 24 cm'));
   const seen = new Set();
-  for (let cm = 25; cm <= 60; cm++) { await set(a, 'roomLength', cm); await a.eval('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => done(1)))))'); near((await view(a))[8], cm / 24, 0.12, 'the host sees it at once'); seen.add((await view(b))[8].toFixed(2)); }
+  for (let cm = 25; cm <= 60; cm++) { await set(a, 'arenaY', cm); await a.eval('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => done(1)))))'); near((await view(a))[8], cm / 24, 0.12, 'the host sees it at once'); seen.add((await view(b))[8].toFixed(2)); }
   assert.ok(seen.size > 6, `at the guest it moves along: ${seen.size} lengths`);
-  await until('60 x 24', async () => (await facts(b)).startsWith('Arena 60 x 24 cm') && Math.abs((await view(b))[8] - 2.5) < 0.01);
-  await a.click('roomSquare');
+  await until('24 x 60', async () => (await facts(b)).startsWith('Arena 24 x 60 cm') && Math.abs((await view(b))[8] - 2.5) < 0.01);
+  await a.click('arenaSquare');
   await until('square at the guest', async () => Math.abs((await view(b))[9] - 0.1) < 0.01);
   await turned(a, name + '-arena'); await turned(b, name + '-guest');
   // By hand the size stays with another minigame; "Usual size" gives it back to the minigames.
   await tab(a, 'game'); await mode(a, 0, 'roomGames');
   await until('sumo', async () => (await b.text('gameName')) === 'Sumo');
-  assert.ok((await facts(b)).startsWith('Arena 60 x 24 cm'));
-  await tab(a, 'arena'); await a.click('roomOwn');
+  assert.ok((await facts(b)).startsWith('Arena 24 x 60 cm'));
+  // Wider than long, over the server: both phones turn it, and the scale arrives too.
+  await tab(a, 'arena'); await set(a, 'arenaX', 90); await set(a, 'arenaScale', 125);
+  await until('90 x 60 at the guest', async () => (await facts(b)).startsWith('Arena 90 x 60 cm, scale 125%') && Math.abs((await view(b))[8] - 3) < 0.01 && Math.abs((await view(b))[4] - 2) < 0.01);
+  await sleep(500); await shot(a, name + '-turned'); await shot(b, name + '-turned-guest');
+  await tab(a, 'arena'); await a.click('arenaOwn');
   await until('usual', async () => (await facts(b)).startsWith('Arena 24 x 24 cm') && Math.abs((await view(b))[9] - 1) < 0.01);
-  await set(a, 'roomLength', 36);
+  await set(a, 'arenaY', 36);
   await tab(a, 'game'); await mode(a, 1, 'roomGames');
   await until('the hill again', async () => (await view(b))[10] === 1);
   await sleep(1300);

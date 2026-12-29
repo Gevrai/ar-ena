@@ -192,10 +192,10 @@ h1 { margin: 0; font-size: 44px; line-height: 1.1; letter-spacing: 1px; color: #
 #minigame { flex: 0 1 100%; max-width: 408px; margin: 0 8px 8px 0; padding: 5px 12px; border-radius: 12px; background: var(--back); font-size: 14px; line-height: 1.3; }
 #bar > #minigame { pointer-events: none; }
 #soloSheet { position: absolute; left: calc(8px + var(--edge-left)); right: calc(80px + var(--edge-right)); top: calc(8px + var(--edge-top)); max-width: 408px; max-height: calc(100vh - 372px - var(--edge-top) - var(--edge-bottom)); padding: 10px 12px; overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; border-radius: 14px; background: var(--back); pointer-events: auto; }
-#card #choose { margin-top: 8px; min-height: 44px; padding: 6px; }
+.chooseRow { display: flex; margin-top: 8px; } .chooseRow button { min-height: 44px; padding: 6px; } #card #resize { flex: 0 0 38%; margin-left: 8px; }
 #card.choosing #place, #card.choosing #scores { display: none; } /* the sheet says it, and needs the room */
 #card.choosing #title { display: none; }
-#card.choosing #choose { margin-top: 0; }
+#card.choosing .chooseRow { margin-top: 0; }
 #card.choosing .row { margin: 6px 0; }
 #card.choosing .row button { min-height: 44px; padding: 2px; }
 #clock { margin-right: 8px; padding: 2px 10px; border-radius: 12px; background: var(--back); font-size: 20px; font-variant-numeric: tabular-nums; }
@@ -241,6 +241,31 @@ h1 { margin: 0; font-size: 44px; line-height: 1.1; letter-spacing: 1px; color: #
 @media (min-height: 481px) { #lobby.gaming #sheet, #soloSheet { max-height: min(calc(100vh - 372px - var(--edge-top) - var(--edge-bottom)), 40vh); } }
 /* The sheet says it too, and needs the room. */
 #lobby.gaming #minigame { display: none; }
+/* The arena's size: low at the bottom, so that the arena stays in sight and follows the sliders. What else is down there, and
+   what only talks, makes room. */
+#arenaSheet { position: absolute; left: 50%; bottom: calc(6px + var(--edge-bottom)); width: min(calc(100% - 12px - var(--edge-left) - var(--edge-right)), 440px); transform: translateX(-50%); padding: 6px 12px 0; border-radius: 14px; background: var(--back); pointer-events: auto; touch-action: none; }
+#arenaSheet .slide { display: flex; align-items: center; margin: 0; }
+#arenaSheet .slide .name { flex: 0 0 48px; font-weight: 700; }
+#arenaSheet .slide input { flex: 1; min-width: 0; height: 34px; }
+#arenaSheet .slide b { flex: 0 0 58px; float: none; margin-left: 8px; text-align: right; white-space: nowrap; }
+#arenaSheet .slide b.limited { color: #ffe14d; font-size: 13px; }
+#arenaSheet .modes { flex-wrap: nowrap; margin: 2px -3px 0; }
+#arenaSheet .modes button { width: auto; flex: 1 1 auto; min-height: 40px; margin: 0 3px 6px; padding: 4px 6px; font-size: 15px; white-space: nowrap; }
+#ruler { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
+#ruler path { fill: none; stroke: #fff; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+#ruler .dark { stroke: #000; stroke-width: 6; opacity: .55; }
+#ruler text { fill: #fff; stroke: #000; stroke-width: 5px; paint-order: stroke; stroke-linejoin: round; font-size: 15px; font-weight: 700; }
+#ruler .on path:not(.dark) { stroke: #ffe14d; stroke-width: 4; } #ruler .on text { fill: #ffe14d; font-size: 20px; }
+#ar.sizing #pad { visibility: hidden; }
+#ar.sizing #minigame, #ar.sizing #waiting, #ar.sizing .teamRow, #ar.sizing #lastResult, #ar.sizing #stats { display: none; }
+@media (orientation: landscape) and (max-height: 480px) {
+  /* One row of sliders, one of buttons. */
+  #arenaSheet { display: flex; flex-wrap: wrap; width: min(calc(100% - 12px - var(--edge-left) - var(--edge-right)), 760px); }
+  #arenaSheet .slide { flex: 1 1 0; min-width: 0; } #arenaSheet .slide + .slide { margin-left: 14px; }
+  #arenaSheet .slide .name { flex-basis: auto; margin-right: 6px; }
+  #arenaSheet .slide b { flex-basis: 54px; font-size: 15px; }
+  #arenaSheet .modes { flex: 0 0 calc(100% + 6px); }
+}
 /* Too near to throw: the screen flashes, at a pace that hurts nobody. */
 #tooNear { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; }
 #tooNear::before { content: ''; position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: rgba(255, 0, 24, .5); animation: flash .8s ease-in-out infinite alternate; }
@@ -293,7 +318,7 @@ h1 { margin: 0; font-size: 44px; line-height: 1.1; letter-spacing: 1px; color: #
   #card.teamed:not(.choosing) { right: calc(90px + var(--edge-right)); width: 304px; padding-left: 12px; padding-right: 12px; max-height: calc(100vh - 12px - var(--edge-top) - var(--edge-bottom)); bottom: calc(6px + var(--edge-bottom)); }
   #card.teamed #place { display: none; }
   #card.teamed .row { margin: 4px 0; }
-  #card.teamed #choose { margin-top: 4px; }
+  #card.teamed .chooseRow { margin-top: 4px; }
   #card.teamed #go { min-height: 48px; }
 }
 /* Game night (js/night.js). */

@@ -237,10 +237,9 @@ const host = {
   tag: () => (room() ? room().tag_mm : set.tag) / 1000,
   lens: () => set.lens,
   sizer: new Sizer(),
-  size: () => (game ? game.sides.width_cm : set.size) / 100, // the arena's width in metres
-  long: () => (game ? game.sides.length_cm / game.sides.width_cm : 1), // its length by its width
-
+  half: () => (game ? game.half : [set.size / 200, set.size / 200]), // the arena's half sides in metres
   heading: () => (game ? game.side : 0),
+  covered: () => (game ? game.covered : [0, 0]),
 
   // camera: its pose in XR space, only with WebXR.
   onDetect(found, out, ms, read, t, w, h, k, camera) {
@@ -255,7 +254,7 @@ const host = {
 
   onFrame(f) {
     if (view.mode !== 'webxr') resize();
-    if (game) game.frame(f); else if (f.view) { scene.setSize(host.size(), host.tag()); scene.draw(f.projection, f.view, f.strength); }
+    if (game) game.frame(f); else if (f.view) { scene.setSize(set.size / 100, host.tag()); scene.draw(f.projection, f.view, f.strength); }
     stats.drawn(f.t, f.state, f.state ? f.view : null);
     stats.preview = !!f.preview;
   },
@@ -458,7 +457,7 @@ $('ar').addEventListener('pointercancel', () => { drag = null; });
 // ---- Settings
 const angleOf = f => 2 * Math.atan(0.5 / f) * 180 / Math.PI;
 const showRules = () => {
-  const cm = Math.round(host.size() * 100), other = rules(), r = room(), h = r && r.players.find(p => p.slot === r.host);
+  const cm = Math.round(set.size), other = rules(), r = room(), h = r && r.players.find(p => p.slot === r.host);
   if (+$('size').value !== cm) $('size').value = cm;
   $('sizeText').textContent = cm + ' cm';
   if (game) game.panels();

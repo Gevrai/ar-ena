@@ -1,7 +1,6 @@
-// The panels where a minigame and the arena are chosen: in the lobby by the host, alone before a round, and the sizes also
-// in the menu. Everything about the minigames comes from the core (gm_about), and about the themes from the looks. act(what)
-// gets the same words as the room's wishes: {mode}, {option}, {theme}, {length_cm, width_cm}, {corners}, {own_size: true}.
-import { LEAST, MOST, withLength, withWidth } from './sides.js';
+// The panels where a minigame and the arena are chosen: in the lobby by the host, and alone before a round. Everything about the minigames comes from the core (gm_about), and about the themes from the looks. act(what)
+// gets the same words as the room's wishes: {mode}, {option}, {theme}, {x_cm}, {y_cm}, {scale}, {corners}, {own_size: true}.
+import { LEAST, MOST, LEAST_SCALE, MOST_SCALE } from './sides.js';
 import { swatch } from './dress.js';
 import { pageOf } from './modes/list.js';
 
@@ -81,31 +80,39 @@ export class Minigames {
   }
 }
 
-// Length, width and corners.
+// The arena: its sides X and Y, each on its own, the scale of the game on it, and its corners.
+const PERCENT = { min: LEAST_SCALE * 100, max: MOST_SCALE * 100, step: 5 };
 export class Sizes {
-  constructor(box, id, act) {
-    this.sides = { length_cm: 24, width_cm: 24, corners: 1 };
-    const slider = (name, word, by) => {
-      const label = make('label', box, { textContent: word + ' ' }), b = make('b', label), input = make('input', label, { type: 'range', min: LEAST, max: MOST, step: 1, id: id + name });
-      input.oninput = () => { const s = by(this.sides, +input.value); this.show({ ...this.sides, ...s, own_size: false }); act(s); };
-      return { b, input };
+  // fits(now): the scale that the core uses for such an arena, which is another one where too little or too much would fit;
+  // done(): the panel may close.
+  constructor(box, id, act, fits, done) {
+    this.fits = fits; this.movedAt = -9999;
+    const slider = (key, word, limits, k = 1) => {
+      const label = make('label', box, { className: 'slide' }), name = make('span', label, { textContent: word }), input = make('input', label, { type: 'range', ...limits, id: id + word }), b = make('b', label);
+      name.className = 'name';
+      input.oninput = () => { this.moved = key; this.movedAt = performance.now(); act({ [key]: +input.value * k }); };
+      return { key, b, input, k };
     };
-    this.long = slider('Length', 'Length', withLength); this.wide = slider('Width', 'Width', withWidth);
+    const cm = { min: LEAST, max: MOST, step: 1 };
+    this.sliders = [slider('x_cm', 'X', cm), slider('y_cm', 'Y', cm), slider('scale', 'Scale', PERCENT, 0.01)];
     const row = group(box, 'modes', 'Corners');
-    this.corners = [[ROUND, 'Round'], [SQUARE, 'Square']].map(([corners, word]) => { const b = make('button', row, { textContent: word, id: id + word, onclick: () => { this.show({ ...this.sides, corners, own_size: false }); act({ corners }); } }); b.corners = corners; return b; });
+    this.corners = [[ROUND, 'Round'], [SQUARE, 'Square']].map(([corners, word]) => { const b = make('button', row, { textContent: word, id: id + word, onclick: () => act({ corners }) }); b.corners = corners; return b; });
     this.own = make('button', row, { textContent: 'Usual size', id: id + 'Own', onclick: () => act({ own_size: true }) });
+    make('button', row, { textContent: 'Done', id: id + 'Done', className: 'main', onclick: done });
   }
 
-  // now: {length_cm, width_cm, corners, own_size}; locked: somebody else decides.
-  show(now, locked = false) {
-    this.sides = now;
-    for (const [{ b, input }, cm] of [[this.long, now.length_cm], [this.wide, now.width_cm]]) {
-      const whole = Math.round(cm);
-      text(b, whole + ' cm');
-      if (+input.value !== whole) input.value = whole;
-      input.disabled = locked;
+  // Which side is being dragged, for the lines in the arena.
+  get dragged() { return performance.now() - this.movedAt < 1200 ? this.moved : ''; }
+
+  // now: as in sides.js
+  show(now) {
+    for (const { key, b, input, k } of this.sliders) {
+      const v = Math.round(now[key] / k), used = key === 'scale' ? Math.round((this.fits(now) || now.scale) * 100) : v;
+      text(b, key === 'scale' ? `${used}%${used < v - 1 ? ' max' : used > v + 1 ? ' min' : ''}` : v + ' cm');
+      b.classList.toggle('limited', Math.abs(used - v) > 1);
+      if (Math.abs(+input.value - v) >= input.step) input.value = v;
     }
-    for (const b of this.corners) { b.disabled = locked; b.setAttribute('aria-pressed', String(Math.abs(now.corners - b.corners) < 0.01)); }
-    this.own.disabled = locked || !!now.own_size;
+    for (const b of this.corners) b.setAttribute('aria-pressed', String(Math.abs(now.corners - b.corners) < 0.01));
+    this.own.disabled = !!now.own_size && !!now.own_corners;
   }
 }

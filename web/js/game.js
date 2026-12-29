@@ -9,6 +9,9 @@
 //   place(p)            where this phone is and looks, six numbers in the arena's unit; not called while that isn't sure
 //   view(t)             what to draw at the moment t (ms, any even clock): 272 numbers as gm_view gives them, then from THINGS on their number
 //                       and 12 for each as gm_things gives them. Reused.
+//   arena               at its full size, as gm_arena gives it: cm of a unit, does its length lie along the table's x, half its
+//                       width, half its length, its corners' radius
+//   fits(size)          the scale that is used for such an arena (sides.js)
 //   scores, phones      17 and 96 numbers, as gm_scores and gm_phones give them; kept up by view()
 //   modes, about        what every minigame says about itself, in the order of the list, and the present one (gm_about)
 //   events()            [{kind, slot, other, strength, x, y, z, tick}] since the last call
@@ -86,6 +89,7 @@ export class CoreGame {
     this.eventPtr = x.blood_alloc(MOST_EVENTS * 32, 16) >>> 0;
     if (!this.viewPtr || !this.eventPtr || !this.textPtr) throw new Error('Out of memory in the game part.');
     [this.old, this.new, this.out] = [0, 0, 0].map(() => new Float32Array(SIZE));
+    this.arena = new Float32Array([12, 0, 1, 1, 1]);
     this.scores = new Float32Array(SLOTS + 1); this.phones = new Float32Array(SLOTS * PLACE);
     this.h = 0n;
     this.modes = this.describe();
@@ -122,12 +126,15 @@ export class CoreGame {
     return yes;
   }
 
+  fits(a) { return this.x.gm_scale(a.x_cm, a.y_cm, a.scale); }
+
   // Views of the memory are made anew each time: it may have grown.
   read(into, h = this.h) {
     if (this.x.gm_view(h, this.viewPtr, VIEW) !== VIEW) throw new Error('The game part gives no view.');
     into.set(new Float32Array(this.x.memory.buffer, this.viewPtr, VIEW));
     const n = into[THINGS] = Math.min(MOST_THINGS, this.x.gm_things(h, this.textPtr, MOST_THINGS * THING));
     if (n) into.set(new Float32Array(this.x.memory.buffer, this.textPtr, n * THING), THINGS + 1);
+    if (this.x.gm_arena(h, this.textPtr, 5)) this.arena.set(new Float32Array(this.x.memory.buffer, this.textPtr, 5));
   }
 
   // What happened in the core since the last call; `list` gets it.
@@ -147,7 +154,7 @@ export class LocalGame extends CoreGame {
     this.canPause = true;
     this.tunes = new Map();
     this.team = 0; // the own one, 1 or 2; a new game forgets it, so it is set again
-    this.chosen = { mode: this.modes[0].mode, option: 0, shape: [1, 1] };
+    this.chosen = { mode: this.modes[0].mode, option: 0, size: [24, 24, 1, 1] };
     this.open(0);
   }
 
@@ -170,12 +177,12 @@ export class LocalGame extends CoreGame {
 
   // The minigame, its option and the arena, as far as the core takes them now: in the lobby.
   set() {
-    const { mode, option, shape } = this.chosen;
+    const { mode, option, size } = this.chosen;
     this.x.gm_mode(this.h, mode, option);
-    this.x.gm_shape(this.h, ...shape);
+    this.x.gm_size(this.h, ...size);
   }
 
-  // Counts at once in the lobby, otherwise from the next start on. what: any of {mode, option, shape: [long, corner]}.
+  // Counts at once in the lobby, otherwise from the next start on. what: any of {mode, option, size: as gm_size takes it}.
   choose(what) {
     Object.assign(this.chosen, what);
     if (this.new[1] !== LOBBY) return;

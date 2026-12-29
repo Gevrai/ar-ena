@@ -101,16 +101,16 @@ await test('lobby', 'two phones by code and by link: names, skins, sizes, bots a
   await until('and here', async () => (await cells())[8][1] === 'true');
   assert.equal(await b.eval(`localStorage.getItem('ar-ena.color') + localStorage.getItem('ar-ena.pattern')`), '812');
   // Size: the host's own remembered one from the start, then the slider; it arrives while it moves.
-  const facts = p => p.text('facts'), width = () => a.eval(`document.getElementById('roomWidth').previousElementSibling.textContent`);
+  const facts = p => p.text('facts'), width = () => a.eval(`document.getElementById('arenaX').nextElementSibling.textContent`);
   await tab(b, 'people'); await tab(a, 'arena');
   await until('30 cm', async () => (await facts(b)).startsWith('Arena 30 x 30 cm'));
-  for (let cm = 31; cm <= 62; cm++) { await set(a, 'roomWidth', cm); await sleep(16); }
+  for (let cm = 31; cm <= 62; cm++) { await set(a, 'arenaX', cm); await sleep(16); }
   assert.equal(await width(), '62 cm');
-  await until('62 cm', async () => (await facts(b)).startsWith('Arena 62 x 62 cm'));
+  await until('62 cm', async () => (await facts(b)).startsWith('Arena 62 x 30 cm'));
   await sleep(400);
   assert.equal(await width(), '62 cm', 'no echo moves it back');
   await b.click('menu');
-  assert.ok(await b.eval(`document.getElementById('menuWidth').disabled && document.getElementById('menuWidth').value === '62'`));
+  assert.ok(/^The arena is 62 x 30 cm/.test(await b.text('menuSize')) && !(await b.shown('menuArena')));
   assert.equal(await b.text('ruled'), evil + ' sets the sizes, for everybody.');
   assert.equal(await b.shown('tuneOpen'), false);
   await b.click('close');
@@ -241,7 +241,7 @@ await test('refused', 'no such game, full, other version, no server: plain words
   for (let i = 0; i < 15; i++) {
     const w = new WebSocket(`wss://localhost:${PORT}/api/play?room=${c}`);
     others.push(w);
-    await new Promise((ok, no) => { w.onopen = () => { w.send(Buffer.concat([Buffer.of(1), Buffer.from(JSON.stringify({ v: 2, name: ['Ω' + i, 'محمد', '名前が長い人ですよ', 'WWWWWWWWWWWWWWWW'][i % 4], color: i, pattern: i, token: '' }))])); ok(); }; w.onerror = no; });
+    await new Promise((ok, no) => { w.onopen = () => { w.send(Buffer.concat([Buffer.of(1), Buffer.from(JSON.stringify({ v: 3, name: ['Ω' + i, 'محمد', '名前が長い人ですよ', 'WWWWWWWWWWWWWWWW'][i % 4], color: i, pattern: i, token: '' }))])); ok(); }; w.onerror = no; });
   }
   await until('16', async () => (await count(a)) === '16');
   await sleep(1500);
@@ -277,7 +277,7 @@ await test('ar', 'camera and WebXR in one room: sizes of arena and tracker chang
   const watch = p => p.eval(`(() => { window.__lost = 0; const ar = document.getElementById('ar'); new MutationObserver(() => { if (!ar.classList.contains('arena')) window.__lost++; }).observe(ar, { attributes: true }); })()`);
   await Promise.all([watch(a), watch(x)]);
   await tab(a, 'arena');
-  for (const cm of [12, 80, 40]) { await set(a, 'roomWidth', cm); await sleep(400); }
+  for (const cm of [12, 80, 40]) { await set(a, 'arenaX', cm); await sleep(400); }
   await shot(a, 'camera-size-40');
   await a.click('menu');
   await set(a, 'tag', 60, 'change');
