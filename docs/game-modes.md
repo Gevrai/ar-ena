@@ -1,0 +1,45 @@
+# Game modes
+
+Ideas and their state. Decisions go to `decisions.md`; a mode gets a plan of its own when it is built.
+
+## Built
+- **Sumo**: push the others off the arena, last one standing.
+
+## The user's ideas, 2026-12-29
+- **Hoops**: "there are hoops in the middle and the players press on the screen to charge a shot and release and the
+  ball shoots from their phone and needs to get into the hoop for different ammount of points. the different players
+  balls collide. if they get too close to the arena in a cylinder around, their screen flash red and they cant shoot
+  there is a stripped line on the ground to show this, and when they get near it appears as a transparent red wall
+  with horizontal and vertical lines in a square, partly blocking the view. they also see the other players around if
+  they look at them (overlay on their phone)"
+- **Goals**: "some kind of goal game where the arena is different for 2-3-4-5 players (number of sides, and there is a
+  domed arena (so that ball moves down if unstruck) and they want to not get scored upon. there are multiple balls in
+  play"
+- **King of the hill**: "a kind of the hill type game where you jump on platforms and need to stay for a time"
+
+## Chosen by the user from the suggestions, with changes, 2026-12-29
+- **Hot bomb**: one ball is the bomb and passes it on by touching, before it blows up. "funny, shouldn't be too long".
+- **Crown**: holding the crown scores, a hard hit makes the holder drop it.
+- **Tag**: the opposite of the crown: "where you don't want it".
+- **Zombies**: "you need to be the last touched, and you get points based on which order you were touched (everyone
+  starts as zombie for a round)". So a game has as many rounds as players, and each starts once as the zombie.
+- **Petanque** instead of curling: "were you sling your ball and need to be the closest (other plays next), can be
+  played in teams and same control scheme as the hoops thing".
+
+## Suggested by the orchestrator, no word on them yet
+Paint, Crumbling floor, Race, Two teams with one big ball, Tower siege, Tilt together, Spotlight.
+
+## Order
+1. King of the hill, together with arenas of any length and width (started 2026-12-29).
+2. The touching family, which share nearly everything: Hot bomb, Crown, Tag, Zombies.
+3. Hoops, then Petanque with the same way of throwing.
+4. Goals, **with the phone as the paddle**: "id like with the phone yes, but it feels impractical, however lets try it"
+   (user). First try (orchestrator): the phone isn't swung at the balls. It steers a paddle that floats at the own side
+   of the arena and follows the phone's movement, so nobody reaches over the table and the screen stays readable. A
+   small trial of the paddle alone comes before the whole mode; if it feels bad, the paddle slides by thumb.
+
+## What modes need that isn't there yet
+- **Modes in the core**: today it holds the rules of sumo only. Ball physics, players, lobby and network are shared.
+- **Where the phones are**: each phone knows its place around the table; it has to be sent to the others. Needed for
+  hoops (shots, red wall, seeing the others) and every idea with the phone in the hand.
+- **Shapes other than a flat disc**: hoops, dome, platforms at different heights, walls and goals.

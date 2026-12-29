@@ -131,3 +131,26 @@ decided. Never delete an entry; write a new one that replaces it.
 ## 2026-12-29 — First shared game (user)
 - **Playing together through the server works** on two real phones and with a bot: "a very nice base".
 - **Next: phone to phone** (orchestrator): the room runs in the host's phone, with the same messages over WebRTC.
+
+## 2026-12-29 — Meeting service (user)
+- **The 4-character code goes through PeerJS's free public service.** It only brings the phones together; the game
+  runs directly between them. The service sees the phones' internet addresses.
+- Details (orchestrator): nothing else is sent there, no names. The room's id there is the code with a prefix of our
+  own. Without internet, phones join by QR code. If the service is down, QR codes and the server still work.
+
+## 2026-12-29 — Game modes and arena shape (user)
+- **King of the hill comes first**; the moving hill is to be tried, though it "might be a bit tough if there isnt a
+  whole lot of space". All ideas and their order: `docs/game-modes.md`.
+- **The host sets the arena's length and width**, so that it reaches the end of any table; modes adapt to it.
+- Details (orchestrator): corners are round or square, chosen by the host; equal sides with round corners give today's
+  disc. The length lies along the tracker's upright axis. Balls are sized by the shorter side, so a longer table means
+  more room and not bigger balls.
+- King of the hill (orchestrator, open to the user's veto): a raised platform that needs a jump; standing on it alone
+  scores, with two or more on it nobody does. Falling costs time and no lives. The hill can move, the host chooses.
+
+## 2026-12-29 — Engine and game are two sides (user)
+- **"id like for this project to be build into a 'engine' side and a 'game' side. this is a prototype, i'd like to reuse
+  in the future for other projects with different games, where only the gameplay rules and assets changes, but keeping
+  all the stuff for AR, multiplayer etc"**
+- Details (orchestrator): `docs/architecture.md`. One repository for now. The engine never names anything of a game.
+  The files move once the work running today is merged; until then new code already keeps to the boundary.
