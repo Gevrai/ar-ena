@@ -496,7 +496,7 @@ export class Look {
   // way as dots that fade away. After holding too long it shakes.
   hold({ x, y, z, r, power, falls, shake = 0, dots }, me, now) {
     const { right } = this.values, by = shake * 0.4 * r * Math.sin(now * 0.055), at = [x + right[0] * by, y + right[1] * by, z + right[2] * by];
-    this.putBall(...at, r, LEVEL, 0, COLORS[this.colors[me]], this.patterns[me], 1, 1, 0, 0);
+    this.putBall(...at, r, LEVEL, 0, COLORS[this.colors[me]], this.patterns[me], 1, 0, 0, 0); // no white rim: whose it is is clear, and white is the ring at full power
     if (!(power > 0)) return;
     this.mark(...at, r * 1.75, falls ? PINK : power > 0.97 ? WHITE : AMBER, 1, 11, power);
     for (let i = 0, n = dots.length / 3; i < n; i++) this.mark(dots[i * 3], dots[i * 3 + 1], dots[i * 3 + 2], r * (0.42 - 0.12 * i / n), WHITE, 1 - 0.85 * i / n, 12);
