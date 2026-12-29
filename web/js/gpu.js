@@ -22,7 +22,7 @@ const COVER = `void main() { gl_Position = vec4(gl_VertexID == 1 ? 3. : -1., gl_
 const flat = gl => { gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE); gl.bindVertexArray(null); };
 
 // Longest side at most `max`; the width is a multiple of 4, because 4 grey pixels are packed in one RGBA pixel.
-export const greySize = (w, h, max = 640) => {
+export const greySize = (w, h, max) => {
   const s = Math.min(1, max / Math.max(w, h));
   return { w: Math.max(4, Math.round(w * s / 4) * 4), h: Math.max(4, Math.round(h * s)) };
 };

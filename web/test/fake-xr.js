@@ -1,7 +1,7 @@
 // A pretend ARCore for the tests: session, frames, camera picture, anchors and hit test, with known poses.
 // Needs renderTag, and window.__xr = {tagBits, tag, table, views, projection, image: {w, h}, shift}.
 (() => {
-  const X = window.__xr, t0 = performance.now();
+  const X = window.__xr, pictures = {};
   X.phase = 0; X.features = null; X.showTag = true; X.anchorMoved = false; X.ends = 0;
   const mul = (a, b) => { const o = []; for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) o.push([0, 1, 2, 3].reduce((s, i) => s + a[i * 4 + r] * b[c * 4 + i], 0)); return new Float32Array(o); };
   const inv = m => { const o = [m[0], m[4], m[8], 0, m[1], m[5], m[9], 0, m[2], m[6], m[10], 0]; for (let c = 0; c < 3; c++) o.push(-(m[c * 4] * m[12] + m[c * 4 + 1] * m[13] + m[c * 4 + 2] * m[14])); return new Float32Array([...o, 1]); };
@@ -15,7 +15,8 @@
     getCameraImage() { // first row at the bottom, as textures are in WebGL
       const gl = this.gl, { w, h } = X.image, P = X.projection;
       const k = { fx: P[0] * w / 2, fy: P[5] * h / 2, cx: (1 - P[8]) * w / 2, cy: (1 + P[9]) * h / 2 };
-      const g = X.showTag ? renderTag(mul(X.views[X.phase], X.table), k, w, h, X.tagBits, X.tag) : new Uint8Array(w * h).fill(110);
+      const key = X.phase + '-' + X.showTag;
+      const g = pictures[key] = pictures[key] || (X.showTag ? renderTag(mul(X.views[X.phase], X.table), k, w, h, X.tagBits, X.tag) : new Uint8Array(w * h).fill(110));
       const rgba = new Uint8Array(w * h * 4);
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) rgba.fill(g[(h - 1 - y) * w + x], (y * w + x) * 4, (y * w + x) * 4 + 4);
       gl.bindTexture(gl.TEXTURE_2D, this.tex);

@@ -2,10 +2,10 @@
 // answers WebAssembly.instantiate. A plain detector: the dark blob with a border, its corners, a homography.
 // It has no smoothing and no gyroscope: trk_pose gives the last sighting, and state 2 when that is older than 0.3 s.
 (() => {
-  const BITS = [0b1101001000111010, 0b0110101111000100, 0b1000111001011011, 0b0011010110010111];
+  const BITS = window.__bits; // the true patterns, so that recordings can be replayed with the real tracker
   const mem = new WebAssembly.Memory({ initial: 200 });
   let top = 1024, view = null, seen = -1e9, hand = false;
-  const log = window.__fake = { imu: [], frames: 0, places: 0, last: null };
+  const log = window.__fake = { imu: [], frames: 0, places: 0, last: null, poses: [] };
   const f32 = (p, n) => new Float32Array(mem.buffer, p, n);
 
   const solve = (A, b) => { // Gauss with pivots
@@ -129,6 +129,8 @@
       if (h !== 7n || n !== 16) throw new Error('trk_pose');
       if (!view || (!hand && t - seen > 5000)) return 0;
       f32(out, 16).set(view);
+      log.poses.push({ w: log.last && log.last.w, view: Array.from(view) });
+      if (log.poses.length > 500) log.poses.shift();
       return t - seen < 300 ? 1 : 2;
     },
     trk_place: (h, p, n) => { if (h !== 7n || n !== 16) throw new Error('trk_place'); view = Array.from(f32(p, 16)); hand = true; log.places++; },

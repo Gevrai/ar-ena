@@ -137,12 +137,13 @@ export class XRView {
 
   look(view, t) {
     const { core, tag, onDetect } = this.host, cam = view.camera, t0 = performance.now();
-    const { w, h } = greySize(cam.width, cam.height), k = intrinsics(view.projectionMatrix, w, h);
+    const { w, h } = greySize(cam.width, cam.height, this.host.sizer.max), k = intrinsics(view.projectionMatrix, w, h);
     if (!this.flipSure) this.flip = !this.flip;
     const gray = core.gray(w * h);
     this.grey.read(this.binding.getCameraImage(cam), cam.width, w, h, this.flip, gray);
     const t1 = performance.now(), { found, out } = core.frame(w, h, k, tag(), t);
-    const ms = performance.now() - t1;
+    const t2 = performance.now(), ms = t2 - t1;
+    this.host.sizer.add(t2 - t0, Math.max(cam.width, cam.height), t2);
     if (found && out[9] < 3 && this.base) {
       if (this.byHand) { this.finder = new TableFinder(); this.byHand = false; this.dropAnchor(); }
       else this.finder.add(mul(invertRigid(this.base), view.transform.matrix), out.slice(16, 32));

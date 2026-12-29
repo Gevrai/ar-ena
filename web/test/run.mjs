@@ -1,26 +1,30 @@
 // Tests of the web side: `node web/test/run.mjs` ($CHROMIUM must be set). Options:
-//   --real FILE   use this track.wasm instead of the stand-in (tests that look inside the stand-in are skipped)
+//   --real FILE   use this track.wasm instead of the stand-in (both ways can run at the same time)
 //   --shots DIR   keep the screenshots there
 import assert from 'node:assert/strict';
 import { readFile, writeFile, mkdir, rm, mkdtemp } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { serve, Browser, readPng, until, sleep } from './tools.mjs';
 import { renderTag, y4m, lookAt, pixel } from './render.mjs';
 
-const here = dirname(fileURLToPath(import.meta.url)), PORT = 20035, BASE = `http://localhost:${PORT}/`;
+const here = dirname(fileURLToPath(import.meta.url));
 const option = n => (process.argv.includes(n) ? process.argv[process.argv.indexOf(n) + 1] : null), real = option('--real'), shotDir = option('--shots');
+const PORT = real ? 20036 : 20035, BASE = `http://localhost:${PORT}/`;
 // Pure modules, loaded without a browser; net.js is the only one that touches the page while loading.
 const M = await import('../js/mat.js'), { toCamera } = await import('../js/motion.js'), { shape } = await import('../js/scene.js');
-const { jitter, Recorder } = await import('../js/stats.js'), { TableFinder } = await import('../js/xr.js');
+const { jitter, Recorder } = await import('../js/stats.js'), { TableFinder } = await import('../js/xr.js'), { Sizer } = await import('../js/sizer.js'), { greySize } = await import('../js/gpu.js');
 
 const near = (a, b, e, what) => { assert.equal(a.length, b.length); a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) <= e, `${what}: [${Array.from(a, n => n.toFixed(3))}] instead of [${Array.from(b, n => n.toFixed(3))}]`)); };
 const D = Math.PI / 180, I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 let failed = 0;
-const test = async (name, f) => {
+const test = async (name, f, browser) => {
   const t = Date.now();
   try { const skip = await f(); console.log(`${skip ? 'skip' : 'ok  '} ${name} (${Date.now() - t} ms)`); } catch (e) { failed++; console.log(`FAIL ${name}\n     ${e.stack}`); }
+  if (browser) await browser.tidy();
 };
 
 // ---- Numbers only
@@ -96,6 +100,30 @@ const numbers = async () => {
     assert.equal(jitter(poses(0.001, 0), 0.5), null, 'phone turns');
   });
 
+  await test('picture size: strong phone 1280, weak phone 640, no swinging, small camera, fixed and held', () => {
+    // cost(size, second) in ms, 30 pictures a second; returns the size second by second.
+    const run = (cost, seconds, source = 1280, s = new Sizer()) => Array.from({ length: seconds }, (_, sec) => {
+      for (let i = 0; i < 30; i++) s.add(cost(s.max, sec), source, (sec + i / 30) * 1000);
+      return s.max;
+    });
+    const area = (ms, base = 0) => size => base + ms * (size / 1280) ** 2, changes = l => l.filter((v, i) => i && v !== l[i - 1]).length;
+    assert.equal(run(area(12), 10).pop(), 1280, 'strong');
+    assert.equal(run(area(90), 10).pop(), 640, 'weak');
+    const middle = run(area(30), 60);
+    assert.equal(middle.pop(), 960, 'in between'); assert.equal(changes(middle), 0);
+    // Cheap while the tracker is in sight, dear when it is lost, in turns of 3 seconds: few changes in 5 minutes.
+    const turns = run((size, sec) => area(Math.floor(sec / 3) % 2 ? 60 : 8)(size), 300);
+    assert.ok(changes(turns) <= 14, 'swings: ' + changes(turns));
+    assert.ok(run(area(1), 20, 640).every(v => v <= 960), 'a camera of 640 gives no more');
+    const f = new Sizer(); f.fixed = 1280;
+    assert.equal(run(area(200), 5, 1280, f).pop(), 1280, 'fixed');
+    const h = new Sizer(), before = h.max; h.keep(true);
+    assert.equal(run(area(200), 5, 1280, h).pop(), before, 'held while recording');
+    h.keep(false);
+    assert.equal(run(area(200), 5, 1280, h).pop(), 640, 'free again');
+    assert.deepEqual([greySize(1280, 720, 960), greySize(720, 1280, 640), greySize(640, 480, 1280)], [{ w: 960, h: 540 }, { w: 360, h: 640 }, { w: 640, h: 480 }]);
+  });
+
   await test('recording format ARR1', async () => {
     const r = new Recorder(10);
     r.frame(12.5, new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]), 4, 2, 30);
@@ -120,11 +148,13 @@ const readRecording = (b, f) => {
 };
 
 // ---- In the browser
-const TAG = 0.045, W = 640, H = 480, KNOWN = { fx: 0.78 * W, fy: 0.78 * W, cx: W / 2, cy: H / 2 }, VIEW = lookAt([0.005, 0, 0.004], 0.42, 52 * D, 25 * D, 4 * D);
-const [fakeTrack, fakeXr] = await Promise.all(['fake-track.js', 'fake-xr.js'].map(f => readFile(join(here, f), 'utf8')));
-const inject = real ? [] : [fakeTrack];
-const shots = {};
-let bits = 0b1101001000111010; // the stand-in's pattern 0
+const TAG = 0.045, W = 1280, H = 720, KNOWN = { fx: 0.78 * W, fy: 0.78 * W, cx: W / 2, cy: H / 2 }, VIEW = lookAt([0.005, 0, 0.004], 0.42, 52 * D, 25 * D, 4 * D);
+const [fakeTrack, fakeXr, spy] = await Promise.all(['fake-track.js', 'fake-xr.js', 'spy.js'].map(f => readFile(join(here, f), 'utf8')));
+const wasm = await WebAssembly.instantiate(await readFile(real || join(here, '../wasm/track.wasm')), {});
+const patterns = [0, 1, 2, 3].map(i => wasm.instance.exports.trk_tag_bits(i) >>> 0), bits = patterns[0];
+// The tests' tracker is 45 mm; the page starts with 41, so it is told.
+const inject = [real ? spy : `window.__bits = ${JSON.stringify(patterns)};` + fakeTrack, `localStorage.getItem('ar-ena.tag') || localStorage.setItem('ar-ena.tag', '45')`];
+const shots = {}, jumps = [];
 const shot = async (page, name) => { const b = await page.shot(); shots[name] = b; if (shotDir) await writeFile(join(shotDir, name + '.png'), b); return readPng(b); };
 const cyan = ([r, g, b]) => g > 150 && b > 150 && r < 130;
 
@@ -151,9 +181,9 @@ const checkArena = (png, view, k, toScreen, what, { diameter = 0.24, tag = TAG, 
   }
   return hits;
 };
-const cover = page => { const w = page.size.width * 2, h = page.size.height * 2, s = Math.max(w / W, h / H); return ([u, v]) => [(u - W / 2) * s + w / 2, (v - H / 2) * s + h / 2]; };
-const overlays = page => page.eval(`['stats','menu','foot'].map(i => { const r = document.getElementById(i).getBoundingClientRect(); return [r.left * 2, r.top * 2, r.right * 2, r.bottom * 2]; })`);
-const ready = page => until('play button', () => page.eval(`!document.getElementById('play').disabled`));
+const cover = page => { const w = page.size.width * page.dpr, h = page.size.height * page.dpr, s = Math.max(w / W, h / H); return ([u, v]) => [(u - W / 2) * s + w / 2, (v - H / 2) * s + h / 2]; };
+const overlays = page => page.eval(`['stats','menu','foot'].map(i => { const r = document.getElementById(i).getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(v => v * ${page.dpr}); })`);
+const ready = page => until('play button', () => page.eval(`(document.getElementById('play') || { disabled: true }).disabled === false`));
 const quiet = (page, what, allowed = () => false) => assert.deepEqual(page.errors.filter(e => !allowed(e)), [], what + ': errors in the console');
 
 const withTracker = async (b, srv) => {
@@ -182,7 +212,28 @@ const withTracker = async (b, srv) => {
     const m = await until('a batch with all metrics', () => s.batches.filter(whole).pop(), 15000).catch(e => { throw new Error(`${e.message}, last: ${last()}`); });
     assert.equal(m.name, 'test phone');
     assert.ok(Math.abs(m.m.distance_m - Math.hypot(...VIEW.slice(12, 15))) < 0.01, 'distance ' + m.m.distance_m);
-    assert.equal(m.m.frame_w, W);
+    assert.ok([640, 960].includes(m.m.frame_w) && m.m.frame_h === m.m.frame_w * 9 / 16, 'size used: ' + m.m.frame_w);
+    await until('smaller pictures, since drawing by software is slow', () => p.eval('__fake.last.w === 640'));
+
+    // Another picture size must not move the arena. The stand-in doesn't smooth, so it may differ more.
+    const size = async n => { await p.eval(`(() => { const e = document.getElementById('grey'); e.value = ${n}; e.dispatchEvent(new Event('change')); })()`); await until('size ' + n, () => p.eval(`__fake.poses.slice(-3).every(x => x.w === ${n})`), 15000); };
+    await size(1280);
+    checkArena(await shot(p, 'camera-1280'), VIEW, KNOWN, cover(p), '1280', { diameter: 0.16, covered: await overlays(p) });
+    await size(640);
+    const poses = await p.eval('__fake.poses'), at = poses.map((x, i) => (i && x.w !== poses[i - 1].w ? i : 0)).filter(i => i).slice(-2);
+    assert.deepEqual(at.map(i => poses[i].w), [1280, 640], 'both changes seen');
+    for (const i of at) {
+      const a = poses[i - 1].view, z = poses[i].view, mm = Math.hypot(a[12] - z[12], a[13] - z[13], a[14] - z[14]) * 1000, deg = M.angleBetween(M.quatOf(a), M.quatOf(z)) / D;
+      assert.ok(mm < (real ? 1 : 3) && deg < (real ? 0.3 : 1.5), `jump from ${poses[i - 1].w} to ${poses[i].w}: ${mm.toFixed(2)} mm, ${deg.toFixed(2)} degrees`);
+      jumps.push(`${poses[i - 1].w} to ${poses[i].w}: ${mm.toFixed(2)} mm ${deg.toFixed(2)} deg`);
+    }
+    // Nor may it creep elsewhere afterwards: the last pose of each size against the known one.
+    await sleep(1500);
+    for (const [name, v] of [['1280', poses[at[1] - 1].view], ['640', await p.eval('__fake.view()')]]) {
+      const mm = Math.hypot(v[12] - VIEW[12], v[13] - VIEW[13], v[14] - VIEW[14]) * 1000, deg = M.angleBetween(M.quatOf(v), M.quatOf(VIEW)) / D;
+      jumps.push(`${name} off by ${mm.toFixed(2)} mm ${deg.toFixed(2)} deg`);
+      assert.ok(mm < 4 && deg < 2, jumps[jumps.length - 1]);
+    }
 
     // A tab in the background and back.
     await p.eval(`Object.defineProperty(document, 'hidden', {value: true, configurable: true}); document.dispatchEvent(new Event('visibilitychange')); document.getElementById('video').pause()`);
@@ -191,13 +242,12 @@ const withTracker = async (b, srv) => {
     const count = s.batches.length;
     await until('fps after coming back', () => s.batches.slice(count + 1).some(x => x.m.fps > 1 && x.m.pose_state === 1));
     quiet(p, 'camera');
-    if (real) return;
 
     // The server can't reach the page's tracker, so the tag size of the tracker phone comes in as its batch.
     const tell = { device: 'old', name: 'old iPhone', t: Date.now(), mode: 'tracker', m: { tag_mm: 43.9 } };
     await p.eval(`fetch('api/telemetry', {method: 'POST', body: ${JSON.stringify(JSON.stringify(tell))}})`);
     await until('tag size from the tracker phone', async () => Math.abs((await p.eval('__fake.last.tag')) - 0.0439) < 1e-6);
-  });
+  }, b);
 
   await test('camera: recording arrives complete', async () => {
     const s = srv.site('r'), p = await b.page(BASE + 'r/', { inject });
@@ -207,18 +257,25 @@ const withTracker = async (b, srv) => {
     await p.eval(`document.getElementById('menu').click(); document.getElementById('record').click()`);
     const r = await until('the recording', () => s.recordings[0], 20000);
     readRecording(r.body, (h, recs) => {
-      const f = recs.filter(x => x.kind === 1);
-      assert.ok(h.fx > 400 && h.tag_m === TAG && h.width === W && h.user_agent, JSON.stringify(h));
-      assert.ok(f.length > 10 && f.every(x => x.data.length === 4 + W * H), 'frames: ' + f.length);
+      const f = recs.filter(x => x.kind === 1), n = h.width * h.height;
+      near([h.fx, h.fy, h.cx, h.cy], [0.78 * h.width, 0.78 * h.width, h.width / 2, h.height / 2], 1e-6, 'lens in the header');
+      assert.ok(h.tag_m === TAG && h.user_agent, JSON.stringify(h));
+      assert.ok(f.length > 10 && f.every(x => x.data.length === 4 + n && x.data.readUInt16LE(0) === h.width), 'all of one size: ' + f.length);
       assert.ok(f[f.length - 1].t - f[0].t > 8000, 'covers 10 s');
       // Same picture as the clip, first row on top.
-      const want = renderTag(VIEW, KNOWN, W, H, bits, TAG), got = f[5].data.subarray(4);
+      const want = renderTag(VIEW, { fx: h.fx, fy: h.fy, cx: h.cx, cy: h.cy }, h.width, h.height, bits, TAG), got = f[5].data.subarray(4);
       let off = 0;
       for (let i = 0; i < want.length; i++) off += Math.abs(want[i] - got[i]);
       assert.ok(off / want.length < 4, 'grey values differ by ' + off / want.length);
     });
+    // The track worker's tool reads it, takes lens and tag size from the header, and finds the tracker.
+    const file = join(dir, 'round-trip.arr1');
+    await writeFile(file, r.body);
+    const { stdout } = await promisify(execFile)(process.execPath, [join(here, '../../track/bench.mjs'), '--replay', file]);
+    assert.match(stdout, /found 100\.0%/, stdout);
+    assert.ok(+/reprojection px: median ([\d.]+)/.exec(stdout)[1] < 0.5, stdout);
     quiet(p, 'recording');
-  });
+  }, b);
 };
 
 const withoutTracker = async (b, srv) => {
@@ -231,13 +288,13 @@ const withoutTracker = async (b, srv) => {
     await p.click('byHand');
     await sleep(400);
     await shot(p, 'by-hand');
-    if (!real) {
+    {
       const v = await p.eval('Array.from(__fake.view())');
       assert.ok(Math.abs(Math.hypot(...v.slice(12, 15)) - 0.5) < 1e-3 && Math.abs(v[12]) < 1e-3, 'in the middle, 50 cm away');
       await p.tap(300, 500);
       await sleep(200);
       const u = await p.eval('Array.from(__fake.view())'), [x, y] = cover(p)(pixel(u, KNOWN, [0, 0, 0]));
-      near([x / 2, y / 2], [300, 500], 1, 'the arena goes where the tap was');
+      near([x, y], [300, 500], 1, 'the arena goes where the tap was');
       await p.mouse('mousePressed', 200, 300); await p.mouse('mouseMoved', 240, 300); await p.mouse('mouseMoved', 350, 300); await p.mouse('mouseReleased', 350, 300);
       const z = await p.eval('Array.from(__fake.view())'), turned = M.mul(M.invertRigid(u), z);
       assert.ok(Math.abs(Math.atan2(turned[8], turned[0]) - 1) < 0.05, 'turned by the drag');
@@ -247,10 +304,9 @@ const withoutTracker = async (b, srv) => {
     assert.equal(await p.eval(`document.getElementById('record').disabled`), true);
     assert.deepEqual([...new Set(srv.site('static').refused)], ['GET api/live'], 'nothing is sent where there is no server');
     quiet(p, 'no server', e => /api\/live/.test(e));
-  });
+  }, b);
 
   await test('Chromium: motion events reach the tracker in camera axes at all four orientations', async () => {
-    if (real) return 'skipped: needs the stand-in';
     const p = await b.page(BASE + 's/', { inject });
     for (const type of ['gyroscope', 'accelerometer', 'linear-acceleration']) await p.call('Emulation.setSensorOverrideEnabled', { type, enabled: true, metadata: { available: true } });
     await b.call('Browser.grantPermissions', { permissions: ['sensors'], browserContextId: p.context });
@@ -268,7 +324,39 @@ const withoutTracker = async (b, srv) => {
       }, 10000).catch(e => { throw new Error(`${e.message}: got ${got}, wanted ${want}`); });
     }
     quiet(p, 'sensors');
-  });
+  }, b);
+
+  await test('exposure: hidden where unsupported, else set, remembered, in telemetry, with the wanted size', async () => {
+    const mock = `(() => { const T = MediaStreamTrack.prototype, now = {}; window.__asked = [];
+      T.getCapabilities = () => ({ exposureCompensation: { min: -4, max: 4, step: 0.5 } });
+      T.getSettings = () => now;
+      T.applyConstraints = async c => { __asked.push(c); now.exposureCompensation = c.advanced[0].exposureCompensation; }; })()`;
+    const s = srv.site('e'), p = await b.page(BASE + 'e/', { inject: [...inject, mock] });
+    await ready(p);
+    await p.click('play');
+    await until('telemetry', () => s.batches.some(x => x.m.exposure_ev === 0), 15000);
+    assert.equal((await p.eval('__asked')).length, 0, 'nothing asked while it is 0');
+    await p.click('menu');
+    assert.ok(await p.shown('exposure'));
+    await p.eval(`(() => { const e = document.getElementById('exposure'); e.value = -2; e.dispatchEvent(new Event('input')); })()`);
+    await shot(p, 'settings-portrait');
+    await until('exposure in telemetry', () => s.batches.some(x => x.m.exposure_ev === -2));
+    const c = (await p.eval('__asked')).pop();
+    assert.deepEqual([c.advanced[0].exposureCompensation, c.width.ideal, c.height.ideal], [-2, 1280, 720]);
+    await p.call('Page.reload');
+    await sleep(500);
+    await ready(p);
+    await p.click('play');
+    await until('the remembered value to be set again', () => p.eval(`(window.__asked || []).some(c => c.advanced[0].exposureCompensation === -2)`), 15000);
+    quiet(p, 'exposure');
+    const q = await b.page(BASE + 'e2/', { inject });
+    await ready(q);
+    await q.click('play');
+    await until('telemetry', () => srv.site('e2').batches.length > 0, 15000);
+    await q.click('menu');
+    assert.equal(await q.shown('exposure'), false);
+    assert.equal(srv.site('e2').batches[0].m.exposure_ev, undefined);
+  }, b);
 
   await test('camera refused, tracking file missing: plain words and a way on', async () => {
     const s = srv.site('no'), p = await b.page(BASE + 'no/', { inject: [...inject, `navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('Permission denied', 'NotAllowedError'); }`] });
@@ -284,12 +372,12 @@ const withoutTracker = async (b, srv) => {
     await ready(q);
     await q.click('play');
     await until('the message', async () => /track\.wasm/.test(await q.text('noteText')) && q.shown('note'));
-  });
+  }, b);
 };
 
 const xrAndTracker = async (b, srv) => {
   await test('tracker page: aspect, size, white level, card print', async () => {
-    const s = srv.site('t'), p = await b.page(BASE + 't/tracker.html', { width: 375, height: 667, inject });
+    const s = srv.site('t'), p = await b.page(BASE + 't/tracker.html', { width: 375, height: 667, dpr: 2, inject });
     await until('the pattern', () => p.eval(`document.querySelectorAll('#screenTag rect').length > 3`));
     await shot(p, 'tracker-settings');
     await p.click('measure');
@@ -314,17 +402,18 @@ const xrAndTracker = async (b, srv) => {
     await shot(p, 'tracker-landscape');
     await p.call('Emulation.setEmulatedMedia', { media: 'print' });
     const card = await p.eval(`(() => { const r = document.querySelector('#print svg').getBoundingClientRect(), t = document.querySelector('#print g rect').getBoundingClientRect(); return [r.width, r.height, t.width, t.height].map(v => v / 96 * 25.4); })()`);
-    near(card, [85, 55, 45, 45], 0.2, 'print in mm');
+    near(card, [85, 55, 41, 41], 0.2, 'print in mm');
+    assert.match(await p.text('toPrint'), /41 mm/);
     await shot(p, 'tracker-print');
     quiet(p, 'tracker');
-  });
+  }, b);
 
   // WebXR with a pretend ARCore: proves the flow and the mathematics, not a real phone's behaviour.
   await test('WebXR (pretend ARCore): found from the camera picture, stays without tracker, follows its anchor', async () => {
     const table = Array.from(M.mul(M.poseOf([0, 0, 0, 1], [0.2, -0.6, -0.4]), M.rotY(0.6))), k = { fx: 760, fy: 760, cx: 206 * 2 + 14, cy: 915 - 22 };
     const world = (h, d) => lookAt([0.2, -0.6, -0.4], d, 55 * D, h), views = [world(0.3, 0.45), world(1.2, 0.6)], shift = 0.05;
     const conf = { tagBits: bits, tag: TAG, table, views, projection: Array.from(M.projection(k, { x: 0, y: 0, w: 824, h: 1830 })), image: { w: 720, h: 1600 }, shift, hit: [0.2, -0.6, -0.4] };
-    const xr = { inject: [...inject, renderTag.toString(), `window.__xr = ${JSON.stringify(conf)};`, fakeXr] };
+    const xr = { dpr: 2, inject: [...inject, renderTag.toString(), `window.__xr = ${JSON.stringify(conf)};`, fakeXr] };
     const s = srv.site('x'), p = await b.page(BASE + 'x/', xr), same = q => q, opt = { tagVisible: false };
     await ready(p);
     await p.click('play');
@@ -354,7 +443,7 @@ const xrAndTracker = async (b, srv) => {
     const heading = 0.3, by = Array.from(M.mul(M.poseOf([0, 0, 0, 1], conf.hit), M.rotY(heading)));
     checkArena(await shot(q, 'xr-by-hand'), M.mul(views[0], by), k, same, 'by hand', { ...opt, covered: await overlays(q) });
     quiet(q, 'webxr by hand');
-  });
+  }, b);
 };
 
 const started = Date.now(), dir = await mkdtemp(join(tmpdir(), 'ar-ena-clips-')), srv = await serve(join(here, '..'), PORT, real);
@@ -362,16 +451,12 @@ const browsers = [];
 try {
   if (shotDir) await mkdir(shotDir, { recursive: true });
   await numbers();
-  if (real) {
-    const { instance } = await WebAssembly.instantiate(await readFile(real), {});
-    bits = instance.exports.trk_tag_bits(0) >>> 0;
-  }
   const tagged = renderTag(VIEW, KNOWN, W, H, bits, TAG), blank = new Uint8Array(W * H).fill(110);
   const clips = [[tagged, 'tag.y4m'], [blank, 'blank.y4m']];
   await Promise.all(clips.map(([f, n]) => writeFile(join(dir, n), y4m([f, f], W, H))));
   const flags = n => ['--use-fake-ui-for-media-stream', `--use-file-for-fake-video-capture=${join(dir, n)}`];
-  await Promise.all([[20036, 'tag.y4m', withTracker], [20037, 'blank.y4m', withoutTracker], [20034, 'blank.y4m', xrAndTracker]].map(async ([port, clip, run]) => {
-    const b = await Browser.open(port, flags(clip));
+  await Promise.all([['tag.y4m', withTracker], ['blank.y4m', withoutTracker], ['blank.y4m', xrAndTracker]].map(async ([clip, run]) => {
+    const b = await Browser.open(flags(clip));
     browsers.push(b);
     await run(b, srv);
   }));
@@ -380,5 +465,6 @@ try {
   srv.close();
   await rm(dir, { recursive: true, force: true });
 }
+console.log('changes of picture size: ' + jumps.join(', '));
 console.log(`${failed ? failed + ' failed' : 'all passed'} in ${((Date.now() - started) / 1000).toFixed(0)} s`);
 process.exit(failed ? 1 : 0);

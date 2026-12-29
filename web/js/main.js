@@ -5,12 +5,13 @@ import { XRView } from './xr.js';
 import { Scene } from './scene.js';
 import { Stats, Recorder } from './stats.js';
 import { askMotion, listenMotion, screenAngle } from './motion.js';
+import { Sizer } from './sizer.js';
 import { median } from './mat.js';
 import * as net from './net.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('view');
-const set = { tag: net.load('tag', 45), size: net.load('size', 24), lens: net.load('lens', 0.78), lensFrom: net.load('lensFrom', 'guess'), stats: net.load('stats', true) };
+const set = { tag: net.load('tag', net.CARD_TAG), size: net.load('size', 24), lens: net.load('lens', 0.78), lensFrom: net.load('lensFrom', 'guess'), stats: net.load('stats', true), grey: net.load('grey', 0), exposure: net.load('exposure', 0) };
 const keep = (k, v) => { set[k] = v; net.save(k, v); };
 
 let gl, scene, core, view, stats, stopMotion, timer, recorder, xrOk = false, handMode = false, faults = 0, tagFrom = '', motion = 'none', guesses = [];
@@ -87,6 +88,7 @@ const host = {
   get core() { return core; },
   tag: () => set.tag / 1000,
   lens: () => set.lens,
+  sizer: new Sizer(),
 
   onDetect(found, out, ms, read, t, w, h, k) {
     stats.detected(found, out, ms, read, w, h);
@@ -95,7 +97,7 @@ const host = {
       recorder.k = { fx: k.fx, fy: k.fy, cx: k.cx, cy: k.cy, width: w, height: h };
       recorder.frame(t, core.gray(w * h), w, h, stats.rate || 30);
     }
-    if (view.mode === 'camera' && set.lensFrom !== 'hand' && found && out[14] > 0) guessLens(out[14] / Math.max(w, h));
+    if (!recorder && view.mode === 'camera' && set.lensFrom !== 'hand' && found && out[14] > 0) guessLens(out[14] / Math.max(w, h));
   },
 
   onFrame(f) {
@@ -143,6 +145,8 @@ const begin = async (xr, asked) => {
   say('Starting…');
   $('hint').textContent = said;
   stats = new Stats();
+  host.sizer = new Sizer();
+  host.sizer.fixed = set.grey;
   handMode = false; faults = 0; guesses = [];
   let first = null;
   try {
@@ -202,18 +206,27 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden && stats) { stats.clear(); stats.lastFound = performance.now(); }
 });
 
+// ---- Exposure, where the camera allows it. A camera that was opened again gets the remembered value again.
+let exposed = null;
+const light = () => (view && view.exposure ? view.exposure() : null);
+const expose = () => {
+  exposed = light();
+  view.setExposure(set.exposure).catch(e => { net.reportError(e); say('The camera refused this exposure.', 4000); });
+};
+
 // ---- Once a second
 const STATES = ['no arena', 'on the tracker', 'from the sensors'];
 const show = (v, digits, unit) => (v === undefined ? '–' : v.toFixed(digits) + unit);
 const second = () => {
   if (!view || document.hidden) return;
-  const m = stats.take({ screen_angle: screenAngle(), tag_mm: set.tag, lens: view.mode === 'camera' ? set.lens : undefined,
+  const m = stats.take({ screen_angle: screenAngle(), tag_mm: set.tag, exposure_ev: light() ? view.exposureNow(set.exposure) : undefined, lens: view.mode === 'camera' ? set.lens : undefined,
     xr_camera: view.mode === 'webxr' ? (stats.out ? 1 : 0) : undefined, sightings: view.finder ? view.finder.list.length : undefined });
   stats.rate = m.fps;
+  if (light() && light() !== exposed) { if (set.exposure) expose(); else exposed = light(); showSettings(); }
   net.send(view.mode, m);
   const state = view.mode === 'webxr' && m.pose_state === 1 ? (m.found_ratio ? 'on the table, tracker seen' : 'on the table') : STATES[m.pose_state];
   $('stats').textContent = `${view.mode === 'webxr' ? 'WebXR' : 'Camera'}: ${state}
-${show(m.fps, 0, ' fps')}, found ${show(m.found_ratio && m.found_ratio * 100, 0, ' %')}
+${show(m.fps, 0, ' fps')}, found ${show(m.found_ratio && m.found_ratio * 100, 0, ' %')}, ${m.frame_w ? `${m.frame_w}x${m.frame_h}` : '–'}
 detect ${show(m.detect_ms_p50, 1, ' ms')} (p95 ${show(m.detect_ms_p95, 1, '')}), read ${show(m.read_ms_p50, 1, '')}
 error ${show(m.reproj_px, 2, ' px')}, light ${show(m.brightness, 0, '')}
 jitter ${show(m.jitter_mm, 2, ' mm')} ${show(m.jitter_deg, 2, '°')}
@@ -279,6 +292,14 @@ const showSettings = () => {
   $('lens').value = angleOf(set.lens);
   $('lensText').textContent = `${angleOf(set.lens).toFixed(1)}° (${{ guess: 'a guess', hand: 'by hand', auto: 'measured' }[set.lensFrom]})`;
   $('lensBox').hidden = !!view && view.mode === 'webxr';
+  $('grey').value = set.grey;
+  const l = light();
+  $('exposureBox').hidden = !l;
+  if (l) {
+    Object.assign($('exposure'), l); // min, max, step
+    $('exposure').value = set.exposure;
+    $('exposureText').textContent = `${set.exposure > 0 ? '+' : ''}${set.exposure.toFixed(1)} EV`;
+  }
   $('showStats').textContent = set.stats ? 'Hide the measurements' : 'Show the measurements';
 };
 $('menu').onclick = () => { showSettings(); $('panel').hidden = false; };
@@ -291,6 +312,8 @@ $('tag').onchange = () => {
 $('size').oninput = () => { keep('size', +$('size').value); showSettings(); };
 $('lens').oninput = () => { keep('lens', 0.5 / Math.tan($('lens').value * Math.PI / 360)); keep('lensFrom', 'hand'); showSettings(); };
 $('lensAuto').onclick = () => { keep('lensFrom', 'guess'); guesses = []; showSettings(); };
+$('grey').onchange = () => { keep('grey', +$('grey').value); host.sizer.fixed = set.grey; };
+$('exposure').oninput = () => { keep('exposure', +$('exposure').value); showSettings(); expose(); };
 $('showStats').onclick = () => { keep('stats', !set.stats); $('stats').hidden = !set.stats; showSettings(); };
 $('again').onclick = () => { $('panel').hidden = true; if (view.reset) view.reset(); else { core.reset(); view.placed = handMode = false; } };
 $('leave').onclick = leave;
@@ -301,10 +324,11 @@ const recordButton = () => {
   if (!recorder && !net.server.up) $('recordText').textContent = 'Recording needs the test server.';
   else if ($('recordText').textContent === 'Recording needs the test server.') $('recordText').textContent = '';
 };
-$('record').onclick = () => { recorder = new Recorder(10); $('panel').hidden = true; recordButton(); $('hint').textContent = 'Recording… 10 s'; };
+$('record').onclick = () => { host.sizer.keep(true); recorder = new Recorder(10); $('panel').hidden = true; recordButton(); $('hint').textContent = 'Recording… 10 s'; };
 const sendRecording = async () => {
   const r = recorder;
   recorder = null;
+  host.sizer.keep(false);
   const blob = r.blob({ ...r.k, tag_m: set.tag / 1000, lens_from: set.lensFrom, mode: view.mode, screen_angle: screenAngle(), user_agent: navigator.userAgent });
   say('Sending the recording…');
   try {

@@ -1,4 +1,4 @@
-// Test tools without packages: static server with pretend API, Chromium over its debugging port, PNG reading.
+// Test tools without packages: static server with pretend API, Chromium over its debugging pipe (no ports), PNG reading.
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { readFile, writeFile, mkdtemp, rm } from 'node:fs/promises';
@@ -57,21 +57,24 @@ export const serve = (root, port, realWasm) => new Promise(done => {
 });
 
 export class Browser {
-  static async open(port, flags) {
+  static async open(flags) {
     const b = new Browser(), dir = await mkdtemp(join(tmpdir(), 'ar-ena-'));
     b.dir = dir;
     // The container has no fonts of its own: use those that came with the tools, so screenshots show text.
     await writeFile(join(dir, 'fonts.conf'), `<fontconfig><dir>/usr/share/fonts</dir><dir>${homedir()}/.local/ar-ena-tools/usr/share/fonts</dir><cachedir>${dir}/fonts</cachedir></fontconfig>`);
-    b.child = spawn('nice', [process.env.CHROMIUM, `--remote-debugging-port=${port}`, `--user-data-dir=${dir}`, '--no-sandbox', '--no-first-run',
-      '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--use-fake-device-for-media-stream', ...flags, 'about:blank'], { stdio: 'ignore', env: { ...process.env, FONTCONFIG_FILE: join(dir, 'fonts.conf') } });
-    const v = await until('Chromium', () => fetch(`http://127.0.0.1:${port}/json/version`).then(r => r.json()).catch(() => null), 15000);
-    b.ws = new WebSocket(v.webSocketDebuggerUrl);
-    await new Promise(r => { b.ws.onopen = r; });
-    b.n = 0; b.calls = new Map(); b.listeners = [];
-    b.ws.onmessage = e => {
-      const m = JSON.parse(e.data), c = b.calls.get(m.id);
+    b.child = spawn('nice', [process.env.CHROMIUM, '--remote-debugging-pipe', `--user-data-dir=${dir}`, '--no-sandbox', '--no-first-run',
+      '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--use-fake-device-for-media-stream', ...flags, 'about:blank'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], env: { ...process.env, FONTCONFIG_FILE: join(dir, 'fonts.conf') } });
+    b.n = 0; b.calls = new Map(); b.contexts = []; b.listeners = [];
+    const heard = text => {
+      const m = JSON.parse(text), c = b.calls.get(m.id);
       if (c) { b.calls.delete(m.id); m.error ? c.no(new Error(c.method + ': ' + m.error.message)) : c.ok(m.result); } else b.listeners.forEach(l => l(m));
     };
+    let rest = Buffer.alloc(0); // messages end with a zero byte
+    b.child.stdio[4].on('data', d => {
+      rest = Buffer.concat([rest, d]);
+      for (let i; (i = rest.indexOf(0)) >= 0; rest = rest.subarray(i + 1)) heard(rest.toString('utf8', 0, i));
+    });
+    b.child.stdio[3].on('error', () => {});
     return b;
   }
 
@@ -79,16 +82,18 @@ export class Browser {
     return new Promise((ok, no) => {
       const id = ++this.n;
       setTimeout(() => { if (this.calls.delete(id)) no(new Error('no answer to ' + method)); }, 15000).unref();
-      this.calls.set(id, { ok, no, method }); this.ws.send(JSON.stringify({ id, method, params, sessionId }));
+      this.calls.set(id, { ok, no, method }); this.child.stdio[3].write(JSON.stringify({ id, method, params, sessionId }) + '\0');
     });
   }
 
   // A page in its own profile. inject: scripts that run before the page's own.
-  async page(url, { width = 412, height = 915, angle = 0, inject = [] } = {}) {
+  async page(url, { width = 412, height = 915, angle = 0, dpr = 1, inject = [] } = {}) {
     const { browserContextId } = await this.call('Target.createBrowserContext');
+    this.contexts.push(browserContextId);
     const { targetId } = await this.call('Target.createTarget', { url: 'about:blank', browserContextId });
     const { sessionId } = await this.call('Target.attachToTarget', { targetId, flatten: true });
     const p = new Page(this, sessionId, browserContextId);
+    p.dpr = dpr; // 1 by default: software drawing at 2 takes too long
     this.listeners.push(m => { if (m.sessionId === sessionId) p.heard(m); });
     for (const d of ['Page', 'Runtime', 'Log']) await p.call(d + '.enable');
     for (const source of inject) await p.call('Page.addScriptToEvaluateOnNewDocument', { source });
@@ -97,6 +102,9 @@ export class Browser {
     await until('page', () => p.eval('document.readyState === "complete"').catch(() => false));
     return p;
   }
+
+  // Closes all pages: one left open keeps its camera running and slows the next test.
+  async tidy() { for (const browserContextId of this.contexts.splice(0)) await this.call('Target.disposeBrowserContext', { browserContextId }).catch(() => {}); }
 
   async close() {
     const gone = new Promise(r => this.child.once('exit', r));
@@ -125,7 +133,7 @@ class Page {
   shown(id) { return this.eval(`(() => { const r = document.getElementById('${id}').getBoundingClientRect(); return r.width > 0 && r.height > 0; })()`); }
   async screen(width, height, angle) {
     this.size = { width, height };
-    await this.call('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: true,
+    await this.call('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: this.dpr, mobile: true,
       screenOrientation: { type: { 0: 'portraitPrimary', 90: 'landscapePrimary', 180: 'portraitSecondary', 270: 'landscapeSecondary' }[angle], angle } });
   }
   async mouse(type, x, y) { await this.call('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 }); }

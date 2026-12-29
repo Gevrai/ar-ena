@@ -7,6 +7,9 @@ export const load = (key, other) => {
 export const save = (key, v) => { try { store.setItem('ar-ena.' + key, JSON.stringify(v)); } catch (e) { /* private mode */ } };
 
 const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), b => b.toString(16).padStart(2, '0')).join('');
+// Edge of the tracker on the printed card, in mm: also the size the AR view assumes until it hears another.
+export const CARD_TAG = 41;
+
 export const device = load('device', '') || newId();
 save('device', device);
 export const deviceName = () => load('name', '') || 'phone-' + device.slice(0, 4);

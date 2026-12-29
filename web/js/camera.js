@@ -9,8 +9,10 @@ const REASONS = {
   NotReadableError: 'Another app is using the camera. Close it, then try again.',
 };
 
-// host: {gl, canvas, video, core, tag(), lens(), onDetect(found, out, ms, read_ms, t, w, h, k), onFrame({state, view,
+// host: {gl, canvas, video, core, tag(), lens(), sizer, onDetect(found, out, ms, read_ms, t, w, h, k), onFrame({state, view,
 // projection, strength, t}), onTrouble(text), onFault(error)}. lens() is the focal length divided by the picture's long side.
+const WANTED = { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } };
+
 export class CameraView {
   constructor(host) {
     this.host = host;
@@ -37,8 +39,7 @@ export class CameraView {
     let stream;
     try {
       // 30 a second and no minimum: a higher rate shortens the exposure, which hurts in a dark room.
-      stream = await md.getUserMedia({ audio: false,
-        video: { facingMode: { ideal: 'environment' }, width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 } } });
+      stream = await md.getUserMedia({ audio: false, video: WANTED });
     } catch (e) {
       const err = new Error(REASONS[e.name] || 'The camera did not start: ' + e.message);
       err.name = e.name;
@@ -47,6 +48,7 @@ export class CameraView {
     if (!this.running) { stream.getTracks().forEach(t => t.stop()); return; }
     this.close();
     this.stream = stream;
+    this.light = null;
     this.host.video.srcObject = stream;
     await this.host.video.play();
     this.lastFrame = performance.now();
@@ -68,6 +70,37 @@ export class CameraView {
   wake() {
     this.lastFrame = performance.now();
     this.host.video.play().catch(() => {});
+  }
+
+  // Exposure compensation {min, max, step} in EV, or null. Chrome knows it only a moment after the start, so the page
+  // asks again until it is there.
+  exposure() {
+    const track = this.stream && this.stream.getVideoTracks()[0];
+    if (!this.light && track && track.getCapabilities) {
+      const c = track.getCapabilities().exposureCompensation;
+      if (c && c.max > c.min) this.light = { min: c.min, max: c.max, step: c.step || 0.1 };
+    }
+    return this.light;
+  }
+
+  exposureNow(wish) {
+    const v = this.stream && this.stream.getVideoTracks()[0].getSettings().exposureCompensation;
+    return typeof v === 'number' ? v : wish;
+  }
+
+  // The wanted size goes along, because a call replaces everything asked for before. One call at a time; of several
+  // wishes meanwhile only the last counts.
+  async setExposure(ev) {
+    this.wish = ev;
+    if (this.setting || !this.exposure()) return;
+    this.setting = true;
+    try {
+      while (this.wish !== null && this.stream) {
+        const v = Math.min(this.light.max, Math.max(this.light.min, this.wish));
+        this.wish = null;
+        await this.stream.getVideoTracks()[0].applyConstraints({ ...WANTED, advanced: [{ exposureCompensation: v }] });
+      }
+    } finally { this.setting = false; }
   }
 
   // No picture for 3 seconds while the page is visible: open the camera again.
@@ -102,7 +135,7 @@ export class CameraView {
     let t = taken && t0 - taken >= 0 && t0 - taken < 500 ? taken : now;
     if (t <= this.t) t = this.t + 0.01;
     this.t = t;
-    const vw = video.videoWidth, vh = video.videoHeight, { w, h } = greySize(vw, vh);
+    const vw = video.videoWidth, vh = video.videoHeight, { w, h } = greySize(vw, vh, host.sizer.max);
 
     // Turning the screen turns the camera axes: turn the known pose with them.
     const angle = screenAngle();
@@ -118,7 +151,9 @@ export class CameraView {
     this.grey.read(this.bg.tex, vw, w, h, false, gray);
     const f = host.lens() * Math.max(vw, vh), k = { fx: f * w / vw, fy: f * h / vh, cx: w / 2, cy: h / 2 };
     const t1 = performance.now(), { found, out } = core.frame(w, h, k, host.tag(), t);
-    host.onDetect(found, out, performance.now() - t1, t1 - t0, t, w, h, k);
+    const t2 = performance.now();
+    host.sizer.add(t2 - t0, Math.max(vw, vh), t2);
+    host.onDetect(found, out, t2 - t1, t1 - t0, t, w, h, k);
 
     const { state, view } = core.pose(t);
     const win = coverWindow(w, h, canvas.width, canvas.height);

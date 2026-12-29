@@ -3,7 +3,7 @@ import { Core } from './core.js';
 import * as net from './net.js';
 
 const $ = id => document.getElementById(id);
-const ID = 0, CARD = 85.6, PRINT = 45;
+const ID = 0, CARD = 85.6, PRINT = net.CARD_TAG;
 let bits = null, tagMm = 0, awake = 0;
 let white = net.load('white', 55);
 let scale = net.load('scale', 0); // CSS pixels per mm; 0 until measured
@@ -39,9 +39,9 @@ const draw = () => {
 };
 
 const drawPrint = () => {
-  // 85 x 55 mm. The tracker is 45 mm, which leaves 5 mm of white above and below.
+  // 85 x 55 mm. A tracker of 41 mm leaves 7 mm of white above and below: one module.
   $('print').innerHTML = `<svg viewBox="0 0 85 55" shape-rendering="crispEdges"><rect x=".1" y=".1" width="84.8" height="54.8" fill="#fff" stroke="#999" stroke-width=".2"/>
-    <g transform="translate(20 5) scale(${PRINT / 6})">${modules('#fff')}</g>
+    <g transform="translate(${(85 - PRINT) / 2} ${(55 - PRINT) / 2}) scale(${PRINT / 6})">${modules('#fff')}</g>
     <text x="80" y="27.5" font-size="3.2" fill="#777" text-anchor="middle" transform="rotate(90 80 27.5)">ar-ena ${PRINT} mm</text></svg>
     <p>Print at 100 %, not “fit to page”. The black square must measure ${PRINT} mm. Cut along the grey line.</p>`;
 };
@@ -88,6 +88,7 @@ $('close').onclick = () => {
   if (d.requestFullscreen && !document.fullscreenElement) d.requestFullscreen().catch(() => {});
 };
 $('white').oninput = () => { white = +$('white').value; net.save('white', white); draw(); };
+$('toPrint').textContent = `Print a card-sized tracker (${PRINT} mm)`;
 $('toPrint').onclick = () => window.print();
 
 const ruler = s => {
