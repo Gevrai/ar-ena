@@ -1,0 +1,182 @@
+namespace shape
+
+// Triangles for the graphics chip. A corner is a place in one of two ways, and the same shader reads both:
+//   free    a point, in the units of the arena or of the thing it belongs to
+//   edge    a point given from the edge of a box with rounded corners, so that it follows when the box changes its size:
+//           which bend's middle it hangs on (`fx`, `fz`), the way out from there, and how far beyond the edge
+// So nothing is built again while the arena shrinks, or for things of another size.
+
+/// Bytes of one corner: fx fz / HANG, ux uz (i16), offset x y z / REACH and share of the height (i16), normal (i8) and
+/// material (u8), colour and extra number (u8).
+pub const CORNER: u64 = 24
+/// Offsets go up to this.
+pub const REACH: f32 = 4.0
+/// `fx` and `fz` go up to this: a box needs 1, a triangle would need 2.
+pub const HANG: f32 = 2.0
+/// Indices are 16 bits wide.
+pub const MOST_CORNERS: u64 = 65_535
+
+// Materials that every theme has. A theme's own begin at OWN and go up to 31.
+pub const MATT: u32 = 0
+pub const GLOSS: u32 = 1
+/// Bright by itself, in its colour or in that of the owner.
+pub const GLOW: u32 = 2
+pub const OWNER: u32 = 3
+/// Light around something that glows; the extra number is its strength. Only in the clear part.
+pub const HALO: u32 = 4
+/// See-through, the extra number is how much it hides. Only in the clear part.
+pub const CLEAR: u32 = 5
+/// Shadow and light on the table. Only in the table's part.
+pub const TABLE: u32 = 6
+/// Shiny, in the owner's colour.
+pub const OWNED: u32 = 7
+pub const OWN: u32 = 8
+/// Its colour and white by turns, along the edge of the arena.
+pub const STRIPES: u32 = 31
+/// Added to a material: corners beyond the edge of the box are drawn back to it.
+pub const HELD: u32 = 32
+/// Added to a material: the height counts from the platform and not from the thing's middle.
+pub const STANDS: u32 = 64
+/// Set by what follows the edge: where a bend is tighter than the profile is inside of it, the corner moves inwards as a
+/// whole instead of crossing over itself.
+const FOLLOWS: u32 = 128
+
+/// The parts of a mesh, in the order they are drawn: what lies on the table, everything solid, everything see-through.
+pub const TABLE_PART: u64 = 0
+pub const SOLID_PART: u64 = 1
+pub const CLEAR_PART: u64 = 2
+
+/// Something small that moves by itself: a puff of smoke, a glow, a flame.
+@derive(Copy)
+pub struct Effect {
+    pub kind: u32
+    pub place: Point
+    pub color: Color
+    pub size: f32
+    /// How far it rises in its life, and how long that takes in seconds. 0 seconds: it only flickers in place.
+    pub rise: f32 = 0.0
+    pub time: f32 = 0.0
+    pub strength: f32 = 1.0
+}
+
+pub const SHINE: u32 = 4
+pub const PUFF: u32 = 7
+pub const FLAME: u32 = 9
+
+pub struct Mesh {
+    /// 0 the least, for weak phones, up to 2.
+    pub detail: u32
+    pub corners: std.bytes.Bytes
+    pub parts: [Vec<u16>; 3]
+    pub effects: Vec<Effect>
+    /// What the next corners get.
+    pub color: Color = Color { r: 1.0, g: 1.0, b: 1.0 }
+    pub material: u32 = 0
+    pub extra: f32 = 0.0
+    pub part: u64 = 1
+    frame: Placed
+}
+
+pub fn Mesh.new(detail: u32) -> Mesh {
+    Mesh {
+        detail: std.num.min(detail, 2),
+        corners: std.bytes.Bytes.with_capacity(65_536),
+        parts: [Vec.new<u16>(), Vec.with_capacity<u16>(16_384), Vec.new<u16>()],
+        effects: [],
+        frame: Frame {}.worked_out(),
+    }
+}
+
+/// One of three numbers, by the detail.
+pub fn Mesh.pick(m: Mesh, least: u32, middle: u32, most: u32) -> u32 {
+    match m.detail { 0 => least, 1 => middle, _ => most }
+}
+
+/// Colour, material and extra number of all that follows.
+pub fn Mesh.ink(mut m: Mesh, color: Color, material: u32, extra: f32) {
+    m.color = color
+    m.material = material
+    m.extra = extra
+}
+
+/// Free shapes that follow are placed like this. Not added to the frame before.
+pub fn Mesh.place(mut m: Mesh, f: Frame) { m.frame = f.worked_out() }
+
+pub fn Mesh.place_back(mut m: Mesh) { m.frame = Frame {}.worked_out() }
+
+pub fn Mesh.count(m: Mesh) -> u64 { m.corners.len() / CORNER }
+
+fn wide(v: f32) -> u16 { ((std.f32.clamp(v, -1.0, 1.0) * 32767.0).round().to_i32() & 0xffff).to_u16() }
+
+fn narrow(v: f32) -> u8 { ((std.f32.clamp(v, -1.0, 1.0) * 127.0).round().to_i32() & 0xff).to_u8() }
+
+/// Where a corner is, in either way.
+@derive(Copy)
+pub struct Spot {
+    pub fx: f32 = 0.0
+    pub fz: f32 = 0.0
+    pub ux: f32 = 0.0
+    pub uz: f32 = 0.0
+    pub off: Point = Point { x: 0.0, y: 0.0, z: 0.0 }
+    /// Of the half height of the thing: -1 its foot, 1 its top.
+    pub share: f32 = 0.0
+}
+
+/// Adds a corner and returns its number.
+pub fn Mesh.spot(mut m: Mesh, s: Spot, normal: Point) -> u16 {
+    let n = m.count()
+    if n >= MOST_CORNERS { return 0 }
+    m.corners.push_u16_le(wide(s.fx / HANG))
+    m.corners.push_u16_le(wide(s.fz / HANG))
+    m.corners.push_u16_le(wide(s.ux))
+    m.corners.push_u16_le(wide(s.uz))
+    m.corners.push_u16_le(wide(s.off.x / REACH))
+    m.corners.push_u16_le(wide(s.off.y / REACH))
+    m.corners.push_u16_le(wide(s.off.z / REACH))
+    m.corners.push_u16_le(wide(s.share))
+    m.corners.push_byte(narrow(normal.x))
+    m.corners.push_byte(narrow(normal.y))
+    m.corners.push_byte(narrow(normal.z))
+    m.corners.push_byte((m.material & 255).to_u8())
+    m.corners.push_byte(byte(m.color.r))
+    m.corners.push_byte(byte(m.color.g))
+    m.corners.push_byte(byte(m.color.b))
+    m.corners.push_byte(byte(m.extra))
+    n.to_u16()
+}
+
+/// A free corner.
+pub fn Mesh.corner(mut m: Mesh, p: Point, normal: Point) -> u16 {
+    let f = m.frame
+    m.spot(Spot { off: f.placed(p) }, f.turned(normal))
+}
+
+/// A triangle, counterclockwise from outside.
+pub fn Mesh.face(mut m: Mesh, a: u16, b: u16, c: u16) {
+    if a == b || b == c || a == c { return }
+    let part = std.num.min(m.part, 2)
+    m.parts[part].push(a)
+    m.parts[part].push(b)
+    m.parts[part].push(c)
+}
+
+pub fn Mesh.face4(mut m: Mesh, a: u16, b: u16, c: u16, d: u16) {
+    m.face(a, b, c)
+    m.face(a, c, d)
+}
+
+/// A flat piece with four corners.
+pub fn Mesh.quad(mut m: Mesh, a: Point, b: Point, c: Point, d: Point) {
+    let n = c.minus(a).cross(d.minus(b)).unit()
+    let i = m.corner(a, n)
+    let j = m.corner(b, n)
+    let k = m.corner(c, n)
+    let l = m.corner(d, n)
+    m.face4(i, j, k, l)
+}
+
+/// The same seen from both sides.
+pub fn Mesh.leaf(mut m: Mesh, a: Point, b: Point, c: Point, d: Point) {
+    m.quad(a, b, c, d)
+    m.quad(d, c, b, a)
+}

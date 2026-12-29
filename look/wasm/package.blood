@@ -1,0 +1,6 @@
+Package {
+    name: "look_wasm"
+    caps: []
+    deps: [Dep { name: "shape" }, Dep { name: "themes" }]
+    ffi: Ffi { symbols: ["lk_*"] }
+}

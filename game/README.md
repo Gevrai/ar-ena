@@ -5,15 +5,16 @@ what is needed to add a minigame ("mode" in the code).
 
 ## Add a minigame
 1. **Number and key**: the next free number up to 25, never one that was used before; 26 to 31 are for trials. Given so
-   far: 0 sumo, 1 hill, 3 crown. Add yours here. The key is a short word and names the files.
+   far: 0 sumo, 1 hill, 2 bomb, 3 crown, 5 zombies, 6 hoops. Add yours here. The key is a short word and names the files.
 2. **`core/<key>.blood`** with `fn <key>() -> Mode`: begin with `plain(number)` and replace what differs. `Mode` in
    `core/modes.blood` explains every place. All names in the file begin with the key: there is one namespace.
 3. **One line** in `mode_of` (`core/modes.blood`): `2 => .Some(coins())`.
 4. **`core/<key>_tests.blood`**: how it scores, starts, ends, and its events. What holds for every mode is tested by
    itself (`core/shape_tests.blood`): 16 players on twenty arenas, rounds that end, saves that go on the same.
-5. `blood test`, then **`./build.sh`** and **`node bench.mjs --mode <key>`**, see "Measure".
-6. Add a `LongPlay` line like those in `core/hill_tests.blood` with `sum: 0`, take the number from the failed test, and
-   `node bench.mjs --same` proves that the WebAssembly build plays the same.
+5. `blood test`, then **`./build.sh`** and **`node bench.mjs --mode <key>`**, see "Measure". The build overwrites the
+   tracked `web/wasm/game.wasm`: don't commit it unless that is the task.
+6. Add `LongPlay` lines (below) with `sum: 0`, build, and `node bench.mjs --same` prints all their checksums at once,
+   as `wasm N`; a test shows only the first. Put them in: `blood test` then proves that native plays the same.
 7. The page shows it by itself: name, help, options, controls, scores, things by their kind. Something of its own to
    draw goes to `web/js/modes/<key>.js`.
 
@@ -143,12 +144,14 @@ What happens in several phases at once, or a round that never ends, is the usual
 
 | Need | Tool |
 |---|---|
+| Out of the round | `g.put_out(i)`: no lives, off the arena, event `OUT`. The last side left wins by itself |
+| Move a ball | change `g.bodies[i]` (`x y z vx vy vz`; `sx sz` is the joystick), **then `settle()`** it, or saves differ |
 | Remember | `g.memo`: 24 numbers of 16 bits, 0 before every round; `m.memo` says how many, `m.trusts` checks foreign ones. `sim.to_word`, `sim.of_word` for places |
 | Points | `g.award(i, n)`, `g.balls[i].score`, `g.total(i)` for a side, `g.leader()`; `m.scores`, `m.goal`, `m.score_unit` (60: seconds) |
 | Numbers for tuning | `m.numbers`, read with `g.own(k)` |
 | Size | `m.ball`: share of today's radius for so many players, `usual_ball(n)` times something (chasing needs about 0.65, a pitch for boules 0.5); `about` has the arena's `long` and `corner` |
 | Who touched whom, how hard | `for t in g.touches` in `play`: `one`, `other`, `speed` (0: softly; 0.8 is a good push, 2 a dash), each pair once a step. Two that stay together touch in every step: count a pause in `memo` |
-| Something carried | its owner in `memo`, and `things.push(g.mark(i, state, progress))` in `show` |
+| Something carried | its owner in `memo`, and `things.push(g.mark(i, state, progress))` in `show`. `state` is the look: 0 plain, 1 bomb, 2 crown, 3 "it", 4 zombie |
 | Things | `Thing` in `show`: `kind` is what the page draws; `solid` ones are walls and platforms with `bounce` |
 | Boards around, a dome | `m.walled`, `m.dome` |
 | Throwing | `m.controls = USES_THROW` and `m.throw`: balls in hand, throws in a round, speed, lift, closed ring, bounce, rolling (`core/throw.blood`) |
@@ -165,6 +168,42 @@ What happens in several phases at once, or a round that never ends, is the usual
 Without `USES_STICK` nobody has a ball of their own: the slots wait (state 3), and all balls are loose. `trials/` has tiny
 modes for touching, throwing, turns with teams, and the dome: good to copy from.
 
+### Signatures
+`i`, `j`: a slot as `u64`; `slot` in events and `owner`: `u32`, `NOBODY` for none.
+
+| Hook or call | Signature |
+|---|---|
+| `about` | `fn() -> About { key, name, help, options: Vec<str>, long, corner, theme }` |
+| `begin`, `play` | `fn(mut Game)` |
+| `show` | `fn(Game, mut Vec<Thing>)` |
+| `wish`, `fell` | `fn(mut Game, u64)` |
+| `won` | `fn(Game) -> Option<u32>` |
+| `goal`, `left`, `shrink` | `fn(Game) -> f32` |
+| `ball`, `trusts`, `starts`, `throw` | `fn(u32) -> f32`, `fn([u32]) -> bool`, `fn(Game) -> sim.Shape`, `fn(Game) -> Throw` |
+| Plain values | `least`, `most`, `controls`, `teams`, `rounds`, `walled`, `dome`, `options`, `numbers: [Tunable; 8]` (`UNUSED` fills), `memo`, `scores`, `score_unit`, `longest` |
+| `Thing` | `{ kind, state, shape, x, z, high, y, owner, progress, solid, ring, bounce }`; shapes: `sim.disc(r)`, `sim.Shape { hx, hz, corner }` |
+| `g.mark` | `(i, state: u32, progress: f32) -> Thing` |
+| `g.tell` | `(kind: u32, slot: u32, other: u32, strength: f32)`; `g.tell_at(.., x, y, z)` |
+| `g.nearest` | `(i) { j => bool } -> u32`: nearest other ball in play that is wanted, or `NOBODY` |
+| `g.chase` | `(i, j, dashes: bool)` |
+| `g.flee` | `(i) { j => bool }`: from every ball that is a danger |
+| `g.go_to`, `g.throw_at` | `(i, x, z)`, `(i, x, y, z) -> bool` |
+| `g.keeps_off_the_edge`, `g.hops` | `(i) -> bool`: true when it did something |
+| Read | `g.phase` (`.Lobby`, `.Countdown`, `.Play`, `.Over`), `g.tick`, `g.option`, `g.radius()`, `g.platform()`, `g.feel[ACCEL]`, `g.balls[i]` (`used`, `lives`, `state`, `level`, `nature`, `score`) |
+| Numbers | `sim.length(x, z)`, `sim.ticks(seconds) -> u32`, `std.num.min`, `std.num.max` (`u32` has no `.min`) |
+
+### Tests
+In `core/<key>_tests.blood` these are at hand: `run(mut g, steps)`, `put_ball(mut g, i, x, z, vx, vz)` (at rest on the
+ground with 0, 0), `events_of(mut g) -> Vec<u32>` (kinds, and empties them), `how_many(kinds, kind)`, `bytes_of(g)`,
+`check_place(g)` (nobody inside anything). A game starts with `Game.new(seed)`, `g.join(level)`, `g.choose(number,
+option)`, `g.start()`, then `run(mut g, 180)` for the countdown.
+
+```
+test "native play of <key> gives the recorded numbers" {
+    check_long_play(LongPlay { mode: 2, option: 0, long: 1.3, corner: 0.6, people: 3, bots: 5, sum: 0 })
+}
+```
+
 **Rules for the code**: the same steps give the same result everywhere, so no clock, no outside chance, and everything that
 matters is in `memo`, scores and the core's own fields. Between steps numbers lie on the grids of the saves (`sim/pack.blood`).
 
@@ -173,7 +212,10 @@ matters is in `memo`, scores and the core's own fields. Between steps numbers li
   slot (all should be near 100 / players), without a winner, points, falls, events; then time for a step, size of a save, and a fuzz.
   `--rounds 200`, `--players 2,8`, `--level 3`, `--long 1.6 --corner 0.5`, `--tune 100=2,3=1.5` change it.
 - `node bench.mjs` does the short form for all modes, and everything that has to hold; `--same` only compares native and wasm.
-- `bench/<key>.mjs`, if there is one, adds measurements of its own, and a scripted `player` for `--duels 1000`.
+- `bench/<key>.mjs`, if there is one, can export `measure({ x, fresh, events, things, points, quantile, option_list, about,
+  count })`, run by `--mode <key>`, and a scripted `player(view, delay, held, miss) -> [x, z, buttons]` for `--duels 1000`.
+  `x` are the `gm_` exports of `docs/plan.md`; `fresh(seed, about, option)` gives a handle `h` for `x.gm_join(h, level)`,
+  `x.gm_start(h)`, `x.gm_step(h, n)`; `events(h)` lists `[kind, slot, other, strength, ..]`, 6 being the end.
 - `node try.mjs`: tests, build, native against wasm and fuzz of the shared tools with the trials and the example above.
 - `node bench.mjs --svg file.svg` draws the paths of a round.
 - After a wanted change of the rules or numbers the `LongPlay` and `Same` lines of the tests need new checksums: the failed

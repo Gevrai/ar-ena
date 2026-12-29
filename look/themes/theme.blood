@@ -1,0 +1,104 @@
+namespace themes
+
+// A theme is a value of this kind; `look/README.md` shows how to write one. Lengths are in half widths of the arena, and
+// y = 0 is the platform's top.
+
+/// The light of a room: the sun, the sky above and what comes back from below. 1 is white.
+@derive(Copy)
+pub struct Light {
+    pub sun: shape.Color
+    pub sky: shape.Color
+    pub ground: shape.Color
+}
+
+pub struct Theme {
+    /// Its number in messages: a new one, never one that was used before.
+    pub number: u32
+    pub key: str
+    pub name: str
+    /// Of the platform above the table.
+    pub high: f32
+    /// Where the light comes from.
+    pub sun: shape.Point
+    pub bright: Light
+    pub dark: Light
+    /// The colours of plain things: mostly, their trim, and what glows.
+    pub main: shape.Color
+    pub trim: shape.Color
+    pub glow: shape.Color
+    /// How much the floor mirrors the balls, 0 to 1. Only where the phone is fast enough.
+    pub mirror: f32 = 0.0
+    /// Light from the platform onto the balls from below.
+    pub bounce: shape.Color
+    /// Height of the wall around the arena.
+    pub wall: f32 = 0.3
+    /// GLSL: `vec3 surface(int m, vec3 N, vec3 v)` for the theme's own materials, and `vec3 spill(vec2 p)`, its light on
+    /// the table.
+    pub shader: str
+    /// One picture that repeats, for the shader's `tile`. Its four values are up to the theme.
+    pub tile: fn(f32, f32) -> shape.Dot
+    /// Builds the arena and what lies around it.
+    pub arena: fn(shape.Arena, mut shape.Mesh) -> ()
+    /// Builds a thing of a kind, or says no: then it gets a plain shape.
+    pub thing: fn(u32, mut shape.Mesh) -> bool
+}
+
+/// For a theme without things of its own.
+fn no_things(_kind: u32, mut _m: shape.Mesh) -> bool { false }
+
+/// Every theme, in the order in which they are offered. One line each.
+pub fn all() -> Vec<Theme> {
+    [
+        wood(),
+        garden(),
+        ice(),
+        neon(),
+    ]
+}
+
+pub fn find(number: u32) -> Option<Theme> {
+    for t in move all() {
+        if t.number == number { return .Some(t) }
+    }
+    .None
+}
+
+/// Decoration outside the edge stays below this, so that it never hides a ball.
+pub const LOW: f32 = 0.05
+/// Free table around the arena, when nothing else is said.
+pub const ROOM: f32 = 0.2
+
+/// The arena, or .None for a shape that no arena has.
+pub fn arena(long: f32, corner: f32, room: f32) -> Option<shape.Arena> {
+    // Also false for what isn't a number.
+    let fits = long >= 0.999 && long <= 3.001 && corner >= 0.099 && corner <= 1.001 && room >= 0.0 && room <= 100.0
+    if !fits { return .None }
+    .Some(shape.Arena {
+        long: std.f32.clamp(long, 1.0, 3.0),
+        corner: std.f32.clamp(corner, 0.1, 1.0),
+        room: std.f32.clamp(room, 0.08, 0.5),
+    })
+}
+
+/// The arena with all around it. The part on the table is the same for all.
+pub fn Theme.build(t: Theme, a: shape.Arena, detail: u32) -> shape.Mesh {
+    let m = shape.Mesh.new(detail)
+    m.part = shape.TABLE_PART
+    m.ink(shape.WHITE, shape.TABLE, 0.0)
+    m.cap(a.edge(m), shape.step(0.9, 0.002 - t.high))
+    m.part = shape.SOLID_PART
+    let build = t.arena
+    build(a, mut m)
+    m
+}
+
+/// A thing of a kind, for any size.
+pub fn Theme.thing_of(t: Theme, kind: u32, detail: u32) -> shape.Mesh {
+    let m = shape.Mesh.new(detail)
+    let own = t.thing
+    if !own(kind, mut m) {
+        m = shape.Mesh.new(detail)
+        plain(t, kind, mut m)
+    }
+    m
+}

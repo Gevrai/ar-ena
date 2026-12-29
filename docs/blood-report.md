@@ -14,7 +14,7 @@ libraries, what had to be written in another language and why.
 |---|---|
 | Lines of Blood in the project (code / tests) | 8,068 / 4,281 (tests include a 404-line picture renderer) |
 | Lines of other code (shell, HTML, JavaScript) | about 4,000, of which about 2,000 tests and measuring |
-| Compiler or library bugs met | 0 (19 small gaps, below) |
+| Compiler or library bugs met | 0 (25 small gaps, below) |
 
 ## 2026-12-28: setup and feasibility test (Opus 5.6)
 Throwaway test: a 40-line ball collision step with one test, compiled to WebAssembly and called from Node.
@@ -222,3 +222,34 @@ Good: packages enforce which side may know which. The simulation can't reach the
 A minigame is a value with functions in its fields; removing one or adding an empty one takes one line outside its files.
 Gaps: a `const` struct can't hold a function; `std.hot.try_box_new` refuses a struct with a function field, so a game
 keeps its minigame's number and looks it up; `dbg("$k ...")` in a test fails with only "unsupported construct: def_kind".
+
+## 2026-12-29: tools for many minigames (Opus 5.6)
+
+| Measure | Value |
+|---|---|
+| Blood in `game/`, tests and 561 lines of trial modes included, before and now | about 4,770 and 6,899 lines |
+| Worker's time and tokens | 54 min, 316,000 tokens |
+| Before green | about 4 rounds of refused checks, about 5 test runs with failures, mostly expected checksums |
+| Step with 16 balls, sumo / hill, before and now, on a busy machine | 17 and 20 to 23 / 33 and 39 microseconds |
+| `game.wasm`, before and now | 132,409 and 179,171 bytes, 65 kB gzipped |
+| Sumo, old core against new | 120,000 steps, no difference |
+
+`std.json` would have added about 100 kB of wasm, so the description of a minigame is written by hand.
+Gaps: a value with functions in it can't go into a `std.hot` box; `BLOOD_CPU=-mno-simd128`, needed for wasm, breaks native
+tests when it stays set.
+
+## 2026-12-29: models and surfaces of four themes (Opus 5.6)
+
+| Measure | Value |
+|---|---|
+| Blood, without tests | about 1,950 lines, themes 94 to 189 each |
+| Worker's time and tokens, shaders and JavaScript included | 61 min, 232,000 tokens |
+| Before green | 7 refused checks, 2 failed test runs; 1 real bug: tubes inside out |
+| Download, Wooden toy, gzipped | 23.4 kB built for size, 30.3 kB normal; the mockup's JavaScript 4.4 kB, 3.6 without comments |
+| Download, all four, gzipped | 34.2 kB, about 3.5 kB for one more |
+| Building the shapes, in Node | 2 ms for 2,450 triangles; mockup 34 to 60 ms for 6,656 |
+
+Not the same thing on both sides: the JavaScript is the mesh builder and one model, the wasm holds every kind of thing, the
+surfaces, the text of the shaders and Blood's runtime as well.
+Gaps: closures that capture can't be stored (met about 8 times); integers have no `.min` and `.max`; defaults of a struct can't
+be functions; `Vec.pop` must be handled where it can't fail.
