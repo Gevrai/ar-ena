@@ -150,7 +150,9 @@ await test('off', 'the plain folder, as on the test server: nothing is kept; and
   const q = await open('was');
   await is(q, 1);
   site = web;
-  await again(q); await sleep(1000); await again(q);
+  await again(q);
+  await until('nothing kept', async () => (await q.eval(`Promise.all([navigator.serviceWorker.getRegistration().then(r => !!r), caches.keys().then(k => k.length)])`)).join() === 'false,0');
+  await again(q);
   assert.deepEqual(await q.eval(`Promise.all([navigator.serviceWorker.getRegistration().then(r => !!r), caches.keys().then(k => k.length)])`), [false, 0]);
   assert.equal(await q.eval(`document.querySelector('meta[name=version]').content`), '');
   // Its number comes from the files, is the one that site.mjs tells, and changes with any of them.

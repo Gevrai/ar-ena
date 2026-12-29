@@ -196,6 +196,7 @@ await test('away', 'host hidden: the others play on; host’s page frozen: they 
   const h = await host({ name: 'Ada' }), g = await open({ name: 'Bo', color: 3 });
   await meet(h, g); await enter(h); await enter(g);
   await until('both', async () => (await count(h)) === '2');
+  await until('its place', async () => (await slot(g)) >= 0); // known from the first input on
   const mine = await slot(g);
   await hide(h, true);
   await until('told', async () => /The host is away/.test(await small(g)));
