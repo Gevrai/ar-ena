@@ -137,7 +137,7 @@ export class RemoteGame extends CoreGame {
       this.room = jsonOf(buffer);
       if (this.isHost && this.sizedAt > t - 600) Object.assign(this.room, this.sizes); else this.sizes = null;
       this.onRoom(this.room);
-    } else if (kind === 23) this.x.heard(this.h, buffer); // missing.js
+    }
   }
 
   // ---- Inputs
