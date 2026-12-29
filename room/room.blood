@@ -316,6 +316,8 @@ priv fn hear_wish(mut r: Room, slot: u64, wish: Wish) {
     if is_lobby(r.game) || wish.start is .Some(true) && !is_playing(r.game) { set_bots(mut r) }
     if wish.start is .Some(true) {
         let _ = r.game.start()
+    } else if wish.lobby is .Some(true) {
+        back_to_lobby(mut r.game)
     }
 }
 

@@ -32,6 +32,7 @@ priv struct Wish {
     color: Option<f64> = .None
     pattern: Option<f64> = .None
     start: Option<bool> = .None
+    lobby: Option<bool> = .None
     diameter_cm: Option<f64> = .None
     tag_mm: Option<f64> = .None
     bots: Option<f64> = .None

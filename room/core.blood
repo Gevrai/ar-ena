@@ -17,6 +17,9 @@ priv fn set_lives(mut g: game.Game, lives: u32) {
     let _ = g.tune(LIVES, lives.to_f32())
 }
 
+/// After a round, everybody back to the lobby. Nothing at any other time.
+priv fn back_to_lobby(mut g: game.Game) { let _ = g.lobby() }
+
 priv fn saved(g: game.Game) -> Vec<u8> {
     let bytes = Vec.filled<u8>(game.MAX_STATE, 0)
     let n = g.save(mut bytes)

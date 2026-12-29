@@ -328,6 +328,29 @@ test "only the host's wishes about the game count" {
     assert t.hub.rooms[0].game.balls[0].lives == 5
 }
 
+test "after a round the host leads everybody back to the lobby, others and other times don't" {
+    let (t, _) = full_table(2)
+    let back = "{\"lobby\":true}"
+    say(mut t, 1, WISH, "{\"lives\":1,\"start\":true}")
+    run(mut t, 200)
+    say(mut t, 1, WISH, back)
+    assert is_playing(t.hub.rooms[0].game)
+    // The second one rolls off.
+    t.hub.receive(2, input(1, 1.0))
+    let steps: u32 = 0
+    while is_playing(t.hub.rooms[0].game) && steps < 600 {
+        run(mut t, 1)
+        steps += 1
+    }
+    assert t.hub.rooms[0].game.phase is .Over
+    say(mut t, 2, WISH, back)
+    assert t.hub.rooms[0].game.phase is .Over
+    say(mut t, 1, WISH, back)
+    assert is_lobby(t.hub.rooms[0].game)
+    say(mut t, 1, WISH, "{\"start\":true}")
+    assert is_playing(t.hub.rooms[0].game)
+}
+
 test "wishes outside the limits change nothing" {
     let (t, _) = full_table(1)
     for wish in [
