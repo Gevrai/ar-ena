@@ -26,7 +26,7 @@ const CLAY: u32 = shape.OWN
 fn clay() -> Theme {
     let light = Light { sun: shape.WHITE, sky: shape.color(0x8890a0), ground: shape.color(0x605040) }
     Theme {
-        number: 5, key: "clay", name: "Clay", high: 0.12,
+        number: 8, key: "clay", name: "Clay", high: 0.12,
         sun: shape.at(-0.7, 1.0, -0.4), bright: light, dark: light,
         main: shape.color(0xb5522f), trim: shape.color(0xe0a070), glow: shape.color(0xffd9a0), bounce: shape.color(0x331a10),
         shader: CLAY_SHADER, tile: shape.bumps, arena: clay_arena, thing: no_things,
@@ -70,6 +70,9 @@ vec3 spill(vec2 p) { return vec3(0.); }
 - **One namespace** for all themes: give constants and functions the theme's prefix; `full_size`, `warning` (cake) and the
   plain `bomb`, `crown`, `on_crown`, `collar` can be called. Marks: `BOMB`, `CROWN`, `IT`, `ZOMBIE` (65 to 68), built on
   the ball by shares of its radius (`plain.blood`).
+- **A mark of one's own**: under `m.place(shape.Frame { scale: 0.12 })` the free shapes are in radii of its ball.
+- **Tubes**: keep all pieces of one `tube` steeper than about 64 degrees, or none; else it twists where it changes over.
+  Blood stores no closure that captures: write a function or a method.
 - **Effects**: `m.effects.push(shape.Effect { kind, place, color, size, strength })`: `SHINE`, `PUFF` (with `rise`, `time`),
   `FLAME`.
 - **Along the edge**, in a shader (the concertina of `paper.blood`): `d = abs(p.xz) - (arena.xy - arena.z)`, `r = length(d)`,
