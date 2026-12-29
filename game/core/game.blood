@@ -303,6 +303,12 @@ pub fn Game.input(mut g: Game, slot: u32, x: f32, z: f32, buttons: u32) {
 pub fn Game.tune(mut g: Game, what: u32, value: f32) -> bool {
     if !is_allowed(what.to_u64(), value) { return false }
     g.feel[what.to_u64()] = value
+    if what.to_u64() == LIVES && g.phase is .Lobby {
+        // The labels in the lobby show what everybody will start with.
+        for i in 0..SLOTS {
+            if g.balls[i].used { g.balls[i].lives = value.to_u32() }
+        }
+    }
     true
 }
 
