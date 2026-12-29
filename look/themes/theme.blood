@@ -55,6 +55,7 @@ pub fn all() -> Vec<Theme> {
         neon(),
         cake(),
         paper(),
+        haunt(),
     ]
 }
 

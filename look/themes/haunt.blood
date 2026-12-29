@@ -1,0 +1,462 @@
+namespace themes
+
+// Haunted night: a mossy stone slab in a little old graveyard, with a crooked iron fence, crooked gravestones, bare
+// trees and pumpkins lit from inside, and mist on the table. A zombie wears slime.
+
+fn haunt() -> Theme {
+    Theme {
+        number: 7,
+        key: "haunt",
+        name: "Haunted night",
+        high: 0.14,
+        sun: shape.at(-0.6, 1.1, -0.35),
+        // Cool like moonlight, but no dimmer than other themes: the balls' colours must hold.
+        bright: Light {
+            sun: shape.Color { r: 0.66, g: 0.68, b: 0.78 },
+            sky: shape.Color { r: 0.49, g: 0.51, b: 0.7 },
+            ground: shape.Color { r: 0.36, g: 0.33, b: 0.36 },
+        },
+        dark: Light {
+            sun: shape.Color { r: 0.38, g: 0.46, b: 0.66 },
+            sky: shape.Color { r: 0.3, g: 0.32, b: 0.47 },
+            ground: shape.Color { r: 0.22, g: 0.17, b: 0.2 },
+        },
+        main: shape.color(0x6f5a96),
+        trim: shape.color(0xded8c4),
+        glow: shape.color(0xff9526),
+        bounce: shape.Color { r: 0.14, g: 0.13, b: 0.12 },
+        wall: 0.2,
+        shader: HAUNT_SHADER,
+        tile: haunt_grain,
+        arena: haunt_arena,
+        thing: haunt_thing,
+    }
+}
+
+const HAUNT_FLOOR: u32 = shape.OWN
+const HAUNT_SIDE: u32 = shape.OWN + 1
+const HAUNT_STONE: u32 = shape.OWN + 2
+const HAUNT_PUMPKIN: u32 = shape.OWN + 3
+
+const HAUNT_HIGH: f32 = 0.14
+
+/// Mottles of the stone, and its speckles.
+fn haunt_grain(u: f32, v: f32) -> shape.Dot {
+    shape.Dot {
+        r: shape.Grain { across: 4, down: 4, layers: 4, seed: 131 }.value(u, v),
+        g: shape.Grain { across: 40, down: 40, layers: 2, seed: 137 }.value(u, v),
+    }
+}
+
+/// A number from 0 to 1 that looks like chance.
+fn haunt_odd(i: u32, salt: u32) -> f32 { (((i + salt * 7) * 2654435 + salt * 911) % 1009).to_f32() / 1009.0 }
+
+fn haunt_arena(a: shape.Arena, mut m: shape.Mesh) {
+    let edge = a.edge(m)
+    m.ink(shape.WHITE, HAUNT_FLOOR, 0.0)
+    m.cap(edge, shape.step(0.0, 0.0))
+    m.ink(shape.color(0x8f8b96), HAUNT_SIDE, 0.0)
+    m.sweep(edge, [shape.step(0.0, -HAUNT_HIGH), shape.step(0.0, 0.0)], false)
+    haunt_fence(a, mut m)
+    haunt_graves(a, mut m)
+}
+
+/// A place beside the arena at its full size, and the way out there.
+@derive(Copy)
+struct HauntPlace {
+    x: f32
+    z: f32
+    nx: f32
+    nz: f32
+}
+
+/// So many places evenly around the edge; the first lies half a step along.
+fn haunt_walk(a: shape.Arena, apart_: f32) -> Vec<HauntPlace> {
+    let way = a.around(0.04)
+    let spots: Vec<shape.Flat> = Vec.with_capacity(way.len())
+    for s in way {
+        spots.push(full_size(a, s))
+    }
+    let length: f32 = 0.0
+    for i in 1..spots.len() {
+        length += std.f32.hypot(spots[i].x - spots[i - 1].x, spots[i].y - spots[i - 1].y)
+    }
+    let n = std.num.max((length / apart_).to_u32(), 4)
+    let out: Vec<HauntPlace> = Vec.with_capacity(n.to_u64())
+    let gone: f32 = 0.0
+    let k: u32 = 0
+    for i in 1..spots.len() {
+        let p = spots[i - 1]
+        let q = spots[i]
+        let piece = std.f32.hypot(q.x - p.x, q.y - p.y)
+        while k < n && gone + piece >= (k.to_f32() + 0.5) / n.to_f32() * length {
+            let t = ((k.to_f32() + 0.5) / n.to_f32() * length - gone) / piece.max(0.000_001)
+            let s = way[i - 1]
+            let u = way[i]
+            let nx = s.ux + (u.ux - s.ux) * t
+            let nz = s.uz + (u.uz - s.uz) * t
+            let far = std.f32.hypot(nx, nz).max(0.000_001)
+            out.push(HauntPlace { x: p.x + (q.x - p.x) * t, z: p.y + (q.y - p.y) * t, nx: nx / far, nz: nz / far })
+            k += 1
+        }
+        gone += piece
+    }
+    out
+}
+
+/// A crooked iron fence at the outer end of the free table, broken here and there.
+fn haunt_fence(a: shape.Arena, mut m: shape.Mesh) {
+    let foot = -HAUNT_HIGH
+    let out = (a.room - 0.022).max(0.07)
+    let places = haunt_walk(a, m.pick(20, 15, 12).to_f32() * 0.01)
+    let n = places.len().to_u32()
+    let sides = m.pick(3, 4, 4)
+    let tops: Vec<shape.Point> = Vec.with_capacity(n.to_u64())
+    let feet: Vec<shape.Point> = Vec.with_capacity(n.to_u64())
+    m.ink(shape.color(0x343048), shape.GLOSS, 0.0)
+    for i in 0..n {
+        let p = places[i.to_u64()]
+        let x = p.x + p.nx * out
+        let z = p.z + p.nz * out
+        let lean = (haunt_odd(i, 1) - 0.5) * 0.042
+        let tall = 0.122 + haunt_odd(i, 2) * 0.028
+        let low = shape.at(x, foot, z)
+        let top = shape.at(x - p.nz * lean, foot + tall, z + p.nx * lean)
+        m.tube([low, top], 0.0085, 0.007, sides)
+        // The spear head.
+        m.place(shape.Frame { move_by: top })
+        m.lathe([shape.ring(0.0, -0.006), shape.ring(0.016, 0.008), shape.ring(0.0, 0.032)], 4, 0.0)
+        m.place_back()
+        feet.push(low)
+        tops.push(top)
+    }
+    for i in 0..n {
+        if i % 11 == 7 { continue }
+        let j = ((i + 1) % n).to_u64()
+        let k = i.to_u64()
+        for h in [0.38f32, 0.8] {
+            // One rail in a while hangs down.
+            let drop: f32 = if i % 13 == 3 && h > 0.5 { 0.5 } else { 0.0 }
+            let from = feet[k].plus(tops[k].minus(feet[k]).times(h))
+            let to = feet[j].plus(tops[j].minus(feet[j]).times(h - drop))
+            m.tube([from, to], 0.0055, 0.0055, 3)
+        }
+    }
+}
+
+/// Gravestones, pumpkins and trees between the slab and the fence.
+fn haunt_graves(a: shape.Arena, mut m: shape.Mesh) {
+    let places = haunt_walk(a, 0.29)
+    let n = places.len().to_u32()
+    let out = std.f32.clamp(a.room * 0.45, 0.045, 0.14)
+    // Less free table, smaller things.
+    let k = std.f32.clamp(a.room * 3.5 + 0.25, 0.55, 1.0)
+    for i in 0..n {
+        let p = places[i.to_u64()]
+        let x = p.x + p.nx * out
+        let z = p.z + p.nz * out
+        let turn = std.f32.atan2(p.nx, p.nz) + (haunt_odd(i, 3) - 0.5) * 0.7
+        let lean = (haunt_odd(i, 4) - 0.5) * 0.4
+        match i % 8 {
+            1 | 5 => {
+                haunt_pumpkin(mut m, x, z, turn, 0.076 * k, i)
+                if i % 8 == 5 {
+                    // A small one beside it.
+                    haunt_pumpkin(mut m, x - p.nz * 0.1, z + p.nx * 0.1, turn + 0.5, 0.046 * k, i + 1)
+                }
+            }
+            3 | 6 => haunt_tree(mut m, p, x + p.nx * 0.01, z + p.nz * 0.01, k, i),
+            _ => {
+                m.place(shape.Frame { move_by: shape.at(x, -HAUNT_HIGH, z), turn, lean, scale: k })
+                haunt_grave(mut m, i)
+                m.place_back()
+            }
+        }
+    }
+}
+
+fn haunt_grave(mut m: shape.Mesh, i: u32) {
+    let wide = 0.055 + haunt_odd(i, 5) * 0.02
+    let tall = 0.1 + haunt_odd(i, 6) * 0.03
+    let skew = (haunt_odd(i, 7) - 0.5) * 0.36
+    let shade = if i % 3 == 0 { shape.color(0xa7a3b8) } else if i % 3 == 1 { shape.color(0x929aa6) } else { shape.color(0xb0a7a6) }
+    let outline: Vec<shape.Flat> = [shape.flat(-wide, 0.0), shape.flat(wide, 0.0)]
+    // Two steps over the top make a point; a broken one is jagged.
+    let steps = if i % 7 == 0 || i % 7 == 4 { 2 } else { m.pick(3, 5, 7) }
+    for j in 0..=steps {
+        let (up, along) = std.f32.sin_cos(j.to_f32() / steps.to_f32() * std.f32.PI)
+        let y = tall - wide * 0.4 + up * wide * (if i % 7 == 6 && j % 2 == 1 { -0.5 } else { 0.8 })
+        outline.push(shape.flat(along * wide + skew * y, y))
+    }
+    m.ink(shade, HAUNT_STONE, 0.0)
+    m.card(outline, 0.032, shape.color(0xcbc7d8))
+    // A heap of moss at its foot.
+    m.ink(shape.color(0x6d8a3a), HAUNT_STONE, 0.0)
+    m.lathe([shape.ring(wide * 1.15, 0.0), shape.ring(wide * 0.75, 0.018), shape.ring(0.0, 0.024)], m.pick(5, 7, 9), 0.0)
+}
+
+/// A place on a pumpkin: the way around from z towards x, and up from its middle.
+fn haunt_rind(r: f32, around: f32, up: f32, more: f32) -> shape.Point {
+    let (s, c) = std.f32.sin_cos(around)
+    let (su, cu) = std.f32.sin_cos(up)
+    let rib = 0.9 + 0.13 * std.f32.sin(around * 4.0).abs()
+    let wide = r * rib * cu * more
+    shape.at(s * wide, su * r * 0.78 * more, c * wide)
+}
+
+fn haunt_pumpkin(mut m: shape.Mesh, x: f32, z: f32, turn: f32, r: f32, which: u32) {
+    m.place(shape.Frame { move_by: shape.at(x, -HAUNT_HIGH + r * 0.72, z), turn })
+    let around = m.pick(10, 16, 24)
+    let rings = m.pick(4, 6, 8)
+    m.ink(shape.color(if which % 3 == 0 { 0xf0660c } else { 0xff8a14 }), HAUNT_PUMPKIN, 0.0)
+    let below: Vec<u16> = []
+    for j in 0..=rings {
+        let up = (j.to_f32() / rings.to_f32() - 0.5) * std.f32.PI
+        let now: Vec<u16> = Vec.with_capacity(around.to_u64() + 1)
+        for k in 0..=around {
+            let an = (k % around).to_f32() / around.to_f32() * std.f32.TAU
+            let p = haunt_rind(r, an, up, 1.0)
+            now.push(m.corner(p, shape.at(p.x, p.y * 1.5, p.z).unit()))
+        }
+        if j > 0 {
+            for k in 0..around.to_u64() {
+                if j > 1 { m.face(below[k], below[k + 1], now[k + 1]) }
+                if j < rings { m.face(below[k], now[k + 1], now[k]) }
+            }
+        }
+        below = now
+    }
+    m.ink(shape.color(0x4f6b22), shape.MATT, 0.0)
+    m.tube([shape.at(0.0, r * 0.7, 0.0), shape.at(r * 0.1, r * 0.98, 0.0), shape.at(r * 0.34, r * 1.08, 0.0)],
+        r * 0.14, r * 0.08, m.pick(3, 4, 5))
+    // A grin on two sides, for the players here and across.
+    m.ink(shape.color(0xffe25a), shape.GLOW, 1.0)
+    for side in 0u32..2 {
+        let front = side.to_f32() * std.f32.PI
+        for e in [-0.45f32, 0.45] {
+            haunt_cut(mut m, r, front + e, -0.24, 0.34, 0.24, 0.34, 0.0, 0.82)
+        }
+        // The mouth, a row of teeth up and down.
+        for t in 0u32..5 {
+            let at_ = front + t.to_f32() * 0.36 - 0.72
+            let high: f32 = if t % 2 == 0 { 0.2 } else { -0.02 }
+            haunt_cut(mut m, r, at_, -0.22, high, 0.0, high - 0.36, 0.22, high)
+        }
+    }
+    m.place_back()
+    m.effects.push(shape.Effect { kind: shape.SHINE, place: shape.at(x, -HAUNT_HIGH + r, z), color: shape.color(0xff7c10),
+        size: r * 2.4, strength: 0.5 })
+}
+
+/// One glowing triangle of a face; its corners as angles around (from `at_`) and up, counterclockwise from outside.
+fn haunt_cut(mut m: shape.Mesh, r: f32, at_: f32, a: f32, au: f32, b: f32, bu: f32, c: f32, cu: f32) {
+    let p = haunt_rind(r, at_ + a, au, 1.08)
+    let q = haunt_rind(r, at_ + b, bu, 1.08)
+    let s = haunt_rind(r, at_ + c, cu, 1.08)
+    let i = m.corner(p, p.unit())
+    let j = m.corner(q, q.unit())
+    let k = m.corner(s, s.unit())
+    m.face(i, j, k)
+}
+
+/// Where a tree stands, with the way along the edge and the way out.
+@derive(Copy)
+struct HauntRoot {
+    x: f32
+    z: f32
+    ax: f32
+    az: f32
+    ox: f32
+    oz: f32
+}
+
+/// `along` the edge, `up` from the table, `deep` away from the arena.
+fn HauntRoot.to(t: HauntRoot, along: f32, up: f32, deep: f32) -> shape.Point {
+    shape.at(t.x + t.ax * along + t.ox * deep, up - HAUNT_HIGH, t.z + t.az * along + t.oz * deep)
+}
+
+/// Bare and twisted. Its branches reach along the fence, so that it keeps to the free table.
+fn haunt_tree(mut m: shape.Mesh, p: HauntPlace, x: f32, z: f32, k: f32, i: u32) {
+    let sides = m.pick(3, 5, 6)
+    let side: f32 = if i % 16 < 6 { 1.0 } else { -1.0 }
+    let t = HauntRoot { x, z, ax: -p.nz * side, az: p.nx * side, ox: p.nx * k, oz: p.nz * k }
+    m.ink(shape.color(0x66495a), HAUNT_STONE, 0.0)
+    // A tube stays clean only while all its pieces are steep, or none is: `tube` turns its corners otherwise.
+    m.tube([t.to(0.0, 0.0, 0.0), t.to(0.011, 0.045, 0.003), t.to(-0.008, 0.09, -0.002), t.to(0.008, 0.13, 0.004)], 0.034, 0.02, sides)
+    // Crooked fingers, more up than out.
+    m.tube([t.to(0.008, 0.13, 0.004), t.to(0.05, 0.152, 0.0), t.to(0.07, 0.183, 0.008)], 0.02, 0.004, sides)
+    m.tube([t.to(0.008, 0.13, 0.004), t.to(-0.022, 0.158, 0.0), t.to(-0.045, 0.184, -0.004)], 0.015, 0.004, sides)
+    m.tube([t.to(-0.008, 0.08, -0.002), t.to(-0.055, 0.105, 0.008), t.to(-0.09, 0.162, 0.0)], 0.022, 0.004, sides)
+    if m.detail > 0 {
+        m.tube([t.to(-0.055, 0.105, 0.006), t.to(-0.11, 0.125, 0.0)], 0.01, 0.002, sides)
+        m.tube([t.to(0.05, 0.152, 0.002), t.to(0.09, 0.162, -0.008)], 0.009, 0.002, sides)
+        // Roots.
+        m.tube([t.to(0.0, 0.03, 0.0), t.to(0.05, 0.002, 0.012)], 0.016, 0.003, sides)
+        m.tube([t.to(0.0, 0.03, 0.0), t.to(-0.045, 0.002, -0.014)], 0.016, 0.003, sides)
+    }
+}
+
+fn haunt_thing(kind: u32, mut m: shape.Mesh) -> bool {
+    match kind {
+        ZOMBIE => {
+            haunt_zombie(mut m)
+            true
+        }
+        _ => false
+    }
+}
+
+const HAUNT_SLIME: shape.Color = shape.Color { r: 0.66, g: 0.93, b: 0.13 }
+const HAUNT_ROT: shape.Color = shape.Color { r: 0.08, g: 0.22, b: 0.05 }
+
+/// A place around a ball of radius 1.
+fn haunt_round(around: f32, up: f32, far: f32) -> shape.Point {
+    let (s, c) = std.f32.sin_cos(around)
+    let (su, cu) = std.f32.sin_cos(up)
+    shape.at(c * cu * far, su * far, s * cu * far)
+}
+
+/// Slime: a ragged puddle under the ball, a dripping cap with pox on it, and two eyes. Shapes and pattern, so that it
+/// reads without its green too.
+fn haunt_zombie(mut m: shape.Mesh) {
+    // In radii of the ball, which is 0.12 in the units of an effect.
+    m.place(shape.Frame { scale: 0.12 })
+    haunt_puddle(mut m, -0.94, 1.0, HAUNT_ROT, 0.16)
+    haunt_puddle(mut m, -0.9, 0.93, HAUNT_SLIME, 0.0)
+    haunt_drips(mut m)
+    // Pox: dark dots on the cap and in the puddle.
+    m.ink(HAUNT_ROT, shape.MATT, 0.0)
+    for d in [(0.4f32, 1.25f32, 0.16f32), (2.3, 1.12, 0.12), (3.9, 1.33, 0.14), (5.2, 1.1, 0.11)] {
+        haunt_dot(mut m, d.0, d.1, d.2)
+    }
+    m.place_back()
+    m.effects.push(shape.Effect { kind: EYES, place: shape.at(0.0, 0.015, 0.0), color: shape.color(0xfaffd8), size: 0.085 })
+    m.effects.push(shape.Effect { kind: shape.SHINE, place: shape.at(0.0, 0.0, 0.0), color: HAUNT_SLIME, size: 0.27, strength: 0.45 })
+}
+
+/// A splash seen from above with seven tongues; `more` widens it for the dark rim.
+fn haunt_puddle(mut m: shape.Mesh, y: f32, bright: f32, color: shape.Color, more: f32) {
+    let n = m.pick(28, 42, 56)
+    let up = shape.at(0.0, 1.0, 0.0)
+    m.ink(color, shape.GLOW, bright)
+    let in0: u16 = 0
+    let out0: u16 = 0
+    for k in 0..=n {
+        let turn = (k % n).to_f32() / n.to_f32() * std.f32.TAU
+        let (s, c) = std.f32.sin_cos(turn)
+        let wave = 0.5 + 0.5 * std.f32.cos(turn * 7.0)
+        let far = 1.32 + wave * wave * (0.66 + 0.12 * std.f32.sin(turn * 3.0 + 1.0)) + more
+        let in1 = m.corner(shape.at(c * 0.55, y, s * 0.55), up)
+        let out1 = m.corner(shape.at(c * far, y, s * far), up)
+        if k > 0 { m.face4(in0, in1, out1, out0) }
+        in0 = in1
+        out0 = out1
+    }
+}
+
+/// Where the cap ends: tongues of different length run down the ball.
+fn haunt_hem(turn: f32) -> f32 {
+    let wave = 0.5 + 0.5 * std.f32.cos(turn * 5.0 + 0.7)
+    let drop = wave * wave * wave
+    1.05 - drop * (0.75 + 0.25 * std.f32.sin(turn * 2.0 + 2.0))
+}
+
+fn haunt_drips(mut m: shape.Mesh) {
+    let n = m.pick(30, 40, 50)
+    let rows = m.pick(3, 4, 6)
+    // The cap, then the dark seam under its edge.
+    for part in 0u32..2 {
+        if part == 0 { m.ink(HAUNT_SLIME, shape.GLOW, 0.92) } else { m.ink(HAUNT_ROT, shape.MATT, 0.0) }
+        let many = if part == 0 { rows } else { 1 }
+        let last: Vec<u16> = []
+        for k in 0..=n {
+            let turn = (k % n).to_f32() / n.to_f32() * std.f32.TAU
+            let hem = haunt_hem(turn)
+            let top: f32 = if part == 0 { std.f32.HALF_PI } else { hem }
+            let low = if part == 0 { hem } else { hem - 0.13 }
+            let far: f32 = if part == 0 { 1.09 } else { 1.05 }
+            let now: Vec<u16> = Vec.with_capacity(many.to_u64() + 1)
+            for j in 0..=many {
+                let up = top + (low - top) * j.to_f32() / many.to_f32()
+                let p = haunt_round(turn, up, far)
+                now.push(m.corner(p, p.unit()))
+            }
+            if k > 0 {
+                for j in 0..many.to_u64() {
+                    if part == 1 || j > 0 { m.face(last[j], now[j], now[j + 1]) }
+                    m.face(last[j], now[j + 1], last[j + 1])
+                }
+            }
+            last = now
+        }
+    }
+}
+
+/// A round spot on the cap.
+fn haunt_dot(mut m: shape.Mesh, around: f32, up: f32, wide: f32) {
+    let n = m.pick(6, 8, 10)
+    let mid = haunt_round(around, up, 1.0)
+    let side = mid.cross(shape.at(0.0, 1.0, 0.0)).unit()
+    let over = side.cross(mid)
+    let hub = m.corner(mid.times(1.13), mid)
+    let last: u16 = 0
+    for k in 0..=n {
+        let (s, c) = std.f32.sin_cos((k % n).to_f32() / n.to_f32() * std.f32.TAU)
+        let p = mid.plus(side.times(c * wide)).plus(over.times(s * wide)).unit()
+        let q = m.corner(p.times(1.115), p)
+        if k > 0 { m.face(hub, q, last) }
+        last = q
+    }
+}
+
+const HAUNT_SHADER: str = r#"
+float haunt_hash(vec2 g) { return fract(sin(dot(g, vec2(127.1, 311.7))) * 43758.5453); }
+vec3 surface(int m, vec3 N, vec3 v) {
+  float s = sun(p, N), a = open(p); vec4 t = tile(p.xz * .55), fine = tile(p.xz * 1.9);
+  if (m == 8) { // worn paving, moss in the joints and from the edge inwards
+    vec2 q = p.xz + (vec2(t.r, tile(p.zx * .55 + .37).r) - .5) * .16;
+    float row = floor(q.y / .36); vec2 u = vec2(q.x / .5 + haunt_hash(vec2(row, 1.)), q.y / .36), g = floor(u), f = fract(u) - .5;
+    vec2 d = (.5 - abs(f)) * vec2(.5, .36); float joint = min(d.x, d.y), aa = fwidth(p.x) + fwidth(p.z);
+    float h = haunt_hash(g), in_ = -edge(p.xz);
+    vec3 k = mix(S(.74, .73, .73), S(.79, .76, .71), h) * (.93 + .14 * haunt_hash(g + 5.));
+    k *= .9 + .22 * fine.g;
+    k *= mix(.93, 1.04, smoothstep(.3, .7, t.r));
+    k = mix(k, k * .55, (1. - smoothstep(.006, .009 + aa, joint)) * .8);
+    k = mix(k, k * 1.12, (1. - smoothstep(0., .02, abs(joint - .022))) * step(0., f.y - f.x) * .6);
+    float wet = tile(p.xz * .9 + .2).r;
+    float moss = smoothstep(.56, .68, wet + .45 * exp(-max(in_, 0.) * 9.) - .12 + .3 * exp(-joint * 45.) - .06);
+    vec3 green = mix(S(.40, .49, .27), S(.56, .62, .34), fine.g);
+    k = mix(k, green, moss * .85);
+    // the rim of the slab, pale all around
+    k = mix(k, S(.86, .86, .88) * (.9 + .2 * fine.g), 1. - smoothstep(.022, .022 + aa, in_));
+    return lit(k, N, s, a);
+  }
+  vec2 dd = abs(p.xz) - (arena.xy - arena.z); float r = max(length(dd), 1e-3), w = dd.x > 0. && dd.y > 0. ? atan(dd.y, dd.x) * r : dd.x > 0. ? dd.y : 1.5708 * dd.y - dd.x;
+  if (m == 9) { // blocks under the slab, moss hanging over them
+    float course = step(-.084, p.y), x = w / .23 + course * .5, f = fwidth(w) / .23;
+    float gap = max(1. - smoothstep(.012, .012 + f, abs(fract(x) - .5)), 1. - smoothstep(.003, .006, abs(p.y + .084)));
+    vec3 k = c * (.8 + .35 * haunt_hash(vec2(floor(x + .5), course))) * (.85 + .3 * tile(vec2(w, p.y) * 1.7).g);
+    k = mix(k, k * .35, gap);
+    float hang = -.022 - .085 * smoothstep(.45, .75, tile(vec2(w * .9, .3)).r);
+    k = mix(k, S(.42, .53, .25) * (.8 + .4 * tile(vec2(w, p.y) * 3.).g), smoothstep(hang - .006, hang + .006, p.y));
+    k = mix(k, S(.82, .83, .86), smoothstep(-.012, -.008, p.y));
+    return lit(k, N, s, mix(a, 1., .6));
+  }
+  if (m == 10) { // old stone and wood
+    vec4 g = tile(vec2(p.x + p.z, p.y) * 2.3);
+    vec3 k = c * (.78 + .4 * g.g);
+    k = mix(k, S(.40, .52, .25), smoothstep(.55, .7, g.r + (-.1 - p.y) * 3.) * .7);
+    return lit(k, N, s, mix(a, 1., .7)) + k * skyCol * .12;
+  }
+  // a pumpkin, warm from inside
+  float flick = .9 + .1 * sin(time * 7. + p.x * 9. + p.z * 13.) * sin(time * 3.1 + p.z * 5.);
+  return lit(c, N, s, 1.) * .85 + c * S(1., .78, .45) * (.18 + .28 * dark + .2 * pow(max(dot(N, v), 0.), 3.)) * flick;
+}
+vec3 spill(vec2 p) {
+  float d = edge(p);
+  // mist that drifts
+  float n = tile(p * .33 + vec2(time * .012, time * .007)).r * .6 + tile(p * .71 - vec2(time * .017, 0.)).r * .4;
+  float mist = smoothstep(.42, .72, n) * smoothstep(0., .14, d) * (1. - smoothstep(.3, .8, d));
+  return S(.70, .78, .96) * mist * (.13 + .13 * dark) + S(1., .55, .18) * .1 * dark * exp(-max(d, 0.) * 5.);
+}
+"#
