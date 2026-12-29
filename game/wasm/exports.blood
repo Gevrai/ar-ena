@@ -1,0 +1,81 @@
+namespace game_wasm
+
+// What JavaScript calls; docs/plan.md describes it. A trap would kill the page, so everything is checked first.
+
+/// The most steps in one call: a minute.
+const MOST_STEPS: u32 = 3600
+
+@export("gm_open")
+pub fn gm_open(seed: u32) -> u64 { std.hot.try_box_new(game.Game.new(seed)).ok() ?? 0 }
+
+@export("gm_close")
+pub fn gm_close(h: u64) {
+    let _ = std.hot.try_box_drop<game.Game>(h)
+}
+
+@export("gm_join")
+pub fn gm_join(h: u64, bot: u32) -> u32 {
+    let slot = std.hot.try_with_box_mut<game.Game, Option<u32>>(h) { g => g.join(bot != 0) }
+    match slot {
+        .Some(.Some(i)) => i + 1
+        _ => 0
+    }
+}
+
+@export("gm_leave")
+pub fn gm_leave(h: u64, slot: u32) {
+    let _ = std.hot.try_with_box_mut<game.Game, ()>(h) { g => g.leave(slot) }
+}
+
+@export("gm_start")
+pub fn gm_start(h: u64) -> u32 { as_number(std.hot.try_with_box_mut<game.Game, bool>(h) { g => g.start() }) }
+
+@export("gm_input")
+pub fn gm_input(h: u64, slot: u32, x: f32, z: f32, buttons: u32) {
+    let _ = std.hot.try_with_box_mut<game.Game, ()>(h) { g => g.input(slot, x, z, buttons) }
+}
+
+@export("gm_step")
+pub fn gm_step(h: u64, steps: u32) -> u32 {
+    let tick = std.hot.try_with_box_mut<game.Game, u32>(h) { g =>
+        for _ in 0..std.num.min(steps, MOST_STEPS) {
+            g.step()
+        }
+        g.tick
+    }
+    tick ?? 0
+}
+
+@export("gm_view")
+pub fn gm_view(h: u64, mut out: [f32]) -> u32 {
+    let .Some(g) = std.hot.try_box_take<game.Game>(h) else { return 0 }
+    let n = g.view(mut out)
+    let _ = std.hot.try_box_put(h, move g)
+    n
+}
+
+@export("gm_events")
+pub fn gm_events(h: u64, mut out: [f32]) -> u32 {
+    let .Some(g) = std.hot.try_box_take<game.Game>(h) else { return 0 }
+    let n = g.take_events(mut out)
+    let _ = std.hot.try_box_put(h, move g)
+    n
+}
+
+@export("gm_save")
+pub fn gm_save(h: u64, mut out: [u8]) -> u32 {
+    let .Some(g) = std.hot.try_box_take<game.Game>(h) else { return 0 }
+    let n = g.save(mut out)
+    let _ = std.hot.try_box_put(h, move g)
+    n
+}
+
+@export("gm_load")
+pub fn gm_load(h: u64, data: [u8]) -> u32 { as_number(std.hot.try_with_box_mut<game.Game, bool>(h) { g => g.load(data) }) }
+
+@export("gm_tune")
+pub fn gm_tune(h: u64, what: u32, value: f32) -> u32 {
+    as_number(std.hot.try_with_box_mut<game.Game, bool>(h) { g => g.tune(what, value) })
+}
+
+priv fn as_number(done: Option<bool>) -> u32 { if done ?? false { 1 } else { 0 } }

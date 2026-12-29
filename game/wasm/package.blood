@@ -1,0 +1,6 @@
+Package {
+    name: "game_wasm"
+    caps: []
+    deps: [Dep { name: "game" }]
+    ffi: Ffi { symbols: ["gm_*"] }
+}
