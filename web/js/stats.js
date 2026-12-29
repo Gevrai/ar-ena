@@ -48,7 +48,7 @@ export class Stats {
     this.ms.push(ms);
     this.reads.push(read);
     this.lostMax = Math.max(this.lostMax, now - this.lastFound);
-    if (found) { this.found++; this.lastFound = now; this.reproj.push(out[9]); }
+    if (found) { this.found++; this.id = out[0]; this.lastFound = now; this.reproj.push(out[9]); }
     this.out = out; this.w = w; this.h = h;
   }
 
@@ -72,7 +72,7 @@ export class Stats {
       m.brightness = this.out[10]; m.saturated = this.out[11];
       m.frame_w = this.w; m.frame_h = this.h;
     }
-    if (this.reproj.length) { m.reproj_px = median(this.reproj); m.contrast = this.out[12]; }
+    if (this.reproj.length) { m.reproj_px = median(this.reproj); m.contrast = this.out[12]; m.tag_seen_id = this.id; }
     if (this.view && this.state) m.distance_m = Math.hypot(this.view[12], this.view[13], this.view[14]);
     const j = jitter(this.poses, this.imus ? this.turn / this.imus : 0);
     if (j) { m.jitter_mm = j.mm; m.jitter_deg = j.deg; }
@@ -94,14 +94,23 @@ export class Recorder {
     this.bytes += 13 + payload.byteLength;
   }
 
+  // Returns whether this frame was kept.
   frame(t, gray, w, h, fps) {
     const every = Math.max(1, Math.ceil(w * h * fps * this.seconds / LIMIT));
-    if (this.seen++ % every || this.bytes + w * h > LIMIT) return;
+    if (this.seen++ % every || this.bytes + w * h > LIMIT) return false;
     const p = new Uint8Array(4 + w * h);
     new DataView(p.buffer).setUint16(0, w, true);
     new DataView(p.buffer).setUint16(2, h, true);
     p.set(gray, 4);
     this.record(1, t, p.buffer);
+    return true;
+  }
+
+  // WebXR: where the camera was in XR space when it took the frame with the same time.
+  pose(t, m) {
+    const v = new DataView(new ArrayBuffer(64));
+    m.forEach((x, i) => v.setFloat32(i * 4, x, true));
+    this.record(3, t, v.buffer);
   }
 
   imu(t, s) {

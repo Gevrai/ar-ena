@@ -87,28 +87,51 @@ export const median = a => {
 const qdot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
 export const angleBetween = (a, b) => 2 * Math.acos(Math.min(1, Math.abs(qdot(a, b))));
 
-// Robust mean of several sightings of the same table. Sightings far from the middle one are left out: further than
-// 5 mm and 3 times the usual distance, or 2 degrees and 3 times the usual angle. Returns {pose, used}.
-export const averagePoses = poses => {
-  const all = poses.map(m => ({ p: [m[12], m[13], m[14]], q: quatOf(m) }));
-  const mid = [0, 1, 2].map(i => median(all.map(s => s.p[i])));
-  const far = all.map(s => Math.hypot(...s.p.map((v, i) => v - mid[i])));
-  const maxFar = Math.max(0.005, 3 * median(far));
-  let keep = all.filter((s, i) => far[i] <= maxFar);
+// The value in the middle of the weight: half of it lies on each side.
+const weightedMedian = (a, w) => {
+  const s = a.map((v, i) => [v, w[i]]).sort((x, y) => x[0] - y[0]), half = s.reduce((n, x) => n + x[1], 0) / 2;
+  let sum = 0;
+  for (let i = 0; i < s.length; i++) {
+    sum += s[i][1];
+    if (sum > half * (1 + 1e-9) || i === s.length - 1) return s[i][0];
+    if (sum > half * (1 - 1e-9)) return (s[i][0] + s[i + 1][0]) / 2;
+  }
+};
+
+// Robust weighted mean of several sightings of the same table. Sightings far from the middle one are left out: further
+// than 5 mm and 3 times the usual distance, or 2 degrees and 3 times the usual angle. No sighting weighs more than 4
+// times the usual one. Returns {pose, used, share}: how many were used, and their part of the weight.
+export const averagePoses = (poses, weights = poses.map(() => 1)) => {
+  const cap = 4 * median(weights);
+  const all = poses.map((m, i) => ({ p: [m[12], m[13], m[14]], q: quatOf(m), w: Math.min(cap, weights[i]) }));
+  const middle = (list, of) => weightedMedian(list.map(of), list.map(s => s.w));
+  const mid = [0, 1, 2].map(i => middle(all, s => s.p[i]));
+  for (const s of all) s.far = Math.hypot(...s.p.map((v, i) => v - mid[i]));
+  const maxFar = Math.max(0.005, 3 * middle(all, s => s.far));
+  let keep = all.filter(s => s.far <= maxFar);
   if (!keep.length) keep = all;
   let best = null, bestSum = Infinity;
   for (const s of keep) {
-    const sum = keep.reduce((n, o) => n + angleBetween(s.q, o.q), 0);
+    const sum = keep.reduce((n, o) => n + o.w * angleBetween(s.q, o.q), 0);
     if (sum < bestSum) { bestSum = sum; best = s; }
   }
-  const turn = keep.map(s => angleBetween(s.q, best.q));
-  const maxTurn = Math.max(2 * Math.PI / 180, 3 * median(turn));
-  keep = keep.filter((s, i) => turn[i] <= maxTurn);
-  const p = [0, 0, 0], q = [0, 0, 0, 0];
+  for (const s of keep) s.turn = angleBetween(s.q, best.q);
+  const maxTurn = Math.max(2 * Math.PI / 180, 3 * middle(keep, s => s.turn));
+  keep = keep.filter(s => s.turn <= maxTurn);
+  const p = [0, 0, 0], q = [0, 0, 0, 0], total = keep.reduce((n, s) => n + s.w, 0);
   for (const s of keep) {
     const sign = qdot(s.q, best.q) < 0 ? -1 : 1;
-    s.p.forEach((v, i) => { p[i] += v / keep.length; });
-    s.q.forEach((v, i) => { q[i] += v * sign; });
+    s.p.forEach((v, i) => { p[i] += v * s.w / total; });
+    s.q.forEach((v, i) => { q[i] += v * s.w * sign; });
   }
-  return { pose: poseOf(unit(q), p), used: keep.length };
+  return { pose: poseOf(unit(q), p), used: keep.length, share: total / all.reduce((n, s) => n + s.w, 0) };
+};
+
+// How far two poses are apart: metres and radians.
+export const apart = (a, b) => ({ far: Math.hypot(a[12] - b[12], a[13] - b[13], a[14] - b[14]), turn: angleBetween(quatOf(a), quatOf(b)) });
+
+// The pose the part `s` (0 to 1) of the way from a to b.
+export const blend = (a, b, s) => {
+  const p = quatOf(a), q = quatOf(b), sign = qdot(p, q) < 0 ? -1 : 1;
+  return poseOf(unit(p.map((v, i) => v * (1 - s) + q[i] * s * sign)), [12, 13, 14].map(i => a[i] + (b[i] - a[i]) * s));
 };

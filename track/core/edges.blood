@@ -317,7 +317,7 @@ pub fn read_code(gray: [u8], w: u64, h: u64, m: Homography, least: f64) -> Optio
     // The data must have a contrast of its own, compared with border and margin.
     if !(power > 16.0 * 0.02) { return .None }
     let best = Reading { id: 0, turn: 0, match_: 0.0, contrast }
-    for id in 0u32..4 {
+    for id in 0u32..CODES.len().to_u32() {
         let word = tag_bits(id)
         for k in 0u64..4 {
             let score = 0.0f64

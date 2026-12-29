@@ -1,8 +1,16 @@
 namespace track
 
-test "every id and turn differs from every other in at least 8 bits" {
+priv fn mirror_bits(bits: u32) -> u32 {
+    let out: u32 = 0
+    for i in 0u32..16 {
+        out |= ((bits >> i) & 1) << (i ^ 3)
+    }
+    out
+}
+
+test "every id and turn differs from every other in at least 8 bits, and from every mirrored one" {
     let words: Vec<u32> = []
-    for id in 0u32..4 {
+    for id in 0u32..CODES.len().to_u32() {
         let word = tag_bits(id)
         for _ in 0u32..4 {
             words.push(word)
@@ -10,11 +18,13 @@ test "every id and turn differs from every other in at least 8 bits" {
         }
         assert word == tag_bits(id)
     }
+    assert mirror_bits(0b1000_0100_0010_0001) == 0b0001_0010_0100_1000
     for i in 0..words.len() {
         assert words[i].popcount() == 8
-        for j in 0..i {
-            assert (words[i] ^ words[j]).popcount() >= 8
+        for j in 0..words.len() {
+            assert i == j || (words[i] ^ words[j]).popcount() >= 8
+            assert (mirror_bits(words[i]) ^ words[j]).popcount() >= 8
         }
     }
-    assert tag_bits(4) == 0 && tag_bits(0xffffffff) == 0
+    assert tag_bits(2) == 0 && tag_bits(0xffffffff) == 0
 }

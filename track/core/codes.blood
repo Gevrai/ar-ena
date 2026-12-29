@@ -3,9 +3,12 @@ namespace track
 /// The tracker's codes, 16 bits each, row by row from the top left, bit 15 first, 1 = white.
 ///
 /// They are the Reed-Muller code RM(1,4) restricted to words that change under every quarter turn, plus a pattern that
-/// does not change under turns. So all 16 words (4 ids, 4 rotations) differ in 8 or 16 of the 16 bits, and each has
+/// does not change under turns. So all 8 words (2 ids, 4 rotations) differ in 8 or 16 of the 16 bits, and each has
 /// exactly 8 white modules.
-pub const CODES: [u32; 4] = [0xd174, 0xde84, 0xed48, 0x8b2e]
+///
+/// Mirrored, they give the family's two other codes, which are therefore not used: a picture read upside down must
+/// never pass for a tracker. Every mirrored word differs from every code in at least 8 bits.
+pub const CODES: [u32; 2] = [0xd174, 0xde84]
 
 pub fn tag_bits(id: u32) -> u32 {
     if id.to_u64() < CODES.len() { CODES[id.to_u64()] } else { 0 }

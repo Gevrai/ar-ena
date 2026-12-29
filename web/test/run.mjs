@@ -16,10 +16,11 @@ const option = n => (process.argv.includes(n) ? process.argv[process.argv.indexO
 const PORT = real ? 20036 : 20035, BASE = `http://localhost:${PORT}/`;
 // Pure modules, loaded without a browser; net.js is the only one that touches the page while loading.
 const M = await import('../js/mat.js'), { toCamera } = await import('../js/motion.js'), { shape } = await import('../js/scene.js');
-const { jitter, Recorder } = await import('../js/stats.js'), { TableFinder } = await import('../js/xr.js'), { Sizer } = await import('../js/sizer.js'), { greySize } = await import('../js/gpu.js');
+const { jitter, Recorder } = await import('../js/stats.js'), { TableFinder, Direction } = await import('../js/xr.js'), { Sizer } = await import('../js/sizer.js'), { greySize } = await import('../js/gpu.js');
 
 const near = (a, b, e, what) => { assert.equal(a.length, b.length); a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) <= e, `${what}: [${Array.from(a, n => n.toFixed(3))}] instead of [${Array.from(b, n => n.toFixed(3))}]`)); };
 const D = Math.PI / 180, I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+const ENOUGH_LOOKS = 3; // sightings that settle the table
 let failed = 0;
 const test = async (name, f, browser) => {
   const t = Date.now();
@@ -91,6 +92,70 @@ const numbers = async () => {
     near(f.table, want, 1e-5, 'other base');
   });
 
+  await test('WebXR table finder: noise is no moved tracker, near and calm sightings count more, corrections come gently', () => {
+    let seed = 11;
+    const rnd = () => { seed = (seed * 16807) % 2147483647; return 2 * seed / 2147483647 - 1; };
+    const table = M.mul(M.poseOf([0, 0, 0, 1], [0.3, -0.7, -0.5]), M.rotY(0.7)), at = d => lookAt([0.3, -0.7, -0.5], d, 45 * D, 0.4);
+    const off = f => Math.hypot(...[12, 13, 14].map(i => f.table[i] - table[i])) * 1000;
+    const see = (f, i, d, error, more) => { // the error is along the line of sight, where it is largest
+      const V = at(d), raw = M.mul(V, table);
+      raw[14] += error;
+      f.add(M.invertRigid(V), raw, { t: i * 250, side: 15 / d, ...more });
+    };
+    // Two groups that disagree, in turns: no table, rather than one in the middle.
+    const two = new TableFinder();
+    for (let i = 0; i < 12; i++) { see(two, i, 0.4, i % 2 ? 0.1 : 0); assert.equal(two.table, null, `a table between two groups after ${i + 1}`); }
+    // Far away, errors of up to 7 cm that don't agree with each other: 5 minutes without a restart.
+    const f = new TableFinder();
+    for (let i = 0; i < 20; i++) see(f, i, 1.2, rnd() * 0.005);
+    for (let i = 20; i < 1200; i++) see(f, i, 1.2, rnd() < 0 ? 0.05 + 0.02 * rnd() : -0.05 + 0.02 * rnd());
+    assert.equal(f.restarts, 0, 'restarts by noise');
+    // Walking away or moving fast doesn't spoil a table seen well: these sightings are all 2 cm wrong.
+    const g = new TableFinder();
+    for (let i = 0; i < 20; i++) see(g, i, 0.4, rnd() * 0.003);
+    for (let i = 20; i < 40; i++) see(g, i, 1.2, 0.02 + rnd() * 0.003);
+    assert.ok(off(g) < 3, 'far ones pull it by ' + off(g));
+    const h = new TableFinder();
+    for (let i = 0; i < 20; i++) see(h, i, 0.4, rnd() * 0.003);
+    for (let i = 20; i < 40; i++) see(h, i, 0.4, 0.02 + rnd() * 0.003, { speed: 0.6, turn: 1 });
+    assert.ok(off(h) < 3, 'fast ones pull it by ' + off(h));
+    // It goes on improving, and what is drawn follows without a jump.
+    const e = new TableFinder();
+    for (let i = 0; i < 4; i++) see(e, i, 0.8, 0.02);
+    assert.ok(off(e) > 15);
+    let before = e.show(1000), most = 0;
+    for (let i = 4; i < 240; i++) {
+      see(e, i, 0.4, rnd() * 0.003);
+      for (let t = i * 250; t < i * 250 + 250; t += 33) { const now = e.show(t); most = Math.max(most, M.apart(now, before).far * 1000); before = now; }
+    }
+    assert.ok(off(e) < 1 && M.apart(before, table).far < 0.0015, 'ends off by ' + off(e));
+    assert.ok(most < 1, `largest step ${most} mm`);
+    assert.ok(e.spread().mm < 3 && e.spread().deg < 0.1, JSON.stringify(e.spread()));
+  });
+
+  await test('WebXR way up of the picture: never mixed, settled by agreement, taken back when wrong', () => {
+    const V = lookAt([0, 0, 0], 0.5, 50 * D, 0.3), good = [M.invertRigid(V), V], bad = [M.invertRigid(V), M.mul(M.mul(M.rotZ(Math.PI), M.poseOf([0, 0, 0, 1], [0.1, 0, 0])), V)];
+    for (const right of [true, false]) {
+      const w = new Direction();
+      let looks = 0;
+      while (!w.sure && looks < 20) { const flip = w.next(); looks++; w.heard(flip, flip === right ? good : null); }
+      assert.ok(w.flip === right && looks <= 6, `settled after ${looks}`);
+      near(w.finder.table, I, 1e-6, 'table');
+      // One stray sighting the wrong way changes nothing, and the settled finder never gets it.
+      w.heard(!right, bad);
+      assert.ok(w.flip === right && w.finder.n === ENOUGH_LOOKS);
+      // The tracker out of sight for long, then back.
+      for (let i = 0; i < 50; i++) assert.equal(w.heard(w.next(), null), false);
+      for (let i = 0; i < 8; i++) { const flip = w.next(); w.heard(flip, flip === right ? good : null); }
+      assert.equal(w.flip, right);
+      // Wrong: the settled way sees nothing, the other one agrees.
+      let turned = 0;
+      for (let i = 0; i < 40; i++) { const flip = w.next(); if (w.heard(flip, flip !== right ? good : null)) turned++; }
+      assert.ok(w.flip === !right && turned === 1, 'taken back');
+      near(w.finder.table, I, 1e-6, 'table of the other way');
+    }
+  });
+
   await test('jitter: known noise measured, slow drift and moving phone left out', () => {
     let n = 0;
     const poses = (amp, speed) => Array.from({ length: 30 }, (_, i) => ({ t: i * 33, view: M.mul(M.poseOf([0, 0, 0, 1], [amp * (i % 2 ? 1 : -1) + speed * i * 0.033, 0, -0.5]), M.rotY(0.01 * (n++ % 2 ? 1 : -1))) }));
@@ -128,9 +193,11 @@ const numbers = async () => {
     const r = new Recorder(10);
     r.frame(12.5, new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]), 4, 2, 30);
     r.imu(13.5, [1, 2, 3, 4, 5, 6]);
+    r.pose(12.5, new Float32Array(16).fill(7));
     readRecording(Buffer.from(await r.blob({ fx: 1 }).arrayBuffer()), (h, recs) => {
       assert.equal(h.fx, 1);
-      assert.deepEqual(recs.map(x => [x.kind, x.t, x.data.length]), [[1, 12.5, 12], [2, 13.5, 24]]);
+      assert.deepEqual(recs.map(x => [x.kind, x.t, x.data.length]), [[1, 12.5, 12], [2, 13.5, 24], [3, 12.5, 64]]);
+      assert.equal(recs[2].data.readFloatLE(60), 7);
       assert.equal(recs[0].data.readUInt16LE(0), 4); assert.equal(recs[0].data[4], 1); assert.equal(recs[1].data.readFloatLE(20), 6);
     });
     const big = new Recorder(10);
@@ -151,7 +218,7 @@ const readRecording = (b, f) => {
 const TAG = 0.045, W = 1280, H = 720, KNOWN = { fx: 0.78 * W, fy: 0.78 * W, cx: W / 2, cy: H / 2 }, VIEW = lookAt([0.005, 0, 0.004], 0.42, 52 * D, 25 * D, 4 * D);
 const [fakeTrack, fakeXr, spy] = await Promise.all(['fake-track.js', 'fake-xr.js', 'spy.js'].map(f => readFile(join(here, f), 'utf8')));
 const wasm = await WebAssembly.instantiate(await readFile(real || join(here, '../wasm/track.wasm')), {});
-const patterns = [0, 1, 2, 3].map(i => wasm.instance.exports.trk_tag_bits(i) >>> 0), bits = patterns[0];
+const patterns = [0, 1, 2, 3].map(i => wasm.instance.exports.trk_tag_bits(i) >>> 0).filter(v => v), bits = patterns[0];
 // The tests' tracker is 45 mm; the page starts with 41, so it is told.
 const inject = [real ? spy : `window.__bits = ${JSON.stringify(patterns)};` + fakeTrack, `localStorage.getItem('ar-ena.tag') || localStorage.setItem('ar-ena.tag', '45')`];
 const shots = {}, jumps = [];
@@ -431,7 +498,7 @@ const xrAndTracker = async (b, srv) => {
     await at('xr-anchor-corrected', M.mul(views[1], moved));
     quiet(p, 'webxr');
     await p.eval('__xr.session.end()');
-    await until('the message', async () => /ended/.test(await p.text('noteText')) && p.shown('note'));
+    await until('the message', async () => /closed/.test(await p.text('noteText')) && p.shown('note'));
 
     // Without camera access: tap to place on the marked point.
     const q = await b.page(BASE + 'y/', { ...xr, inject: [...xr.inject, '__xr.noCamera = true'] });
@@ -446,6 +513,150 @@ const xrAndTracker = async (b, srv) => {
   }, b);
 };
 
+// What a true phone did after a screen lock, and more: ARCore's space changes, anchors die, frames stop.
+const xrRecovery = async (b, srv) => {
+  const centre = [0.2, -0.6, -0.4], place = (p, turn) => Array.from(M.mul(M.poseOf([0, 0, 0, 1], p), M.rotY(turn)));
+  const table = place(centre, 0.6), k = { fx: 380, fy: 380, cx: 213, cy: 446 }, same = q => q;
+  const views = [lookAt(centre, 0.45, 55 * D, 0.3), lookAt(centre, 0.5, 50 * D, 0.7)];
+  const conf = { tagBits: bits, tag: TAG, table, views, projection: Array.from(M.projection(k, { x: 0, y: 0, w: 412, h: 915 })), image: { w: 720, h: 1600 }, shift: 0, hit: null, noise: 1 };
+  const spaces = [place([0.4, 0.1, -0.3], 1.1), place([-0.2, -0.1, 0.25], -0.8), place([0.1, 0.05, 0.3], 2.2)].map(m => JSON.stringify(m));
+  const open = async (site, more = {}) => {
+    const p = await b.page(BASE + site + '/', { inject: [...inject, renderTag.toString(), `window.__xr = ${JSON.stringify({ ...conf, ...more })};`, fakeXr] }), s = srv.site(site);
+    await ready(p);
+    await p.click('play');
+    const see = async (name, T = table, phase = 0) => { // the arena is where it belongs, within a few seconds
+      const end = Date.now() + 12000;
+      for (;;) {
+        try { return checkArena(await shot(p, name), M.mul(views[phase], T), k, same, name, { tagVisible: false, covered: await overlays(p) }); } catch (e) { if (Date.now() > end) throw e; }
+        await sleep(100);
+      }
+    };
+    const empty = async what => { // no arena anywhere
+      const png = await shot(p, 'xr-empty'), covered = await overlays(p);
+      let n = 0;
+      for (let y = 0; y < png.h; y += 3) for (let x = 0; x < png.w; x += 3) if (cyan(png.at(x, y)) && !covered.some(c => x > c[0] - 6 && y > c[1] - 6 && x < c[2] + 6 && y < c[3] + 6)) n++;
+      assert.equal(n, 0, what + ': something is drawn');
+    };
+    return { p, s, see, empty, last: () => s.batches[s.batches.length - 1].m };
+  };
+
+  await test('WebXR: found with the picture either way up, noise causes no restart', async () => {
+    for (const [site, rowsDown] of [['up', false], ['down', true]]) {
+      const { p, s, see, last } = await open(site, { rowsDown, noise: 3 });
+      await see('xr-rows-' + site);
+      const n = s.batches.length;
+      await until('4 seconds of metrics', () => s.batches.length >= n + 4, 20000);
+      const m = last();
+      assert.deepEqual([m.flip, m.tag_seen_id, m.restarts, m.anchor], [rowsDown ? 0 : 1, 0, 0, 1], JSON.stringify(m));
+      assert.ok(m.spread_mm > 0 && m.spread_mm < 15 && m.spread_deg < 5 && m.tilt_deg < 5, JSON.stringify(m));
+      await see('xr-rows-' + site);
+      quiet(p, site);
+      await p.eval('__xr.session.end()');
+    }
+  }, b);
+
+  await test('WebXR: finds the tracker again by itself after a lost anchor, a space reset, a pause and a move', async () => {
+    const { p, s, see, empty, last } = await open('z');
+    await see('xr-start');
+    await until('the anchor', () => p.eval('__xr.anchors.length > 0'));
+    let restarts = 0;
+    const counted = async what => { restarts++; await until(`one restart more after ${what}`, () => last().restarts === restarts && last().pose_state === 1).catch(e => { throw new Error(e.message + ': ' + JSON.stringify(last())); }); };
+
+    await p.eval(`__xr.showTag = false; __xr.newSpace(${spaces[0]})`);
+    await sleep(1700);
+    await empty('anchor lost, tracker hidden');
+    await p.eval('__xr.showTag = true');
+    await see('xr-anchor-lost');
+    await counted('a lost anchor');
+
+    await p.eval(`__xr.noAnchors = true; __xr.showTag = false; __xr.newSpace(${spaces[1]}, true)`);
+    await sleep(400);
+    await empty('space reset');
+    await p.eval('__xr.showTag = true');
+    await see('xr-space-reset');
+    await counted('a reset');
+
+    // Screen locked, the session survives; nothing is announced but the visibility.
+    await p.eval(`__xr.show('hidden'); __xr.frozen = true; __xr.showTag = false`);
+    await sleep(300);
+    await p.eval(`__xr.newSpace(${spaces[2]}); __xr.frozen = false; __xr.show('visible')`);
+    await sleep(400);
+    await empty('after the lock');
+    await p.eval('__xr.showTag = true');
+    await see('xr-after-lock');
+    await counted('a lock');
+
+    // The same, but the frames only pause.
+    await p.eval(`__xr.frozen = true; __xr.showTag = false`);
+    await sleep(2300);
+    await p.eval(`__xr.newSpace(${spaces[0]}); __xr.frozen = false`);
+    await sleep(400);
+    await empty('after a pause');
+    await p.eval('__xr.showTag = true');
+    await see('xr-after-pause');
+    await counted('a pause');
+
+    // The tracker itself is moved; the arena follows, and then stays without it.
+    const moved = place([0.27, -0.6, -0.36], 1.1);
+    await p.eval(`__xr.table = ${JSON.stringify(moved)}`);
+    await see('xr-tracker-moved', moved);
+    await counted('a moved tracker');
+    await p.eval('__xr.showTag = false; __xr.phase = 1');
+    await sleep(500);
+    await see('xr-moved-other-side', moved, 1);
+
+    // A guessed position is not believed: no sighting then.
+    await p.eval(`__xr.emulated = true; __xr.showTag = true; __xr.phase = 0; __xr.table = ${JSON.stringify(table)}`);
+    await until('the guess in the metrics', () => last().pose_state === 2);
+    await sleep(2000);
+    await p.eval('__xr.showTag = false; __xr.emulated = false');
+    await see('xr-guessed-position', moved);
+    await p.eval('__xr.showTag = true');
+    await see('xr-position-known-again');
+    await counted('the second move');
+
+    // "Place the arena anew", after a jump of the space that nobody announced.
+    await p.eval(`__xr.showTag = false; __xr.space = ${spaces[1]}`);
+    await p.click('menu');
+    await p.click('again');
+    await sleep(400);
+    await empty('placed anew');
+    await p.eval('__xr.showTag = true');
+    await see('xr-anew');
+    assert.equal(last().restarts, restarts, 'the player asked for this one');
+    quiet(p, 'recovery');
+  }, b);
+
+  await test('WebXR: session ended by the screen lock, Continue finds the tracker again; recording with camera poses', async () => {
+    const { p, s, see, last } = await open('c');
+    await see('xr-before-end');
+    await p.eval(`__xr.newSpace(${spaces[0]}); __xr.session.end()`);
+    await until('the message', async () => /closed/.test(await p.text('noteText')) && p.shown('note'));
+    await shot(p, 'xr-ended');
+    const [x, y, label] = await p.eval(`(() => { const e = document.querySelector('#noteButtons button.main'), r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2, e.textContent]; })()`);
+    assert.equal(label, 'Continue');
+    await p.tap(x, y);
+    await see('xr-continued');
+    assert.equal(last().restarts, 0);
+    await until('the server', () => p.eval(`document.getElementById('record').disabled === false`));
+    await p.eval(`document.getElementById('menu').click(); document.getElementById('record').click()`);
+    await sleep(3000);
+    await p.eval('__xr.phase = 1');
+    const r = await until('the recording', () => s.recordings[0], 25000);
+    readRecording(r.body, (h, recs) => {
+      const pictures = recs.filter(q => q.kind === 1), poses = recs.filter(q => q.kind === 3);
+      assert.ok(pictures.length > 10 && h.mode === 'webxr', `${pictures.length} pictures, ${h.mode}`);
+      assert.deepEqual(poses.map(q => q.t), pictures.map(q => q.t), 'one pose for each picture');
+    });
+    const file = join(dir, 'webxr.arr1');
+    await writeFile(file, r.body);
+    const { stdout } = await promisify(execFile)(process.execPath, [join(here, '../../track/bench.mjs'), '--replay', file]);
+    const line = /table in XR space[^\n]*median ([\d.]+), 95% ([\d.]+)[^\n]*/.exec(stdout);
+    assert.ok(line && +line[1] < 5 && +line[2] < 10, stdout);
+    quiet(p, 'continued');
+  }, b);
+};
+
 const started = Date.now(), dir = await mkdtemp(join(tmpdir(), 'ar-ena-clips-')), srv = await serve(join(here, '..'), PORT, real);
 const browsers = [];
 try {
@@ -455,7 +666,7 @@ try {
   const clips = [[tagged, 'tag.y4m'], [blank, 'blank.y4m']];
   await Promise.all(clips.map(([f, n]) => writeFile(join(dir, n), y4m([f, f], W, H))));
   const flags = n => ['--use-fake-ui-for-media-stream', `--use-file-for-fake-video-capture=${join(dir, n)}`];
-  await Promise.all([['tag.y4m', withTracker], ['blank.y4m', withoutTracker], ['blank.y4m', xrAndTracker]].map(async ([clip, run]) => {
+  await Promise.all([['tag.y4m', withTracker], ['blank.y4m', withoutTracker], ['blank.y4m', xrAndTracker], ['blank.y4m', xrRecovery]].map(async ([clip, run]) => {
     const b = await Browser.open(flags(clip));
     browsers.push(b);
     await run(b, srv);
