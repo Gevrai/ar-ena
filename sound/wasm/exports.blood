@@ -1,0 +1,49 @@
+namespace sound_wasm
+
+// What JavaScript calls; `sound/README.md` describes it. A trap would kill the page, so everything is checked first.
+
+fn text(word: str, mut out: [u8]) -> u32 {
+    let bytes: [u8] = word
+    if bytes.len() <= out.len() {
+        for i in 0..bytes.len() {
+            out[i] = bytes[i]
+        }
+    }
+    bytes.len().to_u32()
+}
+
+/// The samples of a sound of theme number `theme`. Returns how many there are, 0 for a sound or a rate that isn't;
+/// when `out` is too small nothing is written.
+@export("snd_render")
+pub fn snd_render(theme: u32, sound: u32, variant: u32, rate: f32, mut out: [f32]) -> u32 {
+    // Also false for what isn't a number.
+    if !(rate >= 8000.0 && rate <= 96000.0) { return 0 }
+    let x = themes.render(theme, sound, variant, rate)
+    if x.len() <= out.len() {
+        for i in 0..x.len() {
+            out[i] = x[i]
+        }
+    }
+    x.len().to_u32()
+}
+
+/// The key of theme number `k`, and its length; 0 past the last one.
+@export("snd_themes")
+pub fn snd_themes(k: u32, mut out: [u8]) -> u32 {
+    if k.to_u64() >= themes.all().len() { return 0 }
+    text(themes.pick(k).key, mut out)
+}
+
+/// The name of a sound, and in `facts` its number of takes and whether the strength makes it louder. 0 past the last.
+@export("snd_sound")
+pub fn snd_sound(sound: u32, mut name: [u8], mut facts: [u32]) -> u32 {
+    let .Some(a) = themes.about(sound) else { return 0 }
+    if facts.len() < 2 { return 0 }
+    facts[0] = a.variants
+    facts[1] = if a.physical { 1 } else { 0 }
+    text(a.name, mut name)
+}
+
+/// The sound of an event of kind `kind` in minigame `mode`, or 255.
+@export("snd_event")
+pub fn snd_event(mode: u32, kind: u32) -> u32 { themes.sound_of(mode, kind) }

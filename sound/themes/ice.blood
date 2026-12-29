@@ -1,0 +1,31 @@
+namespace themes
+
+// Ice: hard, bright, glassy.
+
+fn ice() -> Theme {
+    Theme {
+        key: "ice",
+        ball: synth.Body { tone: [1.0, 2.32, 4.25, 6.63], gain: [1.0, 0.6, 0.35, 0.18], ring: [0.28, 0.17, 0.09, 0.04] },
+        pitch: 1750.0,
+        click: 6500.0,
+        snap: 0.9,
+        bell: synth.Body { tone: [1.0, 2.01, 3.89, 5.43], gain: [1.0, 0.5, 0.25, 0.12], ring: [0.45, 0.3, 0.16, 0.08] },
+        tune: 1175.0,
+        air: 3600.0,
+        ground: 420.0,
+        roll: 4800.0,
+        narrow: 2.2,
+        own: ice_own,
+    }
+}
+
+fn ice_own(sound: u32, mut s: Vec<synth.Layer>) -> bool {
+    if sound == LAND {
+        // A crack in the ice.
+        synth.strike(mut s, ice().ball, 1100.0, 0.0, 0.6)
+        s.push(synth.Layer { wave: synth.NOISE, freq: 5200.0, pass: synth.ABOVE, grains: 180.0, gain: 0.7, decay: 0.12 })
+        synth.slide(mut s, synth.SINE, 0.0, 600.0, 300.0, 0.6, 0.07)
+        return true
+    }
+    false
+}

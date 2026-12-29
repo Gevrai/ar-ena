@@ -1,0 +1,67 @@
+namespace themes
+
+// Every sound there is. A new one: a constant, a line in `about`, and a neutral version in `neutral.blood`.
+
+pub const ROLL: u32 = 0
+pub const HIT: u32 = 1
+pub const LAND: u32 = 2
+pub const JUMP: u32 = 3
+pub const DASH: u32 = 4
+pub const FALL: u32 = 5
+pub const BACK: u32 = 6
+pub const TICK: u32 = 7
+pub const GO: u32 = 8
+pub const WIN: u32 = 9
+pub const LOSE: u32 = 10
+pub const FUSE: u32 = 11
+pub const BOOM: u32 = 12
+pub const CROWN: u32 = 13
+pub const TAGGED: u32 = 14
+pub const ZOMBIE: u32 = 15
+pub const THROW: u32 = 16
+pub const RING: u32 = 17
+pub const RIM: u32 = 18
+pub const GRAVEL: u32 = 19
+pub const GOAL: u32 = 20
+pub const SAVE: u32 = 21
+pub const POINT: u32 = 22
+pub const SOUNDS: u32 = 23
+
+/// What holds for a sound in every theme. `level` is how loud it sounds (1 the largest number of a sample), so that all
+/// themes are alike; `variants`: so many slightly different takes; `physical`: the event's strength makes it louder.
+pub struct About {
+    pub name: str
+    pub level: f32
+    pub variants: u32 = 1
+    pub physical: bool = false
+}
+
+pub fn about(sound: u32) -> Option<About> {
+    let a = match sound {
+        0 => About { name: "roll", level: 0.07 },
+        1 => About { name: "hit", level: 0.13, variants: 3, physical: true },
+        2 => About { name: "land", level: 0.11, variants: 2, physical: true },
+        3 => About { name: "jump", level: 0.09 },
+        4 => About { name: "dash", level: 0.09 },
+        5 => About { name: "fall", level: 0.13 },
+        6 => About { name: "back", level: 0.1 },
+        7 => About { name: "tick", level: 0.1 },
+        8 => About { name: "go", level: 0.16 },
+        9 => About { name: "win", level: 0.16 },
+        10 => About { name: "lose", level: 0.13 },
+        11 => About { name: "fuse", level: 0.09 },
+        12 => About { name: "boom", level: 0.2 },
+        13 => About { name: "crown", level: 0.13 },
+        14 => About { name: "tagged", level: 0.13 },
+        15 => About { name: "zombie", level: 0.13 },
+        16 => About { name: "throw", level: 0.09, physical: true },
+        17 => About { name: "ring", level: 0.13 },
+        18 => About { name: "rim", level: 0.11, variants: 2, physical: true },
+        19 => About { name: "gravel", level: 0.11, variants: 3, physical: true },
+        20 => About { name: "goal", level: 0.18 },
+        21 => About { name: "save", level: 0.13, variants: 2, physical: true },
+        22 => About { name: "point", level: 0.11 },
+        _ => return .None,
+    }
+    .Some(a)
+}

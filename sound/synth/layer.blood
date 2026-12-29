@@ -1,0 +1,73 @@
+namespace synth
+
+// A sound is a list of layers: a tone or filtered noise with its own start, loudness, pitch and fading. A material is
+// four such tones that ring together when it is struck.
+
+pub const SINE: u32 = 0
+pub const TRIANGLE: u32 = 1
+/// A square with round corners: buzzy, electronic.
+pub const BUZZ: u32 = 2
+pub const NOISE: u32 = 3
+
+/// What the filter of a noise lets through.
+pub const BELOW: u32 = 0
+pub const AROUND: u32 = 1
+pub const ABOVE: u32 = 2
+
+@derive(Copy)
+pub struct Layer {
+    pub wave: u32 = 0
+    /// Begins after so many seconds.
+    pub at: f32 = 0.0
+    pub gain: f32 = 1.0
+    /// Pitch of a tone, or where the filter of a noise is, in Hz.
+    pub freq: f32
+    /// Glides there; 0: stays. After `glide` seconds 63% of the way is done.
+    pub to: f32 = 0.0
+    pub glide: f32 = 0.05
+    pub attack: f32 = 0.001
+    pub hold: f32 = 0.0
+    /// Seconds in which it then fades by 60 dB.
+    pub decay: f32 = 0.1
+    pub pass: u32 = 1
+    pub q: f32 = 1.0
+    /// Sways `rate` times a second: loudness by the share `wobble`, pitch by the share `bend`.
+    pub rate: f32 = 0.0
+    pub wobble: f32 = 0.0
+    pub bend: f32 = 0.0
+    /// Frequency modulation by a tone of `ratio` times the pitch: metallic or electronic.
+    pub fm: f32 = 0.0
+    pub ratio: f32 = 1.0
+    /// A noise in single grains, so many a second: gravel, crackle. 0: smooth.
+    pub grains: f32 = 0.0
+}
+
+/// How a struck thing rings: four tones, as shares of the pitch, their loudness and how long each rings in seconds.
+@derive(Copy)
+pub struct Body {
+    pub tone: [f32; 4]
+    pub gain: [f32; 4]
+    pub ring: [f32; 4]
+}
+
+/// A knock on a body.
+pub fn strike(mut s: Vec<Layer>, b: Body, pitch: f32, at: f32, gain: f32) {
+    for i in 0..4u64 {
+        s.push(Layer { freq: pitch * b.tone[i], at, gain: gain * b.gain[i], decay: b.ring[i] })
+    }
+}
+
+/// A short noise around a pitch: the click of a hit, a breath of air.
+pub fn puff(mut s: Vec<Layer>, at: f32, gain: f32, freq: f32, q: f32, decay: f32) {
+    s.push(Layer { wave: NOISE, at, gain, freq, q, decay })
+}
+
+/// A tone that fades.
+pub fn note(mut s: Vec<Layer>, wave: u32, at: f32, freq: f32, gain: f32, decay: f32) {
+    s.push(Layer { wave, at, freq, gain, attack: 0.003, decay })
+}
+
+/// A tone that glides from one pitch to another.
+pub fn slide(mut s: Vec<Layer>, wave: u32, at: f32, from: f32, to: f32, gain: f32, decay: f32) {
+    s.push(Layer { wave, at, freq: from, to, glide: decay * 0.3, gain, attack: 0.003, decay })
+}
