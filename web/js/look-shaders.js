@@ -1,6 +1,5 @@
 // The shaders that all themes share. A theme adds `paint` and `shine` for its floor, `surface` for its other materials and
 // `spill` for its light on the table; all may use everything in LIGHT. Lengths: the arena's half width is 1, y = 0 is the platform's top.
-import { PATTERN_GLSL } from './skins.js';
 
 const LIGHT = `
   uniform vec3 eye, sunDir, sunCol, skyCol, gndCol; uniform vec3 arena; uniform vec4 hot; uniform float time, dark, high, strength; uniform mat3 frame;
@@ -194,32 +193,111 @@ export const tablePaintFs = own => `#define TABLE
   }`;
 export const TABLE_FS = 'in vec3 p, n, l; in vec2 at; uniform sampler2D floorT; uniform mediump float strength; out mediump vec4 o; void main() { o = texture(floorT, at) * strength; }';
 
-// Balls look alike in every theme; only the light differs. MIRROR draws them upside down in the floor.
+// Balls look alike in every theme; only the light differs. Each is a marble of one of the kinds in look/marbles, whose 16
+// numbers are in `kinds` and whose inside is a layer of `insideT`. All about the inside is worked out in the ball's own space,
+// where its radius is 1, so eye and sun are turned into it here. Marbles with
+// blades have a program of their own (BLADES). MIRROR draws the balls upside down in the floor.
+export const MARBLE = 128; // dots across a picture of the inside, on the outermost of which it is repeated
 export const BALL_VS = `layout(location=0) in vec3 nor; layout(location=1) in vec4 at; layout(location=2) in vec4 q; layout(location=3) in vec4 col; layout(location=4) in vec4 look;
-  uniform mat4 pv; out vec3 n, own, p; flat out vec4 c, l;
+  uniform mat4 pv; uniform vec3 eye, sunDir; uniform float dots; uniform vec4 kinds[64]; out vec3 n, own, p; flat out vec4 c, l, two, how, fine, size; flat out vec3 eyeB, sunB;
+  vec3 back(vec3 v) { return v + 2. * cross(-q.xyz, cross(-q.xyz, v) + q.w * v); }
   void main() { own = nor; n = nor + 2. * cross(q.xyz, cross(q.xyz, nor) + q.w * nor); p = at.xyz + n * at.w; c = col; l = look;
+    int k = int(look.w + .5) * 4; two = kinds[k]; how = kinds[k + 2]; fine = kinds[k + 3];
+    vec4 other = kinds[k + 1]; if (dot(abs(sqrt(two.rgb) - sqrt(col.rgb)), vec3(1)) < .75) two.rgb = other.rgb; // too much like the player's own colour
+    vec4 middle = pv * vec4(at.xyz, 1.); float wide = max(1., at.w * dots / middle.w), m = wide / ${MARBLE / 2 - 1}.; // the radius in dots of the screen, and those for a dot of the picture
+    size = vec4(1. / wide, max(0., -log2(m)), other.a > .5 ? clamp(7. * m, 1., 12.) : 1., 1. / at.w);
+    vec3 from = eye;
   #ifdef MIRROR
-    gl_Position = pv * vec4(p.x, -p.y, p.z, 1.);
+    from.y = -eye.y; gl_Position = pv * vec4(p.x, -p.y, p.z, 1.);
   #else
     gl_Position = pv * vec4(p, 1.);
   #endif
+    eyeB = back((from - at.xyz) / at.w); sunB = back(sunDir);
   }`;
 export const BALL_FS = `#define BALL
-  in vec3 n, own, p; flat in vec4 c, l; out vec4 o; uniform vec3 bounce; uniform float mirror;
+  in vec3 n, own, p; flat in vec4 c, l, two, how, fine, size; flat in vec3 eyeB, sunB; out vec4 o; uniform vec3 bounce; uniform float mirror; uniform mediump sampler2DArray insideT;
   ${LIGHT}
-  ${PATTERN_GLSL}
-  void main() {
-    vec3 N = normalize(n), v = normalize(eye - p), O = normalize(own);
-    #ifdef MIRROR
-      vec3 q0 = vec3(p.x, -p.y, p.z), h = eye + (q0 - eye) * eye.y / (eye.y - q0.y); float inside = step(edge(h.xz), -.01); v = normalize(vec3(eye.x, -eye.y, eye.z) - p);
+  #if LEVEL > 0 && !defined(MIRROR)
+  #define RICH
+  #endif
+  #ifdef BLADES
+  // One blade around the upright axis, laid over or under those before it. near: how far away the nearest one was.
+  void blade(vec3 P, vec3 d, vec2 u, float odd, inout vec4 all, inout float near) {
+    vec2 across = vec2(-u.y, u.x); float slant = dot(d.xz, across), away = dot(P.xz, across); slant += slant < 0. ? -1e-3 : 1e-3;
+    float t = -away / slant, r = dot(P.xz + d.xz * t, u);
+    #ifdef RICH
+    t = (how.z * r * abs(r) - away) / slant; r = dot(P.xz + d.xz * t, u); // it bends
     #endif
-    float d = marked(int(l.w + .5), O), mark = clamp(.5 + d / max(fwidth(d), 1e-4), 0., 1.);
-    vec3 k = mix(c.rgb * 1.1 + .01, l.x > .5 ? vec3(.97) : c.rgb * .1 + .004, mark), q = reflect(-v, N);
-    if (l.z > .5) k = mix(vec3(.42, .46, .52) + .45 * smoothstep(.1, .9, dot(q, sunDir)), c.rgb, mark * .85); // heavy: a steel shell, the colour stays in the bands
-    vec3 r = lit(k, N, sun(p, N), mix(.5, 1., smoothstep(-1., .7, N.y))) + sunCol * window(q) * .5 + fres(N, v) * skyCol * .6 + k * .1 + (k + .05) * bounce * smoothstep(.2, -1., N.y) * 2. + l.y;
+    float y = (P.y + d.y * t) / .8, w = (odd > .5 ? .42 : .6) * (1. - y * y), a = clamp(min(r + .04 - .04 * odd, w - r) * max(abs(slant), .1) / size.x + .5, 0., 1.);
+    if (a <= 0.) return;
+    vec3 k = (odd > .5 ? mix(two.rgb, c.rgb, .25) : c.rgb) * (.75 + .8 * r + .3 * abs(dot(across, sunB.xz)));
+    #ifdef RICH
+    k *= 1. + .13 * sin(r * 34. + y * 5.);
+    #endif
+    if (t < near) { near = t; all = vec4(mix(all.rgb, k, a), max(all.a, a)); } else all = vec4(mix(k, all.rgb, all.a), max(all.a, a));
+  }
+  #else
+  // The picture of the inside in a direction: second colour, white, shade, how solid.
+  vec4 inside(vec3 d) {
+    d /= abs(d.x) + abs(d.y) + abs(d.z); vec2 u = d.y >= 0. ? d.xz : (1. - abs(d.zx)) * vec2(d.x < 0. ? -1. : 1., d.z < 0. ? -1. : 1.);
+    vec4 t = textureLod(insideT, vec3(u * ${(0.5 - 1 / MARBLE).toFixed(5)} + .5, l.w), size.y);
+    t.rga = clamp((t.rga - .5) * size.z + .5, 0., 1.); return t;
+  }
+  // White takes on some of the player's colour, which has to be clear at a glance.
+  vec3 dyed(vec4 t) { return mix(mix(c.rgb, two.rgb, t.r) * t.b * 2., .7 + .25 * c.rgb, t.g); }
+  #endif
+  void main() {
+    float one = inversesqrt(dot(own, own)); vec3 O = own * one, N = n * one, V = eyeB - O; one = inversesqrt(dot(V, V)); V *= one; one *= size.w; vec3 v = (eye - p) * one; // both spaces have the same lengths
+    #ifdef MIRROR
+      vec3 q0 = vec3(p.x, -p.y, p.z), h = eye + (q0 - eye) * eye.y / (eye.y - q0.y); float under = step(edge(h.xz), -.01); v = (vec3(eye.x, -eye.y, eye.z) - p) * one;
+    #endif
+    // Glass bends the look once, towards the middle: P is where it comes closest to that.
+    float nv = max(dot(O, V), 0.);
+    #if LEVEL > 0
+    vec3 d = refract(-V, O, .66), P = O - d * dot(O, d);
+    #else // the same place, without turning the look
+    vec3 d = -V, P = (O - V * nv) * .66;
+    #endif
+    vec3 q = 2. * nv * N - v, k; vec4 t = vec4(0., 0., .5, 1.);
+    float s = sun(p, N), a = mix(.5, 1., smoothstep(-1., .7, N.y)), caught = 0.;
+    vec3 clear = mix(vec3(.62, .72, .7), c.rgb, fine.w);
+    if (two.a > .5) { caught = max(0., -1.5 * dot(P, sunB)); caught *= caught * caught; } // the sun, gathered at the far side
+    #ifdef BLADES
+      vec4 all = vec4(0.); float near = 9.;
+      vec2 step1 = how.y < 2.5 ? vec2(-1., 0.) : how.y < 3.5 ? vec2(-.5, .866) : vec2(0., 1.), u = vec2(1., 0.);
+      blade(P, d, u, 0., all, near); u = step1; blade(P, d, u, how.w, all, near);
+      if (how.y > 2.5) { u = vec2(u.x * step1.x - u.y * step1.y, u.x * step1.y + u.y * step1.x); blade(P, d, u, 0., all, near); }
+      if (how.y > 3.5) blade(P, d, vec2(0., -1.), how.w, all, near);
+      k = all.rgb; t.a = all.a;
+    #else
+      float far = sqrt(max(0., how.x * how.x - dot(P, P)));
+      t = inside(how.x < 1. ? P - d * far : O); k = dyed(t);
+      #ifdef RICH
+      if (two.a > .5) { vec4 w = inside(P + d * far); clear = mix(clear, dyed(w) * .7, w.a); }
+      k += t.g * fine.z * (sin(dot(V, vec3(31., 47., 39.)) + dot(floor(P * 9.), vec3(5., 9., 7.))) * .9 + .3);
+      #endif
+    #endif
+    #if defined(RICH) && !defined(BLADES)
+    vec3 shine = .5 + .5 * cos(6.2832 * (vec3(0., .33, .67) + t.b * 1.4 + nv * 1.5));
+    if (fine.x > 0.) k = mix(k, (k + .12) * (.35 + 1.9 * shine * shine), fine.x * .6);
+    #endif
+    float rim = 1. - nv; rim *= rim; float to = max(0., dot(N, sunDir));
+    vec3 body = clear * (skyCol * .6 * a + sunCol * (.2 + .16 * to + 2.2 * caught) * mix(.45, 1., s)), r = two.a > .5 ? k * (skyCol * .65 * a + sunCol * (.4 + .35 * to + .5 * caught) * mix(.45, 1., s)) : lit(k, N, s, a);
+    if (two.a > .5) r = mix(body, r, t.a);
+    float sunny = dot(q, sunDir);
+    #ifndef BLADES
+    if (fine.y > .5) r = ((k * .93 + .04) * mix(.22 + .6 * smoothstep(.1, .9, -q.y), 1.3 - .6 * q.y, smoothstep(-.3, .15, q.y)) + .3 * smoothstep(.7, 1., sunny)) * (skyCol * .7 + sunCol * .6 * mix(.5, 1., s)); // the room in it: floor, a dark horizon, sky
+    #endif
+    float edgeW = size.x * 1.5;
+    if (l.z > .5) { // heavy: a cage of steel, the marble stays to be seen in its windows
+      vec3 g = abs(O); float cage = 1. - smoothstep(-edgeW, edgeW, max(max(g.x, g.y), g.z) - .84);
+      r = mix(r, lit(vec3(.3, .34, .4) + .5 * smoothstep(.1, .9, sunny), N, s, a), cage);
+    }
+    r += sunCol * window(q) * .6 + rim * rim * skyCol * .7 + k * .08 + (k + .05) * bounce * smoothstep(.2, -1., N.y) * 2. + l.y;
+    if (l.x > .5) r = mix(r, vec3(1.), .95 - .95 * smoothstep(.5 - edgeW, .5 + edgeW, nv)); // the own one: a white rim
     o = vec4(done(r), 1.) * strength * c.a;
     #ifdef MIRROR
-      o *= mirror * inside * exp(-p.y * 2.2);
+      o *= mirror * under * exp(-p.y * 2.2);
     #endif
   }`;
 

@@ -3,31 +3,20 @@
 import { Minigames } from './choice.js';
 import { wordsOf } from './sides.js';
 import { TeamRow, known, mark } from './teams.js';
-import { COLOR_NAMES, PATTERN_NAMES, css } from './skins.js';
+import { Picker } from './picker.js';
 
 const $ = id => document.getElementById(id);
 const text = (e, t) => { if (e.textContent !== t) e.textContent = t; };
 const LEVELS = ['easy', 'medium', 'hard'];
-const PICTURE = 76; // pixels of a picture
 
 export class Lobby {
-  // act: {wish(what), set(what: of the minigame or the arena, choice.js), skin({color or pattern}), pictures(color, size),
+  // act: {wish(what), set(what: of the minigame or the arena, choice.js), skin({color or pattern}), pictures (picker.js),
   // night: the Night of night.js, sizing(on): the panel for the arena's size}
   constructor(act) {
     this.act = act;
     this.tab = '';
-    this.strips = {};
     document.querySelectorAll('#tabs button').forEach(b => { b.onclick = () => this.open(this.tab === b.dataset.tab ? '' : b.dataset.tab); });
-    const cells = (box, names, what, inside) => names.map((name, i) => {
-      const b = document.createElement('button');
-      b.append(inside(i));
-      b.onclick = () => act.skin({ [what]: i });
-      box.append(b);
-      return b;
-    });
-    this.colorCells = cells($('colors'), COLOR_NAMES, 'color', i => { const e = document.createElement('i'); e.style.background = css(i); return e; });
-    this.patternCells = cells($('patterns'), PATTERN_NAMES, 'pattern', () => { const c = document.createElement('canvas'); c.width = c.height = PICTURE; return c; });
-    this.patternCells.forEach((b, i) => b.setAttribute('aria-label', PATTERN_NAMES[i]));
+    this.picker = new Picker($('colors'), $('patterns'), act.pictures, act.skin);
     $('startRound').onclick = () => act.wish({ start: true });
     this.teams = new TeamRow($('teamRow'), team => act.wish({ team }), () => act.wish({ mix: true }));
     $('roomFewer').onclick = () => this.change({ bots: this.bots - 1 });
@@ -128,9 +117,8 @@ export class Lobby {
     if (this.tab === 'people') {
       $('people').textContent = '';
       for (const p of room.players) {
-        const row = document.createElement('div'), name = document.createElement('span'), more = document.createElement('small'), c = document.createElement('canvas');
-        c.width = c.height = PICTURE;
-        this.picture(c, p.color, p.pattern);
+        const row = document.createElement('div'), name = document.createElement('span'), more = document.createElement('small'), c = this.act.pictures.canvas();
+        this.act.pictures.put(c, p.color, p.pattern);
         name.textContent = p.name; // never as HTML
         name.dir = 'auto';
         more.textContent = [p.slot === game.me ? 'you' : '', p.slot === room.host ? 'host' : '', p.bot ? LEVELS[p.bot - 1] : '', p.here ? '' : 'away'].filter(Boolean).join(', ');
@@ -143,9 +131,7 @@ export class Lobby {
     }
     if (this.tab === 'skin') {
       const taken = new Map(room.players.filter(p => !p.bot && p.slot !== game.me).map(p => [p.color, p.name])); // bots step back
-      this.colorCells.forEach((b, i) => { b.disabled = taken.has(i); b.setAttribute('aria-pressed', String(i === this.color)); b.setAttribute('aria-label', COLOR_NAMES[i] + (taken.has(i) ? ', taken by ' + taken.get(i) : '')); });
-      this.patternCells.forEach((b, i) => { b.setAttribute('aria-pressed', String(i === this.pattern)); });
-      if (this.painted !== this.color) { this.painted = this.color; this.patternCells.forEach((b, i) => this.picture(b.firstChild, this.color, i)); }
+      this.picker.show(this.color, this.pattern, taken);
     }
   }
 
@@ -157,12 +143,5 @@ export class Lobby {
     $('livesFewer').disabled = this.lives <= 1; $('livesMore').disabled = this.lives >= 9;
     $('livesRow').hidden = this.about.score !== 'lives';
     this.games.show(this.game.modes, this.game.room);
-  }
-
-  // The skin as the arena draws it.
-  picture(canvas, color, pattern) {
-    const strip = this.strips[color] = this.strips[color] || this.act.pictures(color, PICTURE), c = canvas.getContext('2d');
-    c.clearRect(0, 0, PICTURE, PICTURE);
-    c.putImageData(strip, -pattern * PICTURE, 0);
   }
 }

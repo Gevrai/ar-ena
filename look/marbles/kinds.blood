@@ -1,0 +1,120 @@
+namespace marbles
+
+// The kinds. Their places in the list are their numbers in messages and in what phones remember: put a new one in the place
+// of an old one.
+
+pub fn all() -> Vec<Marble> {
+    [
+        Marble { name: "Cat's eye", inside: plain, glass: true, vanes: 3, bend: 0.5, tint: 0.7 },
+        Marble { name: "Two-colour cat's eye", inside: plain, glass: true, vanes: 4, bend: 0.35, turns: true, tint: 0.7 },
+        Marble { name: "Bubbles", glass: true, deep: 0.72, inside: bubbles },
+        Marble { name: "Corkscrew", inside: corkscrew },
+        Marble { name: "Ribbon", inside: plain, glass: true, vanes: 2, bend: 0.9, turns: true, tint: 0.9 },
+        Marble { name: "Swirl", inside: swirl },
+        Marble { name: "Oil slick", inside: slick, crisp: false, shimmer: 0.42 },
+        Marble { name: "Pearl", inside: pearl, crisp: false, shimmer: 0.2 },
+        Marble { name: "Speckled", inside: speckled },
+        Marble { name: "Galaxy", second: shape.color(0x0a0c2c), deep: 0.8, inside: galaxy, crisp: false, sparkle: 1.0 },
+        Marble { name: "Moonstone", glass: true, deep: 0.8, inside: moonstone, crisp: false },
+        Marble { name: "Tiger", second: shape.color(0x140c08), other: shape.WHITE, inside: tiger },
+        Marble { name: "Beach ball", second: shape.color(0xffd21f), other: shape.color(0x1f6fe0), inside: beach },
+        Marble { name: "Steel", second: shape.color(0x14161c), inside: steel, metal: 1.0 },
+        Marble { name: "Lace", glass: true, deep: 0.78, inside: lace },
+        Marble { name: "Crackle", glass: true, deep: 0.9, inside: crackle, sparkle: 0.6 },
+    ]
+}
+
+fn bubbles(p: shape.Point) -> Spot {
+    let d = most(dots(p, 2.3, 0.36, 5), dots(p, 4.5, 0.38, 9))
+    let skin = cut(0.028 - std.f32.abs(d - 0.028))
+    let light = cut(d - 0.1)
+    Spot { white: most(skin, light), solid: most(most(skin, light), 0.3 * cut(d)), shade: 0.8 }
+}
+
+/// One band that winds from pole to pole, with a thin line of dark at its side.
+fn corkscrew(p: shape.Point) -> Spot {
+    let turn = around(p) - 4.2 * p.y
+    let r = wide(p) * 0.32
+    let d = (std.f32.cos(turn) - 0.55) * most(r, 0.1)
+    Spot { second: cut(d), shade: 0.5 - 0.22 * cut(0.03 - std.f32.abs(d + 0.05)) }
+}
+
+/// Glass stirred while it was hot.
+fn swirl(p: shape.Point) -> Spot {
+    let pull = cloud(p.times(1.3), 3) * 7.0 + cloud(shape.at(p.x * 1.1, p.y * 3.0, p.z * 1.1), 17) * 5.0
+    let v = std.f32.sin(p.y * 4.5 + p.x * 2.0 + pull)
+    let w = std.f32.sin(p.y * 7.0 - p.z * 2.0 + pull * 1.7)
+    Spot { white: cut((v - 0.6) * 0.17), shade: 0.5 - 0.27 * cut((w - 0.72) * 0.12) }
+}
+
+fn slick(p: shape.Point) -> Spot {
+    let v = cloud(p.times(1.6).plus(shape.at(cloud(p.times(1.4), 5) * 2.4, 0.0, 0.0)), 7)
+    Spot { shade: 0.1 + 0.75 * std.f32.clamp((v - 0.2) * 1.6, 0.0, 1.0) }
+}
+
+fn pearl(p: shape.Point) -> Spot {
+    let v = cloud(shape.at(p.x * 1.2, p.y * 3.0, p.z * 1.2).plus(shape.at(0.0, cloud(p.times(1.5), 5) * 2.0, 0.0)), 13)
+    let k = std.f32.clamp((v - 0.42) * 4.0, 0.0, 1.0)
+    Spot { white: 0.05 + 0.33 * k, shade: 0.45 + 0.15 * k }
+}
+
+fn speckled(p: shape.Point) -> Spot {
+    let white = cut(dots(p, 2.6, 0.42, 3))
+    let dark = cut(dots(p, 3.4, 0.4, 21))
+    Spot { white, shade: 0.5 - 0.42 * dark * (1.0 - white) }
+}
+
+fn galaxy(p: shape.Point) -> Spot {
+    let v = cloud(p.times(1.5).plus(shape.at(0.0, cloud(p.times(1.7), 31) * 2.4, 0.0)), 7)
+    let star = most(dots(p, 4.0, 0.16, 5) * 22.0, dots(p, 7.5, 0.2, 6) * 30.0)
+    Spot { second: std.f32.clamp((0.5 - v) * 5.0, 0.0, 0.94), white: std.f32.clamp(star, 0.0, 1.0), shade: 0.35 + 0.6 * std.f32.clamp((v - 0.45) * 3.5, 0.0, 1.0) }
+}
+
+fn moonstone(p: shape.Point) -> Spot {
+    let k = std.f32.clamp((cloud(p.times(1.3).plus(shape.at(0.0, cloud(p.times(1.6), 3) * 2.0, 0.0)), 9) - 0.42) * 3.0, 0.0, 1.0)
+    Spot { white: 0.55 * k, solid: 0.15 + 0.6 * k, shade: 0.6 }
+}
+
+/// Stripes across, pointed at their ends.
+fn tiger(p: shape.Point) -> Spot {
+    let v = p.y * 9.0 + (cloud(p.times(1.6), 5) - 0.5) * 7.0
+    let long = 0.75 * std.f32.cos(around(p) * 2.0 + 2.0 * (bump(shape.at(0.0, p.y * 3.0, 0.0), 3) - 0.5))
+    Spot { second: cut((std.f32.sin(v) * 0.8 - 0.12 + long * 0.45) * 0.13) }
+}
+
+/// Six pieces: every other one in the player's colour, wider than white and the second colour between.
+fn beach(p: shape.Point) -> Spot {
+    let a = around(p)
+    let third = std.f32.TAU / 3.0
+    let k = std.f32.floor((a + std.f32.PI) / third)
+    let d = (0.29 - std.f32.abs(a + std.f32.PI - (k + 0.5) * third)) * wide(p)
+    let cap = wide(p) - 0.2
+    let on = cut(std.f32.min(d, cap))
+    let yellow = k == 1.0
+    Spot { second: if yellow { on } else { 0.0 }, white: if yellow { 1.0 - cut(cap) } else { most(on, 1.0 - cut(cap)) } }
+}
+
+/// Polished, with two grooves and fine scratches, so that one sees it roll.
+fn steel(p: shape.Point) -> Spot {
+    let groove = 0.045 - std.f32.min(std.f32.abs(p.y), std.f32.abs(p.x * 0.8 + p.z * 0.6))
+    Spot { second: 0.85 * cut(groove), shade: 0.42 + 0.16 * bump(shape.at(p.x * 3.0, p.y * 24.0, p.z * 3.0), 3) }
+}
+
+fn line(x: f32, r: f32) -> f32 { std.f32.abs(std.f32.sin(x)) * r / 2.4 }
+
+/// Threads that cross each other around the core.
+fn lace(p: shape.Point) -> Spot {
+    let a = around(p)
+    let r = wide(p)
+    let d = 0.05 - std.f32.min(line(2.0 * a + 3.0 * p.y, r), line(2.0 * a - 3.0 * p.y, r))
+    let k = cut(most(d, 0.1 - r))
+    Spot { white: k, solid: k }
+}
+
+/// Glass that was dropped into cold water: fine cracks that catch the light.
+fn crackle(p: shape.Point) -> Spot {
+    let big = near(p.times(1.9), 3)
+    let small = near(p.times(3.6), 8)
+    let k = cut(most((0.03 - (big.second - big.first) * 0.5), (0.0 - (small.second - small.first) * 0.3)))
+    Spot { white: k, solid: 0.85 * k, shade: 0.4 + 0.2 * big.own }
+}

@@ -158,3 +158,33 @@ pub fn lk_picture(theme: u32, size: u32, from: u32, mut out: [u8]) -> u32 {
     let .Some(t) = themes.find(theme) else { return 0 }
     shape.paint(t.tile, size, from, mut out)
 }
+
+/// The name of a kind of marble. Returns the length, also when it doesn't fit; 0 for a kind that doesn't exist.
+@export("lk_marble_name")
+pub fn lk_marble_name(kind: u32, mut out: [u8]) -> u32 {
+    let list = marbles.all()
+    if kind.to_u64() >= list.len() { return 0 }
+    let bytes: [u8] = list[kind.to_u64()].name
+    if bytes.len() <= out.len() {
+        for i in 0..bytes.len() {
+            out[i] = bytes[i]
+        }
+    }
+    bytes.len().to_u32()
+}
+
+/// 16 numbers of a kind of marble (`Marble.numbers`), for the shader of the balls.
+@export("lk_marble_numbers")
+pub fn lk_marble_numbers(kind: u32, mut out: [f32]) -> u32 {
+    let list = marbles.all()
+    if kind.to_u64() >= list.len() || out.len() < marbles.NUMBERS { return 0 }
+    let numbers = list[kind.to_u64()].numbers()
+    for i in 0..marbles.NUMBERS {
+        out[i] = numbers[i]
+    }
+    marbles.NUMBERS.to_u32()
+}
+
+/// What is inside a kind of marble, `size` rows of `size` dots with 4 bytes. Returns how many rows were filled.
+@export("lk_marble")
+pub fn lk_marble(kind: u32, size: u32, mut out: [u8]) -> u32 { marbles.paint(kind, size, mut out) }

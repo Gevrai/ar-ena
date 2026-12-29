@@ -1,10 +1,11 @@
 # look
 
-How the arena looks: themes, in Blood. Blood builds the models and calculates the surfaces; JavaScript (`web/js/look.js`)
+How the arena and the balls look: themes and marbles, in Blood. Blood builds the models and calculates the surfaces; JavaScript (`web/js/look.js`)
 only hands the bytes to WebGL; shaders are GLSL.
 
 - `shape/`, a package that knows no theme: a mesh builder (`lathe`, `prism`, `box`, `ball`, `tube`, `card`, and `sweep`,
   `bar`, `cap` along an edge) and calculated surfaces (`Grain`, `Chance`).
+- `marbles/`: the balls, 16 kinds of marble. `kinds.blood` is the list, `pattern.blood` what their pictures are made of.
 - `themes/`: one file for each theme, the list of them (`theme.blood`), plain shapes for all kinds of things (`plain.blood`).
 - `wasm/`: the exports. `./build.sh` writes `web/wasm/look.wasm`; `blood test` tests `shape`.
 
@@ -65,7 +66,7 @@ vec3 spill(vec2 p) { return vec3(0.); }
 - **Detail**: `m.pick(weak phone, normal, strong)` for the number of sides.
 - **In the shader**: `p` place, `c` colour, `e` extra number, `N` normal, `v` to the eye; `tile(p)`, `grain(p)`, `sun(p, N)`,
   `open(p)`, `lit(colour, N, sun, open)`, `window(r)`, `fres(N, v)`, `edge(p.xz)`, `S(colour)`, `dark`, `time`.
-- Balls, names, ring and arrow are drawn the same in all themes; a theme gives only `mirror` and `bounce`.
+- Balls (below, "How to add a kind of marble"), names, ring and arrow are drawn the same in all themes; a theme gives only `mirror` and `bounce`.
 - **Builders** (`m.ink(colour, material, extra)` first): `prism(outline, x, z, shape.Block { low, high, bevel, side })`,
   `box(foot, size, bevel)`, `lathe([shape.ring(radius, y)], around, dents)`, `ball(middle, radius, around, dents)`,
   `tube(points, from, to, sides)`, `card(outline, thick, edge colour)` (upright, facing z, the outline may have dents),
@@ -87,6 +88,29 @@ vec3 spill(vec2 p) { return vec3(0.); }
   Stored normals must agree with the winding. Behind the far edge only what reaches above about `-distance` is seen.
 - **Pictures**: the settings are the names of the controls in `look.html` (`theme`, `long`, `corner`, `things` as listed
   there, `dark`, `shrink`, `walls`, `balls`, `size`), and `yaw`, `pitch`, `dist`, `room` (metres), `aim`, `wide`.
+
+## How to add a kind of marble
+One entry in `all()` of `marbles/kinds.blood`. There are always 16, and the place in the list is the number in messages and in
+what phones remember: so a new kind takes the place of an old one. Then `./build.sh`, `blood test`, and look at it.
+
+```blood
+Marble { name: "Belt", inside: belt },
+
+fn belt(p: shape.Point) -> Spot { Spot { white: cut(0.25 - std.f32.abs(p.y)) } }
+```
+
+- `inside` gets a direction from the middle (length 1) and says how much of the **second** colour and of **white** is there, the
+  **shade** (0.5: as it is) and how **solid** it is. The rest is the player's colour, which has to fill most of the ball; a test
+  counts at least 55 of 100. It is painted once into a small picture in the worker, so it may be rich.
+- `cut(d)`: 1 where `d` (in radii) is above 0, with an edge that the shader makes sharp at every size. For clouds, which have no
+  edge, set `crisp: false`. Also there: `cloud`, `bump`, `dots`, `near` (cells), `around`, `wide`.
+- `glass: true`: one sees through what isn't solid, down to the far side of the picture, and the sun makes a patch of light in the
+  shadow. `deep` (0.7 to 1) is how far from the middle the picture lies; the shader bends the look, so it moves against the surface.
+- `vanes: 2` to `4` are blades around the upright axis instead of a picture (`inside: plain`), with `bend`; `turns` gives every
+  other one the second colour.
+- `second` is replaced by `other` for a player whose own colour is too much like it. `shimmer`, `sparkle`, `metal`: 0 to 1.
+- Rolling has to show from every side: no kind without marks.
+- The own ball has a white rim, whatever its kind; a heavy one a cage of steel. `BALL_FS` in `look-shaders.js` does that.
 
 ## What it costs
 Pixels cost, not triangles or draw calls: the arena fills most of the picture, and phones have many pixels. So:
@@ -114,7 +138,7 @@ Pixels cost, not triangles or draw calls: the arena fills most of the picture, a
 ```js
 const look = new Look(gl, { theme: 'wood' });   // level: 0 to 2 to begin with, else as this phone had it; fixed: true keeps it
 look.theme('ice', 'wood');                      // the first of these that there is, or neon; built beside, shown when it is ready
-look.look(slot, name, color, pattern); look.event(e, now); look.leave(now, ms, draw); look.clear();
+look.look(slot, name, color, pattern /* the kind of marble */); look.event(e, now); look.leave(now, ms, draw); look.clear();
 look.draw(proj, view, strength, metres, g, me, now, aim, { things, n, walls, dark, scores, phones, page, hand, port });
 ```
 
@@ -145,7 +169,8 @@ look.draw(proj, view, strength, metres, g, me, now, aim, { things, n, walls, dar
 ## Between Blood and WebGL
 `lk_build_in(theme, wide, long, corner, detail, room)` and `lk_thing(theme, kind, detail)` give a handle, 0 for junk; `lk_build` is
 the first without `room`, for an arena with `wide` 1. `lk_sizes`, `lk_corners`, `lk_indices`, `lk_effects` read it, `lk_close` ends it. `lk_picture` paints
-rows of a surface, `lk_text` and `lk_numbers` give the rest of a theme. A corner has 24 bytes (`shape/mesh.blood`): its place
+rows of a surface, `lk_text` and `lk_numbers` give the rest of a theme. `lk_marble_name`,
+`lk_marble_numbers` and `lk_marble` give a kind of marble: 0 for one that doesn't exist. A corner has 24 bytes (`shape/mesh.blood`): its place
 on the edge, an offset, a share of the height, normal, material, colour. `PLACE` in `look-shaders.js` puts it together.
 
 An arena with 2 to 5 sides needs three things: another way around in `Arena.edge`, another `edge()` and another place in the

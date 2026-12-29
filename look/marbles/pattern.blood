@@ -1,0 +1,77 @@
+namespace marbles
+
+// What the pictures are made of. Places are directions from a marble's middle, of length 1.
+
+/// How far an edge is spread, so that the shader can make it sharp again at any size: in radii.
+const SPREAD: f32 = 0.16
+
+/// 1 inside, 0 outside, where `d` is how far inside a place lies, in radii.
+fn cut(d: f32) -> f32 { std.f32.clamp(0.5 + d / SPREAD, 0.0, 1.0) }
+
+fn most(a: f32, b: f32) -> f32 { std.f32.max(a, b) }
+
+fn soft(t: f32) -> f32 { t * t * (3.0 - 2.0 * t) }
+
+@overflow(wrap)
+fn row(x: u32, y: u32, key: u32, f: f32) -> f32 { std.f32.lerp(shape.hash(x, y, key), shape.hash(x + 1, y, key), f) }
+
+/// Smooth chance in space, 0 to 1: bumps of size 1.
+@overflow(wrap)
+fn bump(p: shape.Point, seed: u32) -> f32 {
+    let q = p.plus(shape.at(64.0, 64.0, 64.0))
+    let x = q.x.to_u32()
+    let y = q.y.to_u32()
+    let z = q.z.to_u32()
+    let fx = soft(q.x - x.to_f32())
+    let fy = soft(q.y - y.to_f32())
+    let fz = soft(q.z - z.to_f32())
+    let key = seed + z * 131
+    let low = std.f32.lerp(row(x, y, key, fx), row(x, y + 1, key, fx), fy)
+    std.f32.lerp(low, std.f32.lerp(row(x, y, key + 131, fx), row(x, y + 1, key + 131, fx), fy), fz)
+}
+
+/// Clouds, 0 to 1: bumps with smaller ones on them.
+fn cloud(p: shape.Point, seed: u32) -> f32 {
+    bump(p, seed) * 0.6 + bump(p.times(2.1), seed + 1) * 0.27 + bump(p.times(4.3), seed + 2) * 0.13
+}
+
+/// The nearest of many points strewn in cells of size 1, the one after it, and a number from 0 to 1 that belongs to it.
+@derive(Copy)
+struct Near {
+    first: f32
+    second: f32
+    own: f32
+}
+
+@overflow(wrap)
+fn near(p: shape.Point, seed: u32) -> Near {
+    let q = p.plus(shape.at(64.0, 64.0, 64.0))
+    let n = Near { first: 9.0, second: 9.0, own: 0.0 }
+    for i in 0u32..27 {
+        let x = q.x.to_u32() + i % 3 - 1
+        let y = q.y.to_u32() + i / 3 % 3 - 1
+        let z = q.z.to_u32() + i / 9 - 1
+        let key = seed + z * 131
+        let at = shape.at(x.to_f32() + shape.hash(x, y, key), y.to_f32() + shape.hash(x, y, key + 7), z.to_f32() + shape.hash(x, y, key + 13))
+        let to = at.minus(q)
+        let far = std.f32.sqrt(to.dot(to))
+        if far < n.first {
+            n = Near { first: far, second: n.first, own: shape.hash(x, y, key + 29) }
+        } else if far < n.second {
+            n.second = far
+        }
+    }
+    n
+}
+
+/// Round dots, `many` to a radius, each up to `large` of its cell: how far inside of one a place lies, in radii.
+fn dots(p: shape.Point, many: f32, large: f32, seed: u32) -> f32 {
+    let n = near(p.times(many), seed)
+    (large * (0.35 + 0.65 * n.own) - n.first) / many
+}
+
+/// The angle around the upright axis.
+fn around(p: shape.Point) -> f32 { std.f32.atan2(p.z, p.x) }
+
+/// How far from the upright axis.
+fn wide(p: shape.Point) -> f32 { std.f32.hypot(p.x, p.z) }

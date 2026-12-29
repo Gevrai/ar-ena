@@ -10,6 +10,7 @@ import { mul } from './mat.js';
 import { pageOf, optionOf } from './modes/list.js';
 import { RemoteGame } from './remote.js';
 import { Lobby } from './lobby.js';
+import { Picker, Pictures } from './picker.js';
 import { Night } from './night.js';
 import { TeamRow } from './teams.js';
 import { wordCss } from './skins.js';
@@ -101,7 +102,11 @@ export class GameScreen {
     $('figures').checked = load('figures', true);
     $('figures').onchange = () => save('figures', $('figures').checked);
     this.night = new Night({ wish: w => this.remote.wish(w), build: () => this.lobby.open('night'), close: () => this.lobby.open(''), still: () => this.still });
-    this.lobby = new Lobby({ wish: w => this.remote.wish(w), set, skin: w => this.dress(w), pictures: (c, size) => this.drawing.pictures(c, size), night: this.night, sizing: on => this.sizing(on) });
+    this.pictures = new Pictures((c, size) => this.drawing.pictures(c, size));
+    this.lobby = new Lobby({ wish: w => this.remote.wish(w), set, skin: w => this.dress(w), pictures: this.pictures, night: this.night, sizing: on => this.sizing(on) });
+    this.soloSkin = new Picker($('soloColors'), $('soloPatterns'), this.pictures, w => this.dress(w));
+    this.drawing.marbles().then(names => { for (const p of [this.lobby.picker, this.soloSkin]) p.named(names); }).catch(() => {});
+    this.drawing.onmarbles = () => { this.pictures.forget(); if (this.remote && this.remote.room && this.lobby.tab) this.lobby.draw(); else if (!$('soloSheet').hidden) this.soloSkin.show(this.skin.color, this.skin.pattern); };
     this.soloTeam = new TeamRow($('soloTeams'), team => { this.local.join(team); save('team', team); this.shown = ''; });
     document.addEventListener('visibilitychange', () => { if (this.remote) { if (document.hidden) this.remote.sleep(); else this.remote.wake(); } });
     $('left').onchange = () => { save('left', $('left').checked); this.hand($('left').checked); };
@@ -248,7 +253,7 @@ export class GameScreen {
     return [Math.min(0.4, bar / h), Math.min(0.5, 1 - ($('arenaSheet').getBoundingClientRect().top - 24) / h)];
   }
 
-  choosing(on) { $('soloSheet').hidden = !on; $('choose').setAttribute('aria-expanded', String(on)); $('card').classList.toggle('choosing', on); if (on) this.panels(); }
+  choosing(on) { $('soloSheet').hidden = !on; $('choose').setAttribute('aria-expanded', String(on)); $('card').classList.toggle('choosing', on); if (on) { this.panels(); this.soloSkin.show(this.skin.color, this.skin.pattern); } }
 
   // Without AR: from where this player looks, in radians around the table. Where the minigame doesn't mind, and while the size
   // is being set, X lies across the screen.
@@ -316,7 +321,7 @@ export class GameScreen {
   }
 
   // Remembered as wished; if somebody else was faster, the list of players tells the colour it became.
-  dress(what) { Object.assign(this.skin, what); for (const k in what) save(k, what[k]); this.remote.wish(what); }
+  dress(what) { Object.assign(this.skin, what); for (const k in what) save(k, what[k]); if (this.remote) this.remote.wish(what); else { this.dressBots(); this.soloSkin.show(this.skin.color, this.skin.pattern); this.shown = ''; } }
 
   hand(left) { $('left').checked = this.controls.left = left; $('game').classList.toggle('left', left); }
 
@@ -629,7 +634,7 @@ export class GameScreen {
     $('scores').hidden = !list.length;
     $('scores').textContent = '';
     for (const [i, n] of list) { const e = document.createElement('span'), b = document.createElement('b'); e.textContent = this.names[i]; e.dir = 'auto'; e.style.color = wordCss(this.colors[i]); b.textContent = `${n} ${(UNIT[about.score] || UNIT.points)(n)}`; const row = document.createElement('div'); row.append(e, b); $('scores').append(row); }
-    text($('choose'), this.result ? 'Another minigame' : 'Minigame');
+    text($('choose'), this.result ? 'Another minigame or marble' : 'Minigame, marble');
     this.soloTeam.show(!this.remote && !!about.teams, this.local ? this.local.team : 0);
     $('card').classList.toggle('teamed', !this.remote && !!about.teams);
     text($('botCount'), this.bots === 1 ? '1 bot' : `${this.bots} bots`);
