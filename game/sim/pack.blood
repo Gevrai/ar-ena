@@ -2,9 +2,8 @@ namespace sim
 
 // Writing and reading of saves, lowest byte first.
 
-/// Grids: positions reach to 4, speeds to 8, both in 16 bits.
+/// Grids. In 16 bits speeds reach to 8 and heights to 4; places on the arena, and all of loose balls, take 24 bits.
 pub const PLACE_GRID: f32 = 8192.0
-/// Loose balls come from further away: up to 8.
 pub const LOOSE_GRID: f32 = 4096.0
 pub const SPEED_GRID: f32 = 4096.0
 pub const TURN_GRID: f32 = 32767.0
@@ -35,14 +34,20 @@ pub fn get(data: [u8], mut at: u64, n: u64) -> u32 {
     v
 }
 
-/// A number on a grid as 16 bits, and back.
-pub fn to_word(v: f32, grid: f32) -> u32 { near(v * grid, 1.0).to_i32().to_u32() & 0xffff }
+/// A number on a grid as 24 bits, and back.
+pub fn to_word(v: f32, grid: f32) -> u32 { near(v * grid, 1.0).to_i32().to_u32() & 0xffffff }
 
-pub fn of_word(word: u32, grid: f32) -> f32 { word.to_i16().to_f32() / grid }
+pub fn of_word(word: u32, grid: f32) -> f32 { (((word & 0xffffff) ^ 0x800000).to_i32() - 0x800000).to_f32() / grid }
 
+/// In a save.
+pub fn put_far(mut out: [u8], mut at: u64, v: f32, grid: f32) { put(mut out, mut at, 3, to_word(v, grid)) }
+
+pub fn get_far(data: [u8], mut at: u64, grid: f32) -> f32 { of_word(get(data, mut at, 3), grid) }
+
+/// The same in 16 bits.
 pub fn put_grid(mut out: [u8], mut at: u64, v: f32, grid: f32) { put(mut out, mut at, 2, to_word(v, grid)) }
 
-pub fn get_grid(data: [u8], mut at: u64, grid: f32) -> f32 { of_word(get(data, mut at, 2), grid) }
+pub fn get_grid(data: [u8], mut at: u64, grid: f32) -> f32 { get(data, mut at, 2).to_i16().to_f32() / grid }
 
 /// A joystick's axis, -1 to 1, in one byte.
 pub fn put_stick(mut out: [u8], mut at: u64, v: f32) { put(mut out, mut at, 1, near(v * STICK_GRID, 1.0).to_i32().to_u32()) }
@@ -50,13 +55,13 @@ pub fn put_stick(mut out: [u8], mut at: u64, v: f32) { put(mut out, mut at, 1, n
 pub fn get_stick(data: [u8], mut at: u64) -> f32 { get(data, mut at, 1).to_i8().to_f32() / STICK_GRID }
 
 /// Bytes of `Body.save`.
-pub const BODY_SIZE: u64 = 22
+pub const BODY_SIZE: u64 = 24
 
 /// Place, speed, rotation and joystick; whoever saves keeps the rest, which are small numbers and marks.
 pub fn Body.save(b: Body, mut out: [u8], mut at: u64) {
-    for v in [b.x, b.y, b.z] {
-        put_grid(mut out, mut at, v, PLACE_GRID)
-    }
+    put_far(mut out, mut at, b.x, PLACE_GRID)
+    put_grid(mut out, mut at, b.y, PLACE_GRID)
+    put_far(mut out, mut at, b.z, PLACE_GRID)
     for v in [b.vx, b.vy, b.vz] {
         put_grid(mut out, mut at, v, SPEED_GRID)
     }
@@ -69,9 +74,9 @@ pub fn Body.save(b: Body, mut out: [u8], mut at: u64) {
 
 pub fn Body.load(data: [u8], mut at: u64) -> Body {
     let b = Body {}
-    b.x = get_grid(data, mut at, PLACE_GRID)
+    b.x = get_far(data, mut at, PLACE_GRID)
     b.y = get_grid(data, mut at, PLACE_GRID)
-    b.z = get_grid(data, mut at, PLACE_GRID)
+    b.z = get_far(data, mut at, PLACE_GRID)
     b.vx = get_grid(data, mut at, SPEED_GRID)
     b.vy = get_grid(data, mut at, SPEED_GRID)
     b.vz = get_grid(data, mut at, SPEED_GRID)
@@ -88,5 +93,5 @@ pub fn Body.load(data: [u8], mut at: u64) -> Body {
 pub fn Body.is_sane(b: Body) -> bool {
     let turn = b.qx * b.qx + b.qy * b.qy + b.qz * b.qz + b.qw * b.qw
     turn > 0.99 && turn < 1.01 && length(b.sx, b.sz) <= 1.001 && length(b.vx, b.vz) <= FASTEST + 0.01
-        && b.x.abs() < 3.99 && b.y.abs() < 3.99 && b.z.abs() < 3.99
+        && b.x.abs() <= FAR + 0.01 && b.y.abs() < HIGH + 0.04 && b.z.abs() <= FAR + 0.01
 }

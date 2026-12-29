@@ -9,8 +9,8 @@ namespace shape
 /// Bytes of one corner: fx fz / HANG, ux uz (i16), offset x y z / REACH and share of the height (i16), normal (i8) and
 /// material (u8), colour and extra number (u8).
 pub const CORNER: u64 = 24
-/// Offsets go up to this.
-pub const REACH: f32 = 4.0
+/// Offsets go up to this: beyond the largest arena, from its middle. `PLACE` in web/js/look-shaders.js has it, too.
+pub const REACH: f32 = 9.0
 /// `fx` and `fz` go up to this: a box needs 1, a triangle would need 2.
 pub const HANG: f32 = 2.0
 /// Indices are 16 bits wide.

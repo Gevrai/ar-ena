@@ -127,7 +127,7 @@ test "broken data about the bomb is refused" {
 }
 
 test "native play of the bomb gives the recorded numbers" {
-    check_long_play(LongPlay { mode: 2, option: 0, long: 1.3, corner: 0.6, people: 0, bots: 2, sum: 3808416071 })
-    check_long_play(LongPlay { mode: 2, option: 0, long: 1.0, corner: 1.0, people: 3, bots: 5, sum: 186549828 })
-    check_long_play(LongPlay { mode: 2, option: 0, long: 2.5, corner: 0.3, people: 2, bots: 14, sum: 3735595206 })
+    check_long_play(LongPlay { mode: 2, option: 0, long: 1.3, corner: 0.6, people: 0, bots: 2, sum: 2876740875 })
+    check_long_play(LongPlay { mode: 2, option: 0, long: 1.0, corner: 1.0, people: 3, bots: 5, sum: 1457300640 })
+    check_long_play(LongPlay { mode: 2, option: 0, long: 2.5, corner: 0.3, people: 2, bots: 14, sum: 503511403 })
 }

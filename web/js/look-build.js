@@ -48,7 +48,7 @@ export class Models {
   text(theme, what) { const n = this.x.lk_text(theme, what, 0, 0) >>> 0; return new TextDecoder().decode(this.read(Uint8Array, n, p => this.x.lk_text(theme, what, p, n))); }
   about(theme) { return { numbers: this.read(Float32Array, 36, p => this.x.lk_numbers(theme, p, 36)), shader: this.text(theme, 2) }; }
 
-  arena(theme, long, corner, detail, room) { return this.mesh(this.x.lk_build_in(theme, long, corner, detail, room)); }
+  arena(theme, wide, long, corner, detail, room) { return this.mesh(this.x.lk_build_in(theme, wide, long, corner, detail, room)); }
   thing(theme, kind, detail) { return this.mesh(this.x.lk_thing(theme, kind, detail)); }
 
   mesh(h) {
@@ -61,6 +61,14 @@ export class Models {
         effects: this.read(Float32Array, effects * EFFECT, p => x.lk_effects(h, p, effects * EFFECT), EFFECT) };
     } finally { x.lk_close(h); }
   }
+
+  // The kinds of marble: their names, 16 numbers for each, and what is inside one of them.
+  marbles() {
+    const names = [], all = [];
+    for (let k = 0, n; (n = this.x.lk_marble_name(k, 0, 0) >>> 0); k++) { names.push(new TextDecoder().decode(this.read(Uint8Array, n, p => this.x.lk_marble_name(k, p, n)))); all.push(...this.read(Float32Array, 16, p => this.x.lk_marble_numbers(k, p, 16)).map((v, i) => (i < 8 && i % 4 < 3 ? v ** 2.2 : v))); } // colours as light
+    return { names, numbers: new Float32Array(all) };
+  }
+  marble(kind, size) { return this.read(Uint8Array, size * size * 4, p => this.x.lk_marble(kind, size, p, size * size * 4), size * 4); }
 
   picture(theme, size) { return this.read(Uint8Array, size * size * 4, p => this.x.lk_picture(theme, size, 0, p, size * size * 4), size * 4); }
 }

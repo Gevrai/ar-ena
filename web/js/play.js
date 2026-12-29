@@ -4,10 +4,13 @@ import { Controls, Heading } from './controls.js';
 import { Look } from './look.js';
 import { dress } from './dress.js';
 import { Minigames, Sizes } from './choice.js';
-import { USUAL, ownSize, shapeOf, withLength } from './sides.js';
+import { follow, change, kept, remembered, pick, sizeOf, wordsOf } from './sides.js';
+import { Ruler } from './ruler.js';
+import { mul } from './mat.js';
 import { pageOf, optionOf } from './modes/list.js';
 import { RemoteGame } from './remote.js';
 import { Lobby } from './lobby.js';
+import { Picker, Pictures } from './picker.js';
 import { Night } from './night.js';
 import { TeamRow } from './teams.js';
 import { wordCss } from './skins.js';
@@ -57,11 +60,17 @@ const heldAt = (view, proj, metres, tall) => [...placeOf(view, metres, tall), vi
 // What a score is called. n: for one or many.
 const UNIT = { seconds: () => 's', points: n => (n === 1 ? 'point' : 'points') };
 
+// The game's length can lie along the table's x axis: then its place (x, z) is at (z, -x) on the table, and everything here
+// sees the table turned by a right angle.
+const QUARTER = [0, 0, -1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1];
+const turned = (f, arena) => (arena[1] && f.view ? { ...f, view: mul(f.view, QUARTER) } : f);
+
 export class GameScreen {
   // on: {refused(code), gone(), seat(room, token), room()}: what the page has to do when playing with others.
   constructor(gl, root, on = {}) {
     this.root = root;
     this.on = on;
+    this.canvas = gl.canvas;
     // ?look=0 to 2 keeps one level of detail, for comparing on a phone and for tests.
     const level = /[?&]look=([0-2])/.exec(location.search);
     this.drawing = new Look(gl, level ? { level: +level[1], fixed: true } : {});
@@ -82,15 +91,22 @@ export class GameScreen {
     this.skin = { color: Math.min(15, Math.max(0, load('color', 0) | 0)), pattern: Math.min(15, Math.max(0, load('pattern', 0) | 0)) };
     this.names = new Array(SLOTS).fill(''); this.colors = Array.from({ length: SLOTS }, (_, i) => i);
     // What this player chose last, alone or as the host: the start of the next game.
-    const arena = load('arena', undefined), old = load('size', 0); // the size alone is from before there were two sides
-    this.choice = { mode: load('mode', 0), option: load('option', 0), theme: load('theme', ''), ...(arena || (arena === undefined && old ? { ...withLength({ width_cm: old }, old), width_cm: Math.max(12, old), corners: 1 } : { length_cm: USUAL, width_cm: USUAL, corners: 1, own_size: true })) };
+    this.choice = { mode: load('mode', 0), option: load('option', 0), theme: load('theme', ''), ...remembered(load('arena', undefined), load('size', 0)) };
     const set = w => this.set(w);
-    this.soloGames = new Minigames($('soloGames'), 'solo', set); this.soloSizes = new Sizes($('soloSizes'), 'solo', set); this.menuSizes = new Sizes($('menuSizes'), 'menu', set);
+    this.soloGames = new Minigames($('soloGames'), 'solo', set); 
+    this.sizes = new Sizes($('arenaSheet'), 'arena', set, a => (this.source ? this.source.fits(a) : a.scale), () => { if (this.remote) this.lobby.open(''); else this.sizing(false); });
+    this.ruler = new Ruler($('ruler'));
+    $('resize').onclick = () => this.sizing(true);
+    $('menuArena').onclick = () => { $('panel').hidden = true; if (this.remote) this.lobby.open('arena'); else this.sizing(true); };
     $('choose').onclick = () => this.choosing($('soloSheet').hidden);
     $('figures').checked = load('figures', true);
     $('figures').onchange = () => save('figures', $('figures').checked);
     this.night = new Night({ wish: w => this.remote.wish(w), build: () => this.lobby.open('night'), close: () => this.lobby.open(''), still: () => this.still });
-    this.lobby = new Lobby({ wish: w => this.remote.wish(w), set, skin: w => this.dress(w), pictures: (c, size) => this.drawing.pictures(c, size), night: this.night });
+    this.pictures = new Pictures((c, size) => this.drawing.pictures(c, size));
+    this.lobby = new Lobby({ wish: w => this.remote.wish(w), set, skin: w => this.dress(w), pictures: this.pictures, night: this.night, sizing: on => this.sizing(on) });
+    this.soloSkin = new Picker($('soloColors'), $('soloPatterns'), this.pictures, w => this.dress(w));
+    this.drawing.marbles().then(names => { for (const p of [this.lobby.picker, this.soloSkin]) p.named(names); }).catch(() => {});
+    this.drawing.onmarbles = () => { this.pictures.forget(); if (this.remote && this.remote.room && this.lobby.tab) this.lobby.draw(); else if (!$('soloSheet').hidden) this.soloSkin.show(this.skin.color, this.skin.pattern); };
     this.soloTeam = new TeamRow($('soloTeams'), team => { this.local.join(team); save('team', team); this.shown = ''; });
     document.addEventListener('visibilitychange', () => { if (this.remote) { if (document.hidden) this.remote.sleep(); else this.remote.wake(); } });
     $('left').onchange = () => { save('left', $('left').checked); this.hand($('left').checked); };
@@ -151,7 +167,8 @@ export class GameScreen {
     const { choice: c } = this;
     this.known(r);
     r.wish({ mode: c.mode, option: this.option, theme: c.theme });
-    if (!c.own_size) r.wish({ length_cm: c.length_cm, width_cm: c.width_cm, corners: c.corners });
+    const size = kept(c);
+    if (size) r.wish(size);
     r.wish({ tag_mm: w.tag_mm });
     r.wish({ bots: w.bots, bot_level: w.bot_level, lives: w.lives });
   }
@@ -160,10 +177,10 @@ export class GameScreen {
   known(source) {
     const { choice: c } = this, about = source.modes.find(m => m.mode === c.mode) || source.modes[0];
     if (c.mode !== about.mode || c.option > (about.options || []).length) { c.mode = about.mode; c.option = 0; }
-    if (c.own_size) Object.assign(c, ownSize(about));
+    Object.assign(c, follow(c, about));
   }
 
-  ofChoice() { return { mode: this.choice.mode, option: this.option, shape: shapeOf(this.choice) }; }
+  ofChoice() { return { mode: this.choice.mode, option: this.option, size: sizeOf(this.choice) }; }
 
   // The chosen option as it can be played here. Without AR (flat) some play only one; the choice itself stays remembered.
   get still() { return this.root.dataset.what === 'flat'; }
@@ -173,13 +190,12 @@ export class GameScreen {
   set(what) {
     const { choice: c, remote } = this;
     if (remote && !remote.isHost) return;
-    if (remote) { Object.assign(c, { mode: remote.room.mode, option: remote.room.option, theme: remote.room.theme || '', length_cm: remote.room.length_cm, width_cm: remote.room.width_cm, corners: remote.room.corners, own_size: remote.room.own_size }); }
-    Object.assign(c, what);
-    if ('length_cm' in what || 'corners' in what) c.own_size = false;
+    if (remote) { Object.assign(c, { mode: remote.room.mode, option: remote.room.option, theme: remote.room.theme || '', ...pick(remote.room) }); }
+    Object.assign(c, change(what));
     this.known(remote || this.local);
     if (remote) remote.wish('mode' in what || 'option' in what ? { ...what, option: this.option } : what);
     save('mode', c.mode); save('option', c.option); save('theme', c.theme);
-    save('arena', c.own_size ? null : { length_cm: c.length_cm, width_cm: c.width_cm, corners: c.corners });
+    save('arena', kept(c));
     if (remote) { this.lobby.show(remote); this.on.room(); } else { this.local.choose(this.ofChoice()); this.choose(this.bots); }
     this.themed();
     this.panels();
@@ -192,21 +208,56 @@ export class GameScreen {
   }
   wear() { const { remote } = this; this.drawing.theme((remote ? remote.room && remote.room.theme : this.choice.theme) || '', this.about.theme); }
 
-  // The arena's sides in cm, and its corners.
+  // The arena as it is set, for the next round if one is running (sides.js).
   get sides() { return (this.remote && this.remote.room) || this.choice; }
 
   panels() {
     const { remote, local, choice } = this;
-    this.menuSizes.show(this.sides, !!remote && !remote.isHost);
+    if (!this.source) return;
+    if (this.sizing_) this.sizes.show(this.sides);
+    $('menuArena').hidden = !this.maySize;
+    text($('menuSize'), `The arena is ${wordsOf({ ...this.sides, scale: this.source.fits(this.sides) || 1 })}.`);
     if (remote || !local) return;
     this.soloGames.show(local.modes, choice);
-    this.soloSizes.show(choice);
   }
 
-  choosing(on) { $('soloSheet').hidden = !on; $('choose').setAttribute('aria-expanded', String(on)); $('card').classList.toggle('choosing', on); if (on) this.panels(); }
+  // The size can be set while no round is running, with others only by the host.
+  get maySize() { const { remote, phase } = this; return remote ? remote.isHost && phase === LOBBY && !this.night.covers : phase === LOBBY || !!this.result; }
 
-  // Without AR: from where this player looks, in radians around the table.
-  get side() { const { page, source } = this; return page && page.heading && source && this.g ? page.heading(this.g, source.me) : 0; }
+  // The panel for the arena's size, at the bottom: the arena stays in sight and follows.
+  sizing(on) {
+    on = !!on && this.maySize;
+    if (on === !!this.sizing_) return;
+    this.sizing_ = on;
+    $('arenaSheet').hidden = !on;
+    this.root.classList.toggle('sizing', on);
+    if (on) { this.choosing(false); $('card').hidden = true; } else this.ruler.hide();
+    // Alone after a round: back before the next one, or the arena would keep its shape until then.
+    if (on && !this.remote && this.result) { this.end(); this.reset(); this.local.open(this.bots, this.level); this.dressBots(); }
+    this.shown = '';
+    if (on) this.panels();
+  }
+
+  // The arena as it is now, on the table: half its sides in metres.
+  get half() {
+    if (!this.source) return [this.choice.x_cm / 200, this.choice.y_cm / 200];
+    const [unit, turned, wide, long] = this.source.arena, a = wide * unit / 100, b = long * unit / 100;
+    return turned ? [b, a] : [a, b];
+  }
+
+  // The shares of the screen's height that panels take from its top and bottom, while the size is being set; above the lower
+  // one there is a word more.
+  get covered() {
+    if (!this.sizing_) return [0, 0];
+    const h = window.innerHeight, bar = $('lobby').hidden ? 0 : $('bar').getBoundingClientRect().bottom;
+    return [Math.min(0.4, bar / h), Math.min(0.5, 1 - ($('arenaSheet').getBoundingClientRect().top - 24) / h)];
+  }
+
+  choosing(on) { $('soloSheet').hidden = !on; $('choose').setAttribute('aria-expanded', String(on)); $('card').classList.toggle('choosing', on); if (on) { this.panels(); this.soloSkin.show(this.skin.color, this.skin.pattern); } }
+
+  // Without AR: from where this player looks, in radians around the table. Where the minigame doesn't mind, and while the size
+  // is being set, X lies across the screen.
+  get side() { const { page, source } = this; return page && page.heading && source && this.g && !this.sizing_ ? page.heading(this.g, source.me) + (source.arena[1] ? Math.PI / 2 : 0) : 0; }
 
   // Another minigame: its buttons, its look, its module.
   turnTo(about, option) {
@@ -270,7 +321,7 @@ export class GameScreen {
   }
 
   // Remembered as wished; if somebody else was faster, the list of players tells the colour it became.
-  dress(what) { Object.assign(this.skin, what); for (const k in what) save(k, what[k]); this.remote.wish(what); }
+  dress(what) { Object.assign(this.skin, what); for (const k in what) save(k, what[k]); if (this.remote) this.remote.wish(what); else { this.dressBots(); this.soloSkin.show(this.skin.color, this.skin.pattern); this.shown = ''; } }
 
   hand(left) { $('left').checked = this.controls.left = left; $('game').classList.toggle('left', left); }
 
@@ -298,6 +349,7 @@ export class GameScreen {
   }
 
   start() {
+    this.sizing(false);
     this.end();
     this.reset();
     this.choosing(false);
@@ -383,11 +435,12 @@ export class GameScreen {
   used(g, alive) { let n = 0; for (let s = HEAD; s < HEAD + SLOTS * EACH; s += EACH) if (g[s] && (!alive || g[s + 2])) n++; return n; }
 
   // f: a picture from any of the views (camera, WebXR, flat).
-  frame(f) {
+  frame(picture) {
     const { source, controls } = this, now = this.now = performance.now();
     if (!source || !this.count) return;
-    const metres = this.sides.width_cm / 200, placing = !$('hand').hidden;
-    const there = !!f.view && f.state > 0, seen = there && inPicture(f.projection, f.view, metres, metres * (this.long || 1));
+    let f = turned(picture, source.arena), metres = source.arena[0] / 100; // of the game's unit
+    const placing = !$('hand').hidden;
+    const there = !!f.view && f.state > 0, seen = there && inPicture(f.projection, f.view, metres * source.arena[2], metres * source.arena[3]);
     const gap = this.lastFrame !== undefined && now - this.lastFrame > LOST;
     this.lastFrame = now;
     if (seen) this.seen = now;
@@ -420,14 +473,14 @@ export class GameScreen {
     source.release(g, Math.min(1000, now - this.drawnAt || 0), this.charged ? held : null);
     this.drawnAt = now;
     const list = source.events();
+    f = turned(picture, source.arena); metres = source.arena[0] / 100; // it may have another size now
     const before = this.phase, { about } = source;
     hear.picture(source, g, now, this.paused);
-    this.phase = g[1]; this.tick = g[0]; this.long = g[8];
+    this.phase = g[1]; this.tick = g[0];
     if (about !== this.about || g[11] !== this.variant) this.turnTo(about, g[11]);
     this.slots = this.taken(g);
     if (this.phase !== before && this.phase === LOBBY) this.themed();
-    // Who begins to watch a round doesn't see the arena's full size.
-    if (this.watching && g[4] < 1 && this.shaped !== source) { this.shaped = source; this.drawing.arena(...shapeOf(this.sides)); }
+    if (this.sizing_ && !this.maySize) { if (this.remote) this.lobby.open(''); else this.sizing(false); }
     if (this.remote) this.follow(g, before);
     else if (before === OVER && this.phase === COUNTDOWN) { this.reset(); this.phase = COUNTDOWN; } // the next round of a series
     list.forEach(e => this.happened(e, g));
@@ -440,11 +493,12 @@ export class GameScreen {
     this.falls = !!hand && hand.falls;
     if (f.view) {
       this.drawing.draw(f.projection, f.view, f.strength, metres, g, source.me, now, controls.enabled && about.controls.includes('dash') ? this.aim : null, {
-        things: g.subarray(THINGS + 1), n: g[THINGS], hand, port: f.port, still: f.flat,
+        things: g.subarray(THINGS + 1), n: g[THINGS], arena: source.arena, hand, port: f.port, still: f.flat,
         scores: about.score === 'lives' ? null : source.scores, phones: $('figures').checked ? this.places(source.phones, unit / metres) : null, page: this.page, teams });
       this.draws.push(performance.now() - t);
       this.keepOff(throws && this.drawing.clearance < 0 && this.there);
     }
+    if (this.sizing_) { if (picture.view && this.there) { const { sides } = this; this.ruler.draw(picture.projection, picture.view, picture.port, this.canvas, this.half, [sides.x_cm, sides.y_cm], this.sizes.dragged); } else this.ruler.hide(); }
     this.balls = this.used(g); this.lives = g[HEAD + source.me * EACH + 2];
     this.show(g, teams, metres);
   }
@@ -543,7 +597,7 @@ export class GameScreen {
     const counts = about.score === 'lives', scores = this.source.scores, goal = Math.round(scores[SLOTS]), left = phase === PLAY && g[12] > 0 ? Math.ceil(g[12]) : 0, choosing = !$('soloSheet').hidden;
     const lives = []; // or scores
     if (round) for (let i = 0; i < SLOTS; i++) lives.push(g[HEAD + i * EACH] ? (counts ? g[HEAD + i * EACH + 2] : Math.floor(scores[i] + 0.001)) : -1);
-    const key = [phase, round, card, this.there, this.paused, this.controls.enabled, this.level, this.result && this.result.title, lobby, host, left, goal, choosing, about.key, this.variant, this.bots, covered, this.local && this.local.team, ...lives].join();
+    const key = [phase, round, card, this.there, this.paused, this.controls.enabled, this.level, this.result && this.result.title, lobby, host, left, goal, choosing, this.sizing_, about.key, this.variant, this.bots, covered, this.local && this.local.team, ...lives].join();
     $('board').hidden = !round || !page.board;
     if (page.board && round) {
       page.board($('board'), said);
@@ -570,8 +624,9 @@ export class GameScreen {
       text(e, String(lives[i]));
       e.classList.toggle('gone', counts && lives[i] === 0);
     });
-    $('card').hidden = !card;
-    if (!card || this.remote) this.choosing(false);
+    $('card').hidden = !card || !!this.sizing_;
+    if (!card || this.remote || this.sizing_) this.choosing(false);
+    $('menuArena').hidden = !this.maySize;
     text($('title'), this.result ? this.result.title : about.name);
     $('title').style.color = (this.result && this.result.color) || '';
     text($('place'), this.result ? (this.result.place > 1 ? `Place ${this.result.place} of ${this.playing + 1}` : '') : `${about.help}${page.you || (about.controls.includes('stick') ? ' You are the ball under the arrow.' : '')}`);
@@ -579,7 +634,7 @@ export class GameScreen {
     $('scores').hidden = !list.length;
     $('scores').textContent = '';
     for (const [i, n] of list) { const e = document.createElement('span'), b = document.createElement('b'); e.textContent = this.names[i]; e.dir = 'auto'; e.style.color = wordCss(this.colors[i]); b.textContent = `${n} ${(UNIT[about.score] || UNIT.points)(n)}`; const row = document.createElement('div'); row.append(e, b); $('scores').append(row); }
-    text($('choose'), this.result ? 'Another minigame or arena' : 'Minigame and arena');
+    text($('choose'), this.result ? 'Another minigame or marble' : 'Minigame, marble');
     this.soloTeam.show(!this.remote && !!about.teams, this.local ? this.local.team : 0);
     $('card').classList.toggle('teamed', !this.remote && !!about.teams);
     text($('botCount'), this.bots === 1 ? '1 bot' : `${this.bots} bots`);

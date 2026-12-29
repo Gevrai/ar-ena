@@ -135,9 +135,13 @@ pub struct Game {
     /// Steps of play so far; the platform's size follows from it.
     pub played: u32
     pub winner: u32
-    /// The arena at its full size: half its length when half its width is 1, and the radius of its corners.
+    /// The arena at its full size: half its width, half its length, which is never less, and the radius of its corners.
+    pub wide: f32
     pub long: f32
     pub corner: f32
+    /// So many centimetres is a unit on the table. Does the length lie along the table's x axis? See `size`.
+    pub unit: f32
+    pub turned: bool
     /// The number of the mode in `mode_of`.
     pub mode: u32
     pub option: u32
@@ -181,8 +185,11 @@ pub fn Game.new(seed: u32) -> Game {
         seats: 2,
         played: 0,
         winner: NOBODY,
+        wide: 1.0,
         long: 1.0,
         corner: 1.0,
+        unit: UNIT,
+        turned: false,
         mode: FIRST_MODE,
         option: 0,
         phones: Vec.filled<Phone>(SLOTS, Phone {}),
@@ -229,12 +236,12 @@ fn Game.measure(mut g: Game) {
 
 /// Half the platform's width. In the end only one ball finds room, so every round ends that lets it shrink.
 pub fn Game.arena(g: Game) -> f32 {
-    (1.0 - g.shrunk).max(g.radius() * 0.5)
+    (g.wide - g.shrunk).max(g.radius() * 0.5)
 }
 
 /// The arena's shape with another half width: every edge has moved by the same distance.
 pub fn Game.outline(g: Game, half: f32) -> sim.Shape {
-    sim.Shape { hx: half, hz: half + (g.long - 1.0), corner: (half - (1.0 - g.corner)).max(0.0) }
+    sim.Shape { hx: half, hz: half + (g.long - g.wide), corner: (half - (g.wide - g.corner)).max(0.0) }
 }
 
 /// The platform as it is now.
@@ -245,24 +252,98 @@ pub fn Game.platform(g: Game) -> sim.Shape {
     shape
 }
 
-/// Another arena, in the lobby only: half its length (1 to 3) when half its width is 1, and the radius of its corners
-/// (0.1 to 1). The balls move along.
+/// Another arena of the usual size, in the lobby only: half its length (1 to 3) when half its width is 1, and the radius
+/// of its corners (0.1 to 1). The balls move along.
 pub fn Game.shape(mut g: Game, long: f32, corner: f32) -> bool {
     if !(g.phase is .Lobby) || !(long >= 1.0 && long <= LONGEST && corner >= SHARPEST && corner <= 1.0) { return false }
-    let old = g.long
-    g.long = sim.near(long, sim.PLACE_GRID)
-    g.corner = sim.near(corner, sim.PLACE_GRID)
-    g.begin()
-    for i in 0..SLOTS {
-        g.bodies[i].z *= g.long / old
-        g.bodies[i].fence(g.walls(), 0.0)
-        g.bodies[i].settle()
-    }
+    g.reshape(1.0, sim.near(long, sim.PLACE_GRID), corner, UNIT, false)
     true
 }
 
+/// The arena on a table, in the lobby only: its sides in centimetres, either one the longer, the scale of all that is on
+/// it, and its corners from 0.1 to 1 (round) of half the shorter side. The length lies along the longer side, so when
+/// that is x, the game is turned by a right angle: a place (x, z) of the game is at (z, -x) on the table.
+pub fn Game.size(mut g: Game, x_cm: f32, y_cm: f32, scale: f32, corner: f32) -> bool {
+    let unit = unit_for(x_cm, y_cm, scale)
+    if !(g.phase is .Lobby) || unit == 0.0 || !(corner >= SHARPEST && corner <= 1.0) { return false }
+    let wide = sim.near((x_cm.min(y_cm) * 0.5 / unit).max(NARROWEST).min(LARGEST), sim.PLACE_GRID)
+    let long = sim.near((x_cm.max(y_cm) * 0.5 / unit).max(NARROWEST).min(LARGEST), sim.PLACE_GRID)
+    g.reshape(wide, long, corner, unit, x_cm > y_cm)
+    true
+}
+
+/// How many centimetres a unit is on such an arena, or 0 for numbers that can't be. At a scale at which the game would
+/// have too little or too much room it is the nearest one that fits: `unit / UNIT` is the scale that is used.
+pub fn unit_for(x_cm: f32, y_cm: f32, scale: f32) -> f32 {
+    for v in [x_cm, y_cm] {
+        if !(v >= LEAST_CM && v <= MOST_CM) { return 0.0 }
+    }
+    if !(scale >= LEAST_SCALE && scale <= MOST_SCALE) { return 0.0 }
+    let most = x_cm.min(y_cm) * 0.5 / NARROWEST
+    let least = x_cm.max(y_cm) * 0.5 / LARGEST
+    sim.near((UNIT * scale).min(most).max(least), UNIT_GRID)
+}
+
+fn Game.reshape(mut g: Game, wide: f32, long: f32, corner: f32, unit: f32, turned: bool) {
+    let old_wide = g.wide
+    let old_long = g.long
+    let turns = turned != g.turned
+    // The phones stay where they are on the table; what was told of them is in the old units.
+    if turns || unit != g.unit {
+        for i in 0..SLOTS {
+            g.phones[i] = Phone {}
+        }
+    }
+    g.wide = wide
+    g.long = long
+    g.corner = sim.near(corner * wide, sim.PLACE_GRID)
+    g.unit = unit
+    g.turned = turned
+    g.begin()
+    for i in 0..SLOTS {
+        if turns {
+            let b = g.balls[i]
+            let s: f32 = if turned { -1.0 } else { 1.0 }
+            g.balls[i].plan_x = b.plan_z * s
+            g.balls[i].plan_z = -(b.plan_x * s)
+            g.bodies[i].quarter(!turned)
+        }
+        g.bodies[i].x *= g.wide / (if turns { old_long } else { old_wide })
+        g.bodies[i].z *= g.long / (if turns { old_wide } else { old_long })
+        g.bodies[i].fence(g.walls(), 0.0)
+        g.bodies[i].settle()
+    }
+}
+
+/// Centimetres of a unit at scale 1: half of the usual 24.
+pub const UNIT: f32 = 12.0
+const UNIT_GRID: f32 = 1000.0
+/// The sides of an arena on a table, and the scales one can ask for.
+const LEAST_CM: f32 = 12.0
+const MOST_CM: f32 = 150.0
+const LEAST_SCALE: f32 = 0.5
+const MOST_SCALE: f32 = 3.0
+/// Half the width is never less than this, and half the length never more; every pair of sides fits in between.
+pub const NARROWEST: f32 = 0.6
+pub const LARGEST: f32 = 7.5
+/// The longest that `shape` makes, and the sharpest corners as a share of half the width.
 const LONGEST: f32 = 3.0
 const SHARPEST: f32 = 0.1
+/// Where one stands with a phone, so far beyond the edge, in centimetres.
+const ARM: f32 = 40.0
+
+/// How much faster than usual one has to throw to get as far across this arena from beside it: 1 on the arena the mode
+/// likes best, half as long as `usual`, and on all smaller ones.
+pub fn Game.farther(g: Game, usual: f32) -> f32 {
+    std.f32.sqrt(((g.long + ARM / g.unit) / (usual + ARM / UNIT)).max(1.0))
+}
+
+/// Half the width of the line on which everybody starts: the same share of every arena, but in a large one nearer
+/// together, and in a small one not nearer than they have room.
+fn Game.start_half(g: Game) -> f32 {
+    let share = g.feel[START_RING]
+    (share * g.wide).max(share.min(g.wide - g.radius() * 1.3)).min(1.5)
+}
 
 /// Another mode and its option, in the lobby only.
 pub fn Game.choose(mut g: Game, id: u32, option: u32) -> bool {

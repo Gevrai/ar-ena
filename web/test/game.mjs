@@ -452,7 +452,7 @@ const flat2 = async (b, srv) => {
       const gl = c.getContext('webgl2', { antialias: false }), a = new Look(gl, { theme: '${NEON}', level: 1, fixed: true }), g = await LocalGame.load(), seen = [];
       g.tune(13, 3); g.start(1);
       let v, i = 0, bright = 0;
-      const host = { gl, canvas: c, size: () => 0.24, onFrame: f => {
+      const host = { gl, canvas: c, half: () => [0.12, 0.12], onFrame: f => {
         a.draw(f.projection, f.view, 1, 0.12, v, -1, i * 33, null); // as another player sees it: without the white arrow and pattern
         const px = new Uint8Array(4); bright = 0;
         for (let w = 0; w < 72; w++) {
@@ -487,14 +487,14 @@ const flat2 = async (b, srv) => {
   await test('drawing: 8 and 16 balls, calls and triangles', async () => {
     const p = await b.page(BASE + 'd/?try', { inject: [spy, remember('bots', 7)] });
     await until('the card', () => p.shown('card'), 20000);
-    for (const [n, level, calls, most] of [[8, 0, 9, 14000], [16, 0, 9, 20000], [16, 1, 11, 40000], [16, 2, 12, 75000]]) {
+    for (const [n, level, calls, most] of [[8, 0, 10, 14000], [16, 0, 10, 20000], [16, 1, 13, 40000], [16, 2, 15, 75000]]) {
       await p.eval(`void (async () => { window.__drawn = null;
         const [{ Look }, { LocalGame }, { FlatView }] = await Promise.all(['look', 'game', 'flat'].map(m => import('./js/' + m + '.js')));
         const c = document.createElement('canvas'); c.width = 412; c.height = 915; // software drawing: the calls count, not the pixels
         const gl = c.getContext('webgl2', { antialias: true }), a = new Look(gl, { theme: '${NEON}', level: LEVEL, fixed: true }), g = await LocalGame.load(), ms = [];
         g.start(${n - 1});
         for (let k = 0; k < 16; k++) a.look(k, 'Somebody ' + k, k, k);
-        const host = { gl, canvas: c, size: () => 0.24, onFrame: f => { const t = performance.now(); a.draw(f.projection, f.view, f.strength, 0.12, v, g.me, i * 66, null); ms.push(performance.now() - t); } }, view = new FlatView(host);
+        const host = { gl, canvas: c, half: () => [0.12, 0.12], onFrame: f => { const t = performance.now(); a.draw(f.projection, f.view, f.strength, 0.12, v, g.me, i * 66, null); ms.push(performance.now() - t); } }, view = new FlatView(host);
         view.running = true; window.requestAnimationFrame = () => 0;
         let v = g.view(0), i = 0;
         while (!a.ready) { view.frame(0); await new Promise(r => setTimeout(r, 15)); }
@@ -505,7 +505,7 @@ const flat2 = async (b, srv) => {
       })().catch(e => { window.__drawn = [String(e)]; })`.replace('LEVEL', level));
       const r = await until('60 pictures', () => p.eval('__drawn'), 60000);
       console.log(`     ${n} balls, level ${level}: median ${r[0].toFixed(2)} ms, 95% ${r[1].toFixed(2)} ms of JavaScript for drawing, ${r[2]} calls, ${Math.round(r[3])} triangles`);
-      assert.equal(r[4], 0); assert.ok(r[2] <= calls, `${r[2]} calls: one for each material of the arena, the table, balls, marks, names, and the shadows`); assert.ok(r[3] < most, r[3] + ' triangles');
+      assert.equal(r[4], 0); assert.ok(r[2] <= calls, `${r[2]} calls: one for each material of the arena, the table, balls of two sorts, marks, names, and the shadows`); assert.ok(r[3] < most, r[3] + ' triangles');
     }
   }, b);
 };

@@ -1,7 +1,7 @@
 namespace themes
 
-// A theme is a value of this kind; `look/README.md` shows how to write one. Lengths are in half widths of the arena, and
-// y = 0 is the platform's top.
+// A theme is a value of this kind; `look/README.md` shows how to write one. Lengths are in the game's unit, of which most
+// arenas are 2 wide, and y = 0 is the platform's top.
 
 /// The light of a room: the sun, the sky above and what comes back from below. 1 is white.
 @derive(Copy)
@@ -73,13 +73,14 @@ pub const LOW: f32 = 0.05
 pub const ROOM: f32 = 0.2
 
 /// The arena, or .None for a shape that no arena has.
-pub fn arena(long: f32, corner: f32, room: f32) -> Option<shape.Arena> {
+pub fn arena(wide: f32, long: f32, corner: f32, room: f32) -> Option<shape.Arena> {
     // Also false for what isn't a number.
-    let fits = long >= 0.999 && long <= 3.001 && corner >= 0.099 && corner <= 1.001 && room >= 0.0 && room <= 100.0
+    let fits = wide >= 0.599 && long >= wide - 0.001 && long <= 7.501 && corner >= wide * 0.1 - 0.001 && corner <= wide + 0.001 && room >= 0.0 && room <= 100.0
     if !fits { return .None }
     .Some(shape.Arena {
-        long: std.f32.clamp(long, 1.0, 3.0),
-        corner: std.f32.clamp(corner, 0.1, 1.0),
+        wide,
+        long: long.max(wide),
+        corner: corner.min(wide),
         room: std.f32.clamp(room, 0.08, 0.5),
     })
 }

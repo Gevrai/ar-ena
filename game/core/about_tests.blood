@@ -32,9 +32,9 @@ test "phones: only possible places, of people who are there; forgotten after two
     let _ = g.join(0)
     let _ = g.join(2)
     let inf = std.f32.INFINITY
-    for v in [std.f32.NAN, inf, -inf, 1e38, 16.0] {
+    for v in [std.f32.NAN, inf, -inf, 1e38, 51.0] {
         assert !g.phone(0, v, 1.0, 1.0, 0.0, -1.0, 0.0) && !g.phone(0, 1.0, v, 1.0, 0.0, -1.0, 0.0) && !g.phone(0, 1.0, 1.0, v, 0.0, -1.0, 0.0)
-        if v != 16.0 { assert !g.phone(0, 1.0, 1.0, 1.0, v, 0.0, 0.0) && !g.phone(0, 1.0, 1.0, 1.0, 0.0, 0.0, v) }
+        if v != 51.0 { assert !g.phone(0, 1.0, 1.0, 1.0, v, 0.0, 0.0) && !g.phone(0, 1.0, 1.0, 1.0, 0.0, 0.0, v) }
     }
     assert !g.phone(0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0) && !g.phone(1, 1.0, 1.0, 1.0, 0.0, -1.0, 0.0) && !g.phone(16, 1.0, 1.0, 1.0, 0.0, -1.0, 0.0)
     let out: [f32; 96] = [1.0; 96]

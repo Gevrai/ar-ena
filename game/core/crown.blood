@@ -124,14 +124,14 @@ fn Crown.write(c: Crown, mut memo: Vec<u32>) {
 fn crown_trusts(memo: [u32]) -> bool {
     let c = crown_read(memo)
     memo[0] <= NOBODY && memo[6] <= NOBODY && c.fly <= CROWN_AIR && c.lock <= 600 && c.safe <= CROWN_SAFE
-        && c.x.abs() <= 1.0 && c.from_x.abs() <= 1.0 && c.z.abs() <= LONGEST && c.from_z.abs() <= LONGEST
+        && c.x.abs() <= LARGEST && c.from_x.abs() <= LARGEST && c.z.abs() <= LARGEST && c.from_z.abs() <= LARGEST
 }
 
 /// Room to get away: balls a fifth smaller than usual.
 fn crown_ball(players: u32) -> f32 { 0.8 * usual_ball(players) }
 
 /// Everybody equally far from the middle, also on a long arena.
-fn crown_starts(g: Game) -> sim.Shape { sim.disc(g.feel[START_RING]) }
+fn crown_starts(g: Game) -> sim.Shape { sim.disc(g.start_half()) }
 
 fn crown_goal(g: Game) -> f32 {
     let n = std.num.max(g.seats, 2).to_f32()
@@ -241,8 +241,8 @@ fn crown_knock(mut g: Game, mut c: Crown) {
         }
         c.x = sim.near(x, sim.PLACE_GRID)
         c.z = sim.near(z, sim.PLACE_GRID)
-        c.from_x = sim.near(me.x.max(-1.0).min(1.0), sim.PLACE_GRID)
-        c.from_z = sim.near(me.z.max(-LONGEST).min(LONGEST), sim.PLACE_GRID)
+        c.from_x = sim.near(me.x.max(-g.wide).min(g.wide), sim.PLACE_GRID)
+        c.from_z = sim.near(me.z.max(-g.long).min(g.long), sim.PLACE_GRID)
         c.fly = CROWN_AIR
         c.loser = c.holder
         c.lock = sim.ticks(g.own(CROWN_LOCK))

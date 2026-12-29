@@ -106,7 +106,7 @@ export const petanque = {
     const line = list.find(t => t.kind === WALL && t.state === 1);
     if (!line || turn !== me || !(g[HEAD + me * EACH + 7] > 0)) return;
     const out = Math.sign(line.z), eye = scene.eye, front = !!eye && this.stands(g, eye[0], eye[2]) < 0, color = front ? RED : COLORS[scene.colors[me]] || WHITE;
-    for (let k = 0; k < 4; k++) for (const x of [-0.6, 0, 0.6]) { const s = (k + 1 - now * 0.0012 % 1) * 0.16, z = line.z + out * s * (front ? -1 : 1); mark(x, floor(x, z), z, 0.035, color, 1 - s / 0.64, 3); }
-    if (front) for (let i = 0; i < 15; i++) { const x = (i - 7) / 7.5; mark(x, floor(x, line.z) + 0.004, line.z, 0.045, RED, 0.6 + 0.4 * Math.sin(now * 0.01), 3); }
+    for (let k = 0; k < 4; k++) for (const x of [-0.6 * line.hx, 0, 0.6 * line.hx]) { const s = (k + 1 - now * 0.0012 % 1) * 0.16, z = line.z + out * s * (front ? -1 : 1); mark(x, floor(x, z), z, 0.035, color, 1 - s / 0.64, 3); }
+    if (front) for (let i = 0; i < 15; i++) { const x = (i - 7) / 7.5 * line.hx; mark(x, floor(x, line.z) + 0.004, line.z, 0.045, RED, 0.6 + 0.4 * Math.sin(now * 0.01), 3); }
   },
 };

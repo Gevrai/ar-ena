@@ -38,7 +38,7 @@ pub struct Scatter {
     /// Where the free table begins and ends, beyond the edge of the arena.
     pub from: f32 = 0.0
     pub room: f32
-    /// Length of edge for each cluster.
+    /// Length of edge for each cluster; more on a large arena, as `coarse` says, so that it costs no more.
     pub apart: f32 = 2.1
     /// Things in the largest cluster.
     pub most: u32 = 4
@@ -70,11 +70,11 @@ pub struct Lying {
     pub edge: Station
 }
 
-/// Never more clusters than this, so that a huge arena stays cheap.
+/// Never more clusters than this, whatever is asked for.
 const MOST_CLUSTERS: u32 = 16
 
 /// Half the sizes of the arena.
-fn Arena.half(a: Arena) -> Flat { flat(1.0, a.long) }
+fn Arena.half(a: Arena) -> Flat { flat(a.wide, a.long) }
 
 /// Where a station of the edge is while the arena has its full size.
 pub fn Arena.full(a: Arena, s: Station) -> Flat {
@@ -102,11 +102,12 @@ pub fn Arena.nearest(a: Arena, x: f32, z: f32) -> Station {
     }
 }
 
-/// Places along the edge, each so far from the one before, all around: for lines such as a fence.
+/// Places along the edge, each so far from the one before, all around: for lines such as a fence. Farther on a
+/// large arena, as `coarse` says.
 pub fn Arena.walk(a: Arena, apart: f32) -> Vec<Station> {
     let way = a.around(0.04)
     let length = a.girth(way)
-    let n = std.num.clamp((length / apart.max(0.05)).to_u32(), 4, 400)
+    let n = std.num.clamp((length / (apart.max(0.05) * a.coarse())).to_u32(), 4, 400)
     let out: Vec<Station> = Vec.with_capacity(n.to_u64())
     for k in 0..n {
         out.push(a.along(way, (k.to_f32() + 0.5) / n.to_f32() * length))
@@ -158,7 +159,7 @@ pub fn Arena.scatter(a: Arena, how: Scatter, kinds: Vec<Kind>, taken: Vec<Disc>)
     }
     let way = a.around(0.04)
     let length = a.girth(way)
-    let n = std.num.clamp((length / how.apart.max(0.2) + 0.5).to_u32(), 2, MOST_CLUSTERS)
+    let n = std.num.clamp((length / (how.apart.max(0.2) * a.coarse()) + 0.5).to_u32(), 2, MOST_CLUSTERS)
     // Unequal gaps: a short one now and then, and long empty stretches.
     let gaps: Vec<f32> = []
     let all: f32 = 0.0

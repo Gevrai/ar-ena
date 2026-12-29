@@ -182,21 +182,25 @@ struct LongPlay {
 fn check_long_play(p: LongPlay) needs { std.test.Asserts } {
     let g = Game.new(p.bots)
     assert g.choose(p.mode, p.option) && g.shape(p.long, p.corner)
-    for i in 0..p.people + p.bots {
-        let _ = g.join(if i < p.people { 0 } else { 1 + i % 3 })
+    std.test.assert_eq("mode ${p.mode}, ${p.people} people and ${p.bots} bots", long_play(mut g, p.people, p.bots), p.sum)
+}
+
+fn long_play(mut g: Game, people: u32, bots: u32) -> u32 {
+    for i in 0..people + bots {
+        let _ = g.join(if i < people { 0 } else { 1 + i % 3 })
     }
-    let c = p.bots
+    let c = bots
     let sum: u32 = 2166136261
     let out: [u8; 2048] = [0; 2048]
     for k in 0u32..4000 {
         c = c.wrapping_mul(1664525).wrapping_add(1013904223)
-        if p.people > 0 {
+        if people > 0 {
             let x = (((c >> 8) % 255).to_f32() - 127.0) / 127.0
             let z = (((c >> 16) % 255).to_f32() - 127.0) / 127.0
             // Where one throws, everybody holds the button for half a second and lets go for as long.
             let throws = g.uses(USES_THROW)
-            if throws { let _ = g.phone(k % p.people, 3.0, 1.5, x, -1.0, -0.5, z) }
-            g.input(k % p.people, x, z, c >> 30 | (if throws { (k >> 5 & 1) * 4 } else { 0 }))
+            if throws { let _ = g.phone(k % people, 3.0, 1.5, x, -1.0, -0.5, z) }
+            g.input(k % people, x, z, c >> 30 | (if throws { (k >> 5 & 1) * 4 } else { 0 }))
         }
         if k % 900 == 100 { let _ = g.start() }
         g.step()
@@ -204,10 +208,10 @@ fn check_long_play(p: LongPlay) needs { std.test.Asserts } {
             sum = (sum ^ out[i].to_u32()).wrapping_mul(16777619)
         }
     }
-    std.test.assert_eq("mode ${p.mode}, ${p.people} people and ${p.bots} bots", sum, p.sum)
+    sum
 }
 
 test "native play on other arenas gives the recorded numbers" {
-    check_long_play(LongPlay { mode: 0, option: 0, long: 1.6, corner: 1.0, people: 1, bots: 4, sum: 1534422964 })
-    check_long_play(LongPlay { mode: 0, option: 0, long: 3.0, corner: 0.2, people: 4, bots: 12, sum: 2568142707 })
+    check_long_play(LongPlay { mode: 0, option: 0, long: 1.6, corner: 1.0, people: 1, bots: 4, sum: 631524512 })
+    check_long_play(LongPlay { mode: 0, option: 0, long: 3.0, corner: 0.2, people: 4, bots: 12, sum: 745122250 })
 }

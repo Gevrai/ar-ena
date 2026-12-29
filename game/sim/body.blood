@@ -73,16 +73,18 @@ pub struct Feel {
     pub loose_drag: f32
 }
 
-const FAR: f32 = 3.95
+/// How far from the middle a ball can be, somewhat beyond the largest arena, and how high.
+pub const FAR: f32 = 9.0
+pub const HIGH: f32 = 3.95
 /// Loose balls come from the phones around the table.
-pub const LOOSE_FAR: f32 = 7.9
+pub const LOOSE_FAR: f32 = 60.0
 /// With two moves a step, two balls at this speed can't jump over each other.
 pub const FASTEST: f32 = 5.0
 /// Seconds in one of the two moves of a step.
 const HALF_STEP: f32 = 1.0 / 120.0
 
 /// The same for loose balls; small ones that meet head on at this speed can miss each other.
-pub const LOOSE_FASTEST: f32 = 7.8
+pub const LOOSE_FASTEST: f32 = 12.0
 
 fn Body.limit(mut b: Body) {
     let speed = length(b.vx, b.vz)
@@ -98,15 +100,35 @@ pub fn Body.settle(mut b: Body) {
     let far = if b.loose { LOOSE_FAR } else { FAR }
     let grid = if b.loose { LOOSE_GRID } else { PLACE_GRID }
     b.x = near(b.x.max(-far).min(far), grid)
-    b.y = near(b.y.max(-far).min(far), grid)
+    let high = if b.loose { LOOSE_FAR } else { HIGH }
+    b.y = near(b.y.max(-high).min(high), grid)
     b.z = near(b.z.max(-far).min(far), grid)
     b.vx = down(b.vx, SPEED_GRID)
-    b.vy = down(b.vy.max(-7.9).min(7.9), SPEED_GRID)
+    let fall = if b.loose { LOOSE_FASTEST } else { 7.9 }
+    b.vy = down(b.vy.max(-fall).min(fall), SPEED_GRID)
     b.vz = down(b.vz, SPEED_GRID)
     b.qx = near(b.qx, TURN_GRID)
     b.qy = near(b.qy, TURN_GRID)
     b.qz = near(b.qz, TURN_GRID)
     b.qw = near(b.qw, TURN_GRID)
+}
+
+/// Everything about the ball turned by a right angle around the upright axis: what was along x is along z then, and with
+/// `back` the other way round.
+pub fn Body.quarter(mut b: Body, back: bool) {
+    let s: f32 = if back { 1.0 } else { -1.0 }
+    let half = std.f32.sqrt(0.5)
+    let old = b
+    b.x = old.z * s
+    b.z = -(old.x * s)
+    b.vx = old.vz * s
+    b.vz = -(old.vx * s)
+    b.sx = old.sz * s
+    b.sz = -(old.sx * s)
+    b.qx = (old.qx + old.qz * s) * half
+    b.qy = (old.qy + old.qw * s) * half
+    b.qz = (old.qz - old.qx * s) * half
+    b.qw = (old.qw - old.qy * s) * half
 }
 
 /// Nearer than this counts as touching.

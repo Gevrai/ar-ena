@@ -71,14 +71,14 @@ fn ice_arena(a: shape.Arena, mut m: shape.Mesh) {
     let steps = m.pick(6, 9, 14)
     let out = a.room
     m.ink(shape.color(0xdfe8f2), shape.MATT, 0.0)
-    m.prism(shape.rounded(1.0 + out - 0.015, a.long + out - 0.015, a.corner + out - 0.015, steps), 0.0, 0.0,
+    m.prism(shape.rounded(a.wide + out - 0.015, a.long + out - 0.015, a.corner + out - 0.015, steps), 0.0, 0.0,
         shape.Block { low: -0.19, high: -0.035, bevel: 0.008, side: shape.color(0x12306a) })
     // The band is a shell around it.
-    let outline = shape.rounded(1.0 + out - 0.012, a.long + out - 0.012, a.corner + out - 0.012, steps)
+    let outline = shape.rounded(a.wide + out - 0.012, a.long + out - 0.012, a.corner + out - 0.012, steps)
     m.ink(shape.WHITE, BAND, 0.0)
     m.prism(outline, 0.0, 0.0, shape.Block { low: -0.17, high: -0.07, side: shape.WHITE })
     m.ink(shape.color(0x0f2349), shape.MATT, 0.0)
-    m.prism(shape.rounded(1.0 + out, a.long + out, a.corner + out, steps), 0.0, 0.0,
+    m.prism(shape.rounded(a.wide + out, a.long + out, a.corner + out, steps), 0.0, 0.0,
         shape.Block { low: -0.2, high: -0.165, bevel: 0.006, side: m.color })
     lamps(a, mut m)
     ice_left(a, mut m)
@@ -99,7 +99,7 @@ fn ice_left(a: shape.Arena, mut m: shape.Mesh) {
     let taken: Vec<shape.Disc> = []
     if a.room >= 0.11 {
         for q in [(1.0f32, 1.0f32), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)] {
-            taken.push(shape.Disc { x: q.0 * (1.0 - a.corner + far), z: q.1 * (a.long - a.corner + far), r: 0.055 })
+            taken.push(shape.Disc { x: q.0 * (a.wide - a.corner + far), z: q.1 * (a.long - a.corner + far), r: 0.055 })
         }
     }
     for l in a.scatter(shape.Scatter { seed: 12, from: 0.062, room: a.room - 0.03, most: 4, round: true }, kinds, taken) {
@@ -107,7 +107,7 @@ fn ice_left(a: shape.Arena, mut m: shape.Mesh) {
         match l.what {
             ICE_PUCK => {
                 m.ink(shape.color(0x22252c), shape.MATT, 0.0)
-                m.lathe([shape.ring(0.028, 0.0), shape.ring(0.028, 0.013), shape.ring(0.026, 0.015), shape.ring(0.0, 0.015)], m.pick(9, 13, 20), 0.0)
+                m.lathe([shape.ring(0.028, 0.0), shape.ring(0.028, 0.013), shape.ring(0.026, 0.015), shape.ring(0.0, 0.015)], m.pick(8, 10, 14), 0.0)
             }
             ICE_STICK => {
                 m.ink(shape.color(0xc89a5c), shape.MATT, 0.0)
@@ -121,8 +121,8 @@ fn ice_left(a: shape.Arena, mut m: shape.Mesh) {
                 for (x, z, k) in [(0.0f32, 0.0f32, 1.0f32), (0.026, 0.012, 0.7), (-0.024, 0.016, 0.55), (0.012, -0.026, 0.45)] {
                     m.place(shape.Frame { move_by: shape.at(l.x + (x * std.f32.cos(l.turn) + z * std.f32.sin(l.turn)) * l.size, -0.036,
                         l.z + (z * std.f32.cos(l.turn) - x * std.f32.sin(l.turn)) * l.size), scale: l.size * k })
-                    m.lathe([shape.ring(0.05, 0.0), shape.ring(0.038, 0.009), shape.ring(0.022, 0.02), shape.ring(0.008, 0.026), shape.ring(0.0, 0.027)],
-                        m.pick(8, 11, 15), 0.0)
+                    m.lathe([shape.ring(0.05, 0.0), shape.ring(0.031, 0.015), shape.ring(0.0, 0.027)],
+                        m.pick(7, 8, 10), 0.0)
                 }
             }
         }
@@ -137,7 +137,7 @@ fn lamps(a: shape.Arena, mut m: shape.Mesh) {
     for q in 0u32..4 {
         let sx: f32 = if q == 0 || q == 3 { 1.0 } else { -1.0 }
         let sz: f32 = if q < 2 { 1.0 } else { -1.0 }
-        let x = sx * (1.0 - a.corner + far * 0.7071)
+        let x = sx * (a.wide - a.corner + far * 0.7071)
         let z = sz * (a.long - a.corner + far * 0.7071)
         // Facing the middle.
         let turn = std.f32.atan2(-sx, -sz)

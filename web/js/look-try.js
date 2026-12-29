@@ -29,9 +29,9 @@ const roll = (q, dx, dz, r) => {
   n.forEach((v, k) => { q[k] = v / l; });
 };
 const step = (t, dt) => {
-  const s = value('shrink'), long = value('long'), corner = value('corner'), r = value('size'), n = value('balls');
+  const s = value('shrink'), wide = value('wide'), long = Math.max(wide, value('long')), corner = Math.min(wide, value('corner')), r = value('size'), n = value('balls');
   g.fill(0);
-  g[1] = value('walls') ? LOBBY : PLAY; g[4] = 1 - s; g[5] = r; g[8] = Math.max(long - s * (1 + long) / 2, r / 2); g[9] = Math.max(0, corner - s);
+  g[1] = value('walls') ? LOBBY : PLAY; g[4] = wide - s; g[5] = r; g[8] = Math.max(long - s * (wide + long) / 2, r / 2); g[9] = Math.max(0, corner - s);
   // Inside every shape: the bends cut the corners.
   const cut = 1 - 0.29 * g[9] / g[4], hx = (g[4] - r * 1.2) * cut, hz = (g[8] - r * 1.2) * cut;
   for (let i = 0; i < n; i++) {
@@ -81,7 +81,7 @@ phones.set([0.5, 0.8, -1.6, 0, -0.4, 0.9], 3 * 6);
 const draw = (now, t) => {
   const w = innerWidth, h = innerHeight, dpr = +(args.get('dpr') || Math.min(2, devicePixelRatio || 1));
   if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
-  const half = value('width') / 200, long = value('long'), wideX = 0.36, tanX = Math.max(wideX, 0.6 * w / h), tanY = tanX * h / w;
+  const half = value('width') / 200, long = Math.max(value('wide'), value('long')), wideX = 0.36, tanX = Math.max(wideX, 0.6 * w / h), tanY = tanX * h / w;
   const p = cam.pitch * Math.PI / 180, y = cam.yaw * Math.PI / 180, dist = (cam.dist || Math.max(4, 1.5 + long * 1.9)) * half;
   const cp = Math.cos(p), sp = Math.sin(p), view = mul(new Float32Array([1, 0, 0, 0, 0, cp, sp, 0, 0, -sp, cp, 0, 0, 0, -dist, 1]), new Float32Array([Math.cos(y), 0, Math.sin(y), 0, 0, 1, 0, 0, -Math.sin(y), 0, Math.cos(y), 0, 0, 0, 0, 1]));
   const near = 0.02, far = 20, proj = new Float32Array([1 / tanX, 0, 0, 0, 0, 1 / tanY, 0, 0, 0, 0, (far + near) / (near - far), -1, 0, 0, 2 * far * near / (near - far), 0]);
@@ -89,8 +89,7 @@ const draw = (now, t) => {
   const theme = value('theme'), level = value('level');
   if (theme) look.theme(theme);
   if (level) { look.level = +level; look.fixed = true; } else if (!args.get('level')) look.fixed = false;
-  look.arena(long, value('corner'));
-  look.draw(proj, view, value('strength'), half, g, 0, now, args.has('aim') ? [0.6, -0.8] : null, { things: box, n: things(t), walls: value('walls'), dark: value('dark'), phones: args.has('phones') ? phones : null, hand: args.has('hand') ? inHand(view, tanY, half, +args.get('hand')) : null });
+  look.draw(proj, view, value('strength'), half, g, 0, now, args.has('aim') ? [0.6, -0.8] : null, { things: box, n: things(t), arena: [12, 0, value('wide'), long, Math.min(value('wide'), value('corner'))], walls: value('walls'), dark: value('dark'), phones: args.has('phones') ? phones : null, hand: args.has('hand') ? inHand(view, tanY, half, +args.get('hand')) : null });
   if (wood) lay(proj, view);
   document.body.classList.toggle('dark', value('dark') > 0.5); document.body.classList.toggle('white', ['wood', 'garden'].includes(theme));
 };
@@ -141,7 +140,7 @@ const loop = now => {
     gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); // waits for the chip
     const N = look.now, wanted = [...new Set(look.standing.map(s => s.mesh))];
     window.stats = { calls: look.calls, triangles: look.triangles, level: look.level };
-    if (N && form.theme.value && N.theme.key === form.theme.value && (!value('level') || N.level === +value('level')) && N.made && N.made.long === value('long') && N.made.corner === value('corner') && !wanted.includes(null) && (window.shown = (window.shown || 0) + 1) > 2) { window.done = true; return; }
+    if (N && look.painted && form.theme.value && N.theme.key === form.theme.value && (!value('level') || N.level === +value('level')) && N.made && N.made.wide === value('wide') && N.made.long === Math.max(value('wide'), value('long')) && N.made.corner === Math.min(value('wide'), value('corner')) && !wanted.includes(null) && (window.shown = (window.shown || 0) + 1) > 2) { window.done = true; return; }
     requestAnimationFrame(loop);
     return;
   }

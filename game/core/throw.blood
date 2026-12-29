@@ -20,7 +20,7 @@ pub struct Phone {
 }
 
 const PHONE_OLD: u32 = 120
-const PHONE_FAR: f32 = 15.9
+const PHONE_FAR: f32 = 50.0
 const PHONE_GRID: f32 = 2048.0
 const LOOK_GRID: f32 = 16384.0
 const HAND_GRID: f32 = 8192.0
@@ -29,6 +29,8 @@ const HAND_GRID: f32 = 8192.0
 /// from the middle of the picture (0) to its lower edge (1).
 const HAND_FAR: f32 = 10.0
 const HAND_LOW: f32 = 0.5
+/// But never farther than so many centimetres, as an arm reaches: at a large scale the ball is nearer and looks larger.
+const HAND_MOST: f32 = 24.0
 /// The picture's lower edge of a phone that didn't tell it, as in `Game.hold`.
 const USUAL_LOW: f32 = 0.6
 
@@ -45,7 +47,7 @@ pub struct Throw {
     pub charge: f32 = 1.0
     /// How far above the phone's direction the ball goes: 0 straight, 1 up to 45 degrees more.
     pub lift: f32 = 0.8
-    /// Nobody throws from nearer to the platform's edge than this.
+    /// Nobody throws from nearer to the platform's edge than this. Below 0 there is no such ring.
     pub clear: f32 = 0.0
     /// Share of a fall that comes back from the ground and from rings, and how strongly rolling fades.
     pub bounce: f32 = 0.55
@@ -114,7 +116,7 @@ fn Phone.grasp(mut p: Phone, ux: f32, uy: f32, uz: f32, low: f32) -> bool {
 
 /// Where the ball in the hand at this phone is.
 pub fn Game.hand(g: Game, p: Phone) -> (f32, f32, f32) {
-    let far = HAND_FAR * g.radius()
+    let far = (HAND_FAR * g.radius()).min(HAND_MOST / g.unit)
     (p.x + p.hx * far, p.y + p.hy * far, p.z + p.hz * far)
 }
 
@@ -163,7 +165,8 @@ pub fn Game.is_too_near(g: Game, i: u64) -> bool {
     let p = g.phones[i]
     let platform = g.platform()
     let may_stand = g.rules().may_stand
-    p.is_known() && (platform.edge(p.x, p.z).out - platform.hx < g.throwing().clear || !may_stand(g, i))
+    let clear = g.throwing().clear
+    p.is_known() && (clear >= 0.0 && platform.edge(p.x, p.z).out - platform.hx < clear || !may_stand(g, i))
 }
 
 fn Game.throwing(g: Game) -> Throw {
@@ -400,12 +403,12 @@ fn Game.drop_loose(mut g: Game, owner: u32) {
 }
 
 /// Bytes of one phone and of one loose ball in a save.
-const PHONE_SIZE: u64 = 19
-const LOOSE_SIZE: u64 = 17
+const PHONE_SIZE: u64 = 22
+const LOOSE_SIZE: u64 = 23
 
 fn Phone.save(p: Phone, mut out: [u8], mut at: u64) {
     for v in [p.x, p.y, p.z] {
-        sim.put_grid(mut out, mut at, v, PHONE_GRID)
+        sim.put_far(mut out, mut at, v, PHONE_GRID)
     }
     for v in [p.ax, p.ay, p.az] {
         sim.put_grid(mut out, mut at, v, LOOK_GRID)
@@ -418,9 +421,9 @@ fn Phone.save(p: Phone, mut out: [u8], mut at: u64) {
 
 fn Phone.load(data: [u8], mut at: u64) -> Option<Phone> {
     let p = Phone {}
-    p.x = sim.get_grid(data, mut at, PHONE_GRID)
-    p.y = sim.get_grid(data, mut at, PHONE_GRID)
-    p.z = sim.get_grid(data, mut at, PHONE_GRID)
+    p.x = sim.get_far(data, mut at, PHONE_GRID)
+    p.y = sim.get_far(data, mut at, PHONE_GRID)
+    p.z = sim.get_far(data, mut at, PHONE_GRID)
     p.ax = sim.get_grid(data, mut at, LOOK_GRID)
     p.ay = sim.get_grid(data, mut at, LOOK_GRID)
     p.az = sim.get_grid(data, mut at, LOOK_GRID)
@@ -440,10 +443,10 @@ fn Loose.save(l: Loose, o: sim.Body, mut out: [u8], mut at: u64) {
     sim.put(mut out, mut at, 1, l.state)
     sim.put(mut out, mut at, 2, l.age)
     for v in [o.x, o.y, o.z] {
-        sim.put_grid(mut out, mut at, v, sim.LOOSE_GRID)
+        sim.put_far(mut out, mut at, v, sim.LOOSE_GRID)
     }
     for v in [o.vx, o.vy, o.vz] {
-        sim.put_grid(mut out, mut at, v, sim.SPEED_GRID)
+        sim.put_far(mut out, mut at, v, sim.SPEED_GRID)
     }
 }
 
@@ -454,14 +457,14 @@ fn Loose.load(data: [u8], mut at: u64, mut o: sim.Body) -> Option<Loose> {
     l.state = sim.get(data, mut at, 1)
     l.age = sim.get(data, mut at, 2)
     o = sim.Body { being: .Solid, loose: true, flying: marks & 64 != 0 }
-    o.x = sim.get_grid(data, mut at, sim.LOOSE_GRID)
-    o.y = sim.get_grid(data, mut at, sim.LOOSE_GRID)
-    o.z = sim.get_grid(data, mut at, sim.LOOSE_GRID)
-    o.vx = sim.get_grid(data, mut at, sim.SPEED_GRID)
-    o.vy = sim.get_grid(data, mut at, sim.SPEED_GRID)
-    o.vz = sim.get_grid(data, mut at, sim.SPEED_GRID)
+    o.x = sim.get_far(data, mut at, sim.LOOSE_GRID)
+    o.y = sim.get_far(data, mut at, sim.LOOSE_GRID)
+    o.z = sim.get_far(data, mut at, sim.LOOSE_GRID)
+    o.vx = sim.get_far(data, mut at, sim.SPEED_GRID)
+    o.vy = sim.get_far(data, mut at, sim.SPEED_GRID)
+    o.vz = sim.get_far(data, mut at, sim.SPEED_GRID)
     let far = sim.LOOSE_FAR + 0.001
-    let good = id > 0 && marks < 128 && l.owner <= NOBODY && o.x.abs() <= far && o.y.abs() <= far && o.z.abs() <= far && o.vy.abs() <= 7.91
+    let good = id > 0 && marks < 128 && l.owner <= NOBODY && o.x.abs() <= far && o.y.abs() <= far && o.z.abs() <= far && o.vy.abs() <= sim.LOOSE_FASTEST + 0.01
         && sim.length(o.vx, o.vz) <= sim.LOOSE_FASTEST + 0.01
     if good { .Some(l) } else { .None }
 }

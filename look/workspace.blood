@@ -1,1 +1,1 @@
-Workspace { members: ["shape", "themes", "wasm"] }
+Workspace { members: ["shape", "marbles", "themes", "wasm"] }

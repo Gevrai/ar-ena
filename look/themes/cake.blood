@@ -106,12 +106,12 @@ fn plate(a: shape.Arena, mut m: shape.Mesh) {
     let gold = shape.color(0xeab85a)
     let out = a.room
     m.ink(gold, shape.GLOSS, 0.0)
-    m.prism(shape.rounded(1.0 + out, a.long + out, a.corner + out, steps), 0.0, 0.0,
+    m.prism(shape.rounded(a.wide + out, a.long + out, a.corner + out, steps), 0.0, 0.0,
         shape.Block { low: -0.2, high: -0.187, bevel: 0.006, side: gold })
     let inner = out - 0.02
     let white = shape.color(0xf7f6f2)
     m.ink(white, PLATE, 0.0)
-    m.prism(shape.rounded(1.0 + inner, a.long + inner, a.corner + inner, steps), 0.0, 0.0,
+    m.prism(shape.rounded(a.wide + inner, a.long + inner, a.corner + inner, steps), 0.0, 0.0,
         shape.Block { low: -0.19, high: -0.18, bevel: 0.004, side: white })
 }
 

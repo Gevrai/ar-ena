@@ -11,7 +11,7 @@ const fail = (why) => { console.error(`${file}: ${why}`); process.exit(1) }
 if (WebAssembly.Module.imports(module).length) fail('has imports')
 const names = WebAssembly.Module.exports(module).map((e) => e.name)
 for (const name of ['lk_themes', 'lk_text', 'lk_numbers', 'lk_build', 'lk_build_in', 'lk_thing', 'lk_sizes', 'lk_corners', 'lk_indices',
-  'lk_effects', 'lk_picture', 'lk_close', 'blood_alloc', 'blood_free', 'memory']) {
+  'lk_effects', 'lk_picture', 'lk_marble_name', 'lk_marble_numbers', 'lk_marble', 'lk_close', 'blood_alloc', 'blood_free', 'memory']) {
   if (!names.includes(name)) fail(`lacks the export ${name}`)
 }
 

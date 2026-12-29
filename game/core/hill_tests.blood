@@ -313,10 +313,10 @@ test "broken data about the hill is refused" {
     let good = bytes_of(g)
     let copy = Game.new(1)
     assert copy.load(good)
-    // The block: count of numbers, then 8 of 16 bits, then two scores.
-    let at = good.len() - 20
-    let kinds: Vec<(u64, u8)> = [(HEAD - 6, 2), (HEAD - 6, 1 + 64), (HEAD - 6, 31), (at - 1, 1), (at - 1, 9), (at, 3), (at, 6), (at, 1), (at, 4), (at + 3, 200),
-        (at + 4, 1), (at + 4, 17), (at + 6, 2), (at + 9, 64), (at + 11, 100), (at + 13, 64), (at + 15, 100)]
+    // The block: count of numbers, then 8 of 24 bits, then two scores.
+    let at = good.len() - 28
+    let kinds: Vec<(u64, u8)> = [(21, 2), (21, 1 + 64), (21, 31), (at - 1, 1), (at - 1, 9), (at, 3), (at, 6), (at, 1), (at, 4), (at + 4, 200),
+        (at + 6, 1), (at + 6, 17), (at + 9, 2), (at + 14, 64), (at + 17, 100), (at + 20, 64), (at + 23, 100)]
     for (byte, value) in kinds {
         let bad = good.clone()
         bad[byte] = value
@@ -375,7 +375,7 @@ test "the numbers of the hill: known by their own range, saved, and of no weight
 }
 
 test "native play of the hill gives the recorded numbers" {
-    check_long_play(LongPlay { mode: 1, option: 0, long: 1.0, corner: 1.0, people: 0, bots: 2, sum: 1697990617 })
-    check_long_play(LongPlay { mode: 1, option: 1, long: 1.0, corner: 0.1, people: 3, bots: 5, sum: 2209545505 })
-    check_long_play(LongPlay { mode: 1, option: 1, long: 2.5, corner: 0.5, people: 2, bots: 14, sum: 655154965 })
+    check_long_play(LongPlay { mode: 1, option: 0, long: 1.0, corner: 1.0, people: 0, bots: 2, sum: 3585711245 })
+    check_long_play(LongPlay { mode: 1, option: 1, long: 1.0, corner: 0.1, people: 3, bots: 5, sum: 1341664256 })
+    check_long_play(LongPlay { mode: 1, option: 1, long: 2.5, corner: 0.5, people: 2, bots: 14, sum: 2443402436 })
 }
