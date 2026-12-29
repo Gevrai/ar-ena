@@ -1,0 +1,6 @@
+Package {
+    name: "room_wasm"
+    caps: []
+    deps: [Dep { name: "room" }]
+    ffi: Ffi { symbols: ["rm_*"] }
+}
