@@ -446,17 +446,21 @@ const cyan = ([r, g, b]) => g > 120 && b > 130 && r < 140;
 // Balls and names may cover it. Each picture comes with the game's view v taken right after it, so the places behind a ball are known.
 // The platform's pose is the same in all pictures of one call; a caller whose pose changes between pictures calls this once per pose.
 // Pictures go on, 300 ms apart, until 15 places came free of balls, names and panels; a place is right if a picture where it is free shows cyan.
+// The places behind the balls and their names, from the game's view v: a function of a screen point.
+const coverOf = (v, view, k, toScreen) => {
+  const balls = [];
+  for (let s = 16; s < 272; s += 16) if (v[s] && v[s + 3]) {
+    const p = [v[s + 4] * 0.12, (v[s + 5] + HIGH) * 0.12, v[s + 6] * 0.12], q = toScreen(pixel(view, k, p)), z = -(view[2] * p[0] + view[6] * p[1] + view[10] * p[2] + view[14]);
+    const one = toScreen(pixel(view, k, [0, 0, 0])), two = toScreen([pixel(view, k, [0, 0, 0])[0] + k.fx, pixel(view, k, [0, 0, 0])[1]]), r = (two[0] - one[0]) * v[5] * 0.12 / z;
+    balls.push([q, r * 1.1]);
+  }
+  return q => balls.some(([[x, y], r]) => Math.hypot(q[0] - x, q[1] - y) < r || (Math.abs(q[0] - x) < 60 && q[1] < y && q[1] > y - r - 34));
+};
 const checkPlatform = async (p, name, view, k, toScreen, hidden, what) => {
   const t0 = Date.now(), places = new Map(); // angle -> right in some picture where it is free
   for (let shots = 0; ; shots++) {
     const png = await shot(p, `${name}-${shots}`), v = await still(p);
-    const balls = [];
-    for (let s = 16; s < 272; s += 16) if (v[s] && v[s + 3]) {
-      const p = [v[s + 4] * 0.12, (v[s + 5] + HIGH) * 0.12, v[s + 6] * 0.12], q = toScreen(pixel(view, k, p)), z = -(view[2] * p[0] + view[6] * p[1] + view[10] * p[2] + view[14]);
-      const one = toScreen(pixel(view, k, [0, 0, 0])), two = toScreen([pixel(view, k, [0, 0, 0])[0] + k.fx, pixel(view, k, [0, 0, 0])[1]]), r = (two[0] - one[0]) * v[5] * 0.12 / z;
-      balls.push([q, r * 1.1]);
-    }
-    const covered = q => balls.some(([[x, y], r]) => Math.hypot(q[0] - x, q[1] - y) < r || (Math.abs(q[0] - x) < 60 && q[1] < y && q[1] > y - r - 34));
+    const covered = coverOf(v, view, k, toScreen);
     const R = 0.12, some = ([x, y]) => { for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) if (cyan(png.at(x + i, y + j))) return true; return false; };
     for (let a = 0; a < 360; a += 5) {
       const q = toScreen(pixel(view, k, [R * 0.99 * Math.cos(a * D), R * HIGH, R * 0.99 * Math.sin(a * D)]));
@@ -470,7 +474,41 @@ const checkPlatform = async (p, name, view, k, toScreen, hidden, what) => {
   }
 };
 
-const TAG = 0.045, W = 1280, H = 720, KNOWN = { fx: 0.78 * W, fy: 0.78 * W, cx: W / 2, cy: H / 2 }, VIEW = lookAt([0.005, 0, 0.004], 0.42, 52 * D, 25 * D, 4 * D);
+// During a round the wall has sunk: the platform's outline is checked as checkArena in run.mjs does it, just inside the rim the
+// colour must be there, just outside it must not. The radius is the present one from the view. Places behind balls and names,
+// or under the panels, are left out. Pictures go on, 300 ms apart, for at least 3 and until 15 rim and 10 outside places came free;
+// 88% of the rim must be right and under 6% of the outside coloured.
+const checkOutline = async (p, name, view, k, toScreen, hidden, what) => {
+  // Rim: angle -> right in some picture where it is free. Outside: angle -> pictures where it is free, and where it is coloured;
+  // a single coloured picture is taken as a passing glint, two or more as the colour being there.
+  const t0 = Date.now(), rim = new Map(), free = new Map(), coloured = new Map();
+  for (let shots = 0; ; shots++) {
+    const png = await shot(p, `${name}-${shots}`), v = (await state(p)).v;
+    // The word in the middle of the screen ("8 lives left") shows for a second now and then: a panel like the others.
+    const words = await p.eval(`['big', 'small'].map(i => document.getElementById(i)).filter(e => e && e.textContent).map(e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; })`);
+    const covered = coverOf(v, view, k, toScreen), r = v[4] * 0.12, word = q => words.some(([l, t, rr, b]) => q[0] > l && q[0] < rr && q[1] > t && q[1] < b);
+    const inside = q => q[0] > 8 && q[1] > 8 && q[0] < png.w - 8 && q[1] < png.h - 8 && !hidden(q) && !covered(q) && !word(q);
+    const some = ([x, y]) => { for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) if (cyan(png.at(x + i, y + j))) return true; return false; };
+    for (let a = 0; a < 360; a += 5) {
+      const c = Math.cos(a * D), s = Math.sin(a * D);
+      const inner = toScreen(pixel(view, k, [r * 0.99 * c, HIGH * 0.12, r * 0.99 * s])), outer = toScreen(pixel(view, k, [r * 1.3 * c, 0, r * 1.3 * s]));
+      if (inside(inner)) rim.set(a, rim.get(a) || some(inner));
+      if (inside(outer)) { free.set(a, (free.get(a) || 0) + 1); if (some(outer)) coloured.set(a, (coloured.get(a) || 0) + 1); }
+    }
+    const hitR = [...rim.values()].filter(Boolean).length, out = [...free.keys()], hitO = out.filter(a => coloured.get(a) > 1).length;
+    const done = rim.size >= 15 && out.length >= 10 && shots >= 2, late = Date.now() - t0 > 10000;
+    if (done || late) {
+      console.log(`     ${what}: rim right inside at ${hitR} of ${rim.size} places, coloured outside at ${hitO} of ${out.length}`);
+      if (late && !done) assert.fail(`${what}: only ${rim.size} rim and ${out.length} outside places came free in 10 s`);
+      assert.ok(hitR / rim.size > 0.88, `${what}: rim seen at ${hitR} of ${rim.size} places`);
+      assert.ok(hitO / out.length < 0.06, `${what}: colour outside the rim at ${hitO} of ${out.length} places`);
+      return;
+    }
+    await sleep(300);
+  }
+};
+
+const TAG = 0.045, W = 1280, H = 720, KNOWN = { fx: 0.78 * W, fy: 0.78 * W, cx: W / 2, cy: H / 2 }, VIEW_AT = (dx = 0, dy = 0) => lookAt([0.005 + dx, dy, 0.004], 0.42, 52 * D, 25 * D, 4 * D), VIEW = VIEW_AT();
 const [trackSpy, fakeXr, track] = await Promise.all([readFile(join(here, 'spy.js'), 'utf8'), readFile(join(here, 'fake-xr.js'), 'utf8'), readFile(join(here, '../wasm/track.wasm'))]);
 const bits = (await WebAssembly.instantiate(track, {})).instance.exports.trk_tag_bits(0) >>> 0;
 const base = [trackSpy, spy, remember('tag', 45), remember('bots', 2)];
@@ -486,6 +524,10 @@ const camera = async (b, srv) => {
     await checkPlatform(p, 'camera', VIEW, KNOWN, at, q => q[1] > card - 4 || q[1] < 110, 'camera');
     await p.click('go');
     await until('play', async () => (await phase(p)) === 2);
+    // The round, once the wall has sunk: the outline of the platform, where the pose puts it.
+    await sleep(1500);
+    // Under the menu and the stats at the top, and the joystick, Jump and Dash at the bottom.
+    await checkOutline(p, 'camera-round', VIEW_AT(), KNOWN, at, q => q[1] > 690 || q[1] < 110, 'camera round');
     const f = new Fingers(p);
     await f.down(1, 90, 760); await f.move(1, 90, 700);
     // The clip's camera stands 25 degrees to the side: away from it is that much turned on the table.
@@ -535,6 +577,10 @@ const xr = async (b, srv) => {
     await checkPlatform(p, 'xr', M.mul(views[0], table), k, q => q, q => q[1] > card - 4, 'webxr');
     await p.click('go');
     await until('play', async () => (await phase(p)) === 2);
+    // Before the viewer walks: the outline of the platform, where the pose puts it.
+    await sleep(1500);
+    const shifted = M.mul(views[0], table);
+    await checkOutline(p, 'xr-round', shifted, k, q => q, q => q[1] > card - 4, 'webxr round');
     const f = new Fingers(p), points = what => async want => until(what, async () => { const { input } = await state(p); return Math.hypot(input[0] - want[0], input[1] - want[1]) < 0.08; }).catch(async e => { throw new Error(e.message + ' ' + (await state(p)).input); });
     await f.down(1, 90, 760); await f.move(1, 90, 700);
     await points('straight on')([0, -1]);
