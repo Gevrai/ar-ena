@@ -59,7 +59,7 @@ const spy = `(() => { const start = WebAssembly.instantiate, log = window.__gm =
     x.gm_scores = (h, p, n) => { const k = e.gm_scores(h, p, n); log.scores = Array.from(new Float32Array(e.memory.buffer, p, 17)); return k; };
     return { instance: { exports: x } }; };
   // How many balls the last picture had: three more for the figure of each other phone.
-  const draw = WebGL2RenderingContext.prototype.drawArraysInstanced; WebGL2RenderingContext.prototype.drawArraysInstanced = function (m, a, n, k) { if (n === 24 * 14 * 6 - 24 * 6) log.drawn = k; draw.call(this, m, a, n, k); };
+  for (const [name, at] of [['drawArraysInstanced', 3], ['drawElementsInstanced', 4]]) { const draw = WebGL2RenderingContext.prototype[name]; WebGL2RenderingContext.prototype[name] = function (...a) { if (a[at === 3 ? 2 : 1] === 24 * 14 * 6 - 24 * 6) log.drawn = a[at]; draw.apply(this, a); }; }
   const say = WebSocket.prototype.send; WebSocket.prototype.send = function (d) { if (d.byteLength === 40) log.placed = (log.placed || 0) + 1; say.call(this, d); }; })();`;
 const remember = o => Object.entries(o).map(([k, v]) => `localStorage.getItem('ar-ena.${k}') || localStorage.setItem('ar-ena.${k}', ${JSON.stringify(JSON.stringify(v))});`).join('');
 const open = async (url, o = {}, { inject = [], ...size } = {}) => {
