@@ -219,7 +219,7 @@ fn Tracker.take_smeared(mut k: Tracker, gray: [u8], w: u64, h: u64, lens: Lens, 
     if !(pose.t.z < 0.0 - 0.05 && c.x > 0.0 && c.y > 0.0 && c.x < w.to_f64() && c.y < h.to_f64()) { return false }
     let gap = t - k.smooth.seen
     let reach = (10.0 + 0.12 * gap + 0.2 * speed.length() * gap).min(48.0)
-    let f = find_smeared(gray, w, h, own, pose, tag_bits(k.last_id), speed, reach)
+    let f = find_smeared(gray, w, h, own, pose, tag_bits(k.last_id), speed, reach, 2.0)
     if !f.ok || f.score < MATCH_SMEARED || f.contrast < k.contrast * 0.35 || f.contrast > k.contrast * 2.0 { return false }
     let at = c.add(f.shift)
     let z = pose.t.z / f.size
@@ -241,6 +241,37 @@ fn Tracker.take_smeared(mut k: Tracker, gray: [u8], w: u64, h: u64, lens: Lens, 
     true
 }
 
+/// Score of the whole picture of the tracker that makes a place worth reading.
+const MATCH_PLACE: f64 = 0.5
+
+/// Lost a moment ago and the sensors' guess is off by more than the edges forgive: something dark beside the tracker can
+/// hide its outline from the search, but the tracker as a whole still stands out near the guess. What is found there is
+/// then read like any sighting.
+fn Tracker.relock(mut k: Tracker, gray: [u8], w: u64, h: u64, lens: Lens, t: f64, mut looked: u32) -> Found {
+    if !k.smears || !k.smooth.may_relock(t) { return NOT_FOUND }
+    let own = k.smooth.lens(lens, std.num.max(w, h).to_f64())
+    let pose = k.smooth.carried(k.motions, t)
+    let .Some(q) = own.corners(pose) else { return NOT_FOUND }
+    let c = q.centre()
+    if !(c.x > 0.0 && c.y > 0.0 && c.x < w.to_f64() && c.y < h.to_f64()) || q.shortest_side() < 12.0 { return NOT_FOUND }
+    let module = q.shortest_side() / 6.0
+    let reach = std.num.max(w, h).to_f64() * 0.08
+    let step = (module * 0.4).max(2.0).min(5.0)
+    let p = find_smeared(gray, w, h, own, pose, tag_bits(k.last_id), math.DVec2.ZERO, reach, step)
+    if !p.ok || p.score < MATCH_PLACE { return NOT_FOUND }
+    looked += 1
+    let to = c.add(p.shift)
+    let rough = Quad {
+        a: q.a.sub(c).scale(p.size).add(to),
+        b: q.b.sub(c).scale(p.size).add(to),
+        c: q.c.sub(c).scale(p.size).add(to),
+        d: q.d.sub(c).scale(p.size).add(to),
+    }
+    let f = examine(gray, w, h, rough, (module * 0.8).max(2.0).min(12.0), MATCH_KNOWN)
+    if f.ok && f.reading.turn == 0 && f.reading.id == k.last_id { return f }
+    NOT_FOUND
+}
+
 fn Tracker.find(
     mut k: Tracker, gray: [u8], w: u64, h: u64, lens: Lens, t: f64, light: Light, mut looked: u32, mut out: [f32],
 ) -> Found {
@@ -252,7 +283,15 @@ fn Tracker.find(
         if f.ok { return f }
         if k.take_smeared(gray, w, h, lens, t, mut out) { return f }
     }
-    // Then everywhere, from coarse to fine: the small pictures cost little and hold less noise.
+    let f = k.relock(gray, w, h, lens, t, mut looked)
+    if f.ok { return f }
+    k.sweep_all(gray, w, h, light, floor, mut looked)
+}
+
+/// Looks everywhere, from coarse to fine: the small pictures cost little and hold less noise.
+fn Tracker.sweep_all(
+    mut k: Tracker, gray: [u8], w: u64, h: u64, light: Light, floor: u8, mut looked: u32,
+) -> Found {
     let f = k.search_level(gray, w, h, true, whole(k.half.w, k.half.h), floor, mut looked)
     if f.ok { return f }
     let large = w * h > 500000

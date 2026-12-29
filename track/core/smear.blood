@@ -113,9 +113,10 @@ struct Dots {
     y: [f64; 256]
 }
 
-/// Looks for the tracker seen from `pose`, moving by `speed` (pixels per ms) in the picture, up to `reach` pixels away.
+/// Looks for the tracker seen from `pose`, moving by `speed` (pixels per ms) in the picture, up to `reach` pixels away,
+/// first every `step` pixels (2 to 4).
 pub fn find_smeared(
-    gray: [u8], w: u64, h: u64, lens: Lens, pose: Pose, bits: u32, speed: math.DVec2, reach: f64,
+    gray: [u8], w: u64, h: u64, lens: Lens, pose: Pose, bits: u32, speed: math.DVec2, reach: f64, step: f64,
 ) -> Smeared {
     let c = lens.project(pose.t)
     let d = Dots { x: [0.0; 256], y: [0.0; 256] }
@@ -154,12 +155,12 @@ pub fn find_smeared(
     let best_k: u64 = 0
     let best_x = 0.0f64
     let best_y = 0.0f64
-    let side = (reach / 2.0).to_i32()
-    let tall = (reach * 0.7 / 2.0).to_i32()
+    let side = (reach / step).to_i32()
+    let tall = (reach * 0.7 / step).to_i32()
     for iy in 0 - tall..tall + 1 {
         for ix in 0 - side..side + 1 {
-            let dx = ix.to_f64() * 2.0
-            let dy = iy.to_f64() * 2.0
+            let dx = ix.to_f64() * step
+            let dy = iy.to_f64() * step
             if c.x + dx < 0.0 || c.y + dy < 0.0 || c.x + dx > fw || c.y + dy > fh { continue }
             let i: u64 = 17
             while i < 256 {
