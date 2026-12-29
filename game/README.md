@@ -156,6 +156,7 @@ What happens in several phases at once, or a round that never ends, is the usual
 | Things | `Thing` in `show`: `kind` is what the page draws; `solid` ones are walls and platforms with `bounce` |
 | Boards around, a dome | `m.walled`, `m.dome`; `m.ridge`: the dome falls towards the two short sides only (its thing has state 1) |
 | A stick, but no ball of one's own | `m.controls = USES_STICK \| NO_BALL`: the joystick stays in `g.bodies[i].sx sz`, and bots' `intend` steers it too |
+| A button whose moment counts | `m.controls` with `USES_HIT`, never together with the dash: the page shows one button "Hit" in the dash's place, with its rest. `m.press_rest`: seconds until the next press. `g.since_press(i)`: steps since the press, 1 in its first step, 0 when it is ready again. `g.balls[i].rest` may be made shorter after a success; `g.balls[i].tired` (60 at most, counts down) is free, for example for "it touched so long ago". Tell a success as `STRIKE` with its strength: the page forecasts that event, all others of a mode come late over the network. Bots: `g.balls[i].rest = g.press_rest() - 1` in `play`, or button 1 in `intend`. Example: `goals_meets` |
 | Other lives than usual | `m.lives`, a `fn(Game) -> u32`, 9 at most |
 | Throwing | `m.controls = USES_THROW` and `m.throw`: balls in hand, throws in a round, speed, lift, closed ring, bounce, rolling (`core/throw.blood`) |
 | Standing over the arena | the closed ring of `clear: 0.0` already refuses a phone above the platform; `clear: -1.0` refuses none |
@@ -232,6 +233,8 @@ matters is in `memo`, scores and the core's own fields. Between steps numbers li
 What `docs/plan.md` leaves to the core:
 - **Charging** is the value 4 in the buttons; 16 (the bit number 4) does the same. Send `gm_phone` right before the
   `gm_input` that lets go: the ball leaves from the last known place. Without a known phone nothing charges.
+- **Hitting** (`hit` in `controls`) is the value 1 in the buttons, like the dash; value 14 of a slot is how ready the button
+  is, 0 to 1. Send the press at once and keep none for later: its moment counts.
 - **`gm_view`**: 13 the round of a series (1 without one, 0 in the lobby), 14 how many rounds it has, 15 whose turn it is or
   -1. For a mode without `stick`: the slots stay in state 3 with no seconds left, there is nothing to draw for them, and
   value 14 of a slot is how far it has charged, 0 to 1. With `throw`, 7 is how many balls it could throw now (0 when it isn't
@@ -243,7 +246,8 @@ What `docs/plan.md` leaves to the core:
   floor is `height * (1 - (out / half width)^2)`; state 1: `height * (1 - (z / half length)^2)`), 8 wall, 9 goal (state 1:
   closed; progress: lives left; half sizes: half the goal's width, and its depth), 10 paddle. The twelfth value of a
   thing, but a loose ball, is its turn around the upright axis: its x half size lies along (cos, 0, sin).
-- **Events**: 10 to 29 the mode's, 30 throw (strength), 31 turn of a slot, 32 a round of a series is over (slot: who won it).
+- **Events**: 10 to 29 the mode's, 30 throw (strength), 31 turn of a slot, 32 a round of a series is over (slot: who won it),
+  33 a press of the hit button that met something (slot: whose, strength: how well).
   6 comes only at the end of the series, with the most points of all rounds. Landings and hits of loose balls name the owner or -1.
 - **A series** goes on by itself after the 5 s of phase 3, with a new countdown; `gm_start` goes on at once, `gm_lobby` ends it.
 - **`gm_start`** gives 0 with fewer or more players than `least` and `most`, and with teams when all are on one side.
@@ -335,6 +339,11 @@ only. Mode `m` has its own from `100 * m` on.
 | 105 | HILL_WARN | 3.0 | 0.5 to 4.0 | how long before that the next place shows |
 | 106 | HILL_RISE | 0.5 | 0.2 to 2.0 | time to sink, and again to rise |
 | 800 | GOALS_REACH | 1.0 | 0.2 to 4.0 | phone's way to each side that covers the goal, in the unit of the places given with `gm_phone`; the page gives them in units of 15 cm there |
+| 802 | GOALS_WIDE | 0.42 | 0.15 to 0.8 | half a paddle's length, as a share of half the goal's width |
+| 803 | GOALS_FASTEST | 3.6 | 2.0 to 4.8 | top speed of a ball; the hardest hit has 0.95 of it |
+| 804 | GOALS_MORE | 20.0 | 2.0 to 120.0 | time until there is a ball more |
+| 805 | GOALS_EXACT | 0.05 | 0.0 to 0.2 | a press this far off the touch still hits with full strength |
+| 806 | GOALS_AWAY | 0.25 | 0.05 to 0.5 | from here on it adds nothing |
 
 ## King of the hill
 - Who is over the hill is on it, also while jumping up there. Alone there scores, two or more don't.
@@ -345,3 +354,13 @@ only. Mode `m` has its own from `100 * m` on.
   next place is at least 0.8 of its half width away, about 1 if there is room, and leaves more than a ball's width to
   the edge. Without such a place it stays. On the disc it moves by 0.3 to 1.1, more with small balls.
 - In the lobby the hill stands in the middle, for trying. After 5 minutes without a leader nobody wins.
+
+## Goals
+- **Hit**: pressed at the touch the ball leaves at nearly its top speed; less and less down to a normal return at 0.25 s off,
+  early or late. A press after the touch speeds up the ball that is already on its way. The best moment is one step after
+  the touch, since a thumb answers to what it sees. After a press into the air the button rests for 1.2 s, after a hit
+  for 0.4 s: mashing gives the best hit one time in four, and wins no more than never pressing.
+- The better the hit, the surer it goes into the other goal and not against the boards beside it.
+- **A normal return** always gets over the dome (0.12 high) and takes about 1.7 s to the other end, the hardest hit 0.9 s.
+  Boards beside a goal give a ball back the same way.
+- `node bench.mjs --mode goals --person 1` measures a scripted person who only returns, hits well, or mashes.

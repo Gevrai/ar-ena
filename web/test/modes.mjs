@@ -56,6 +56,7 @@ const spy = `(() => { const start = WebAssembly.instantiate, log = window.__gm =
     x.gm_load = (...i) => { log.loads++; return e.gm_load(...i); };
     x.gm_view = (h, p, n) => { const k = e.gm_view(h, p, n); log.view = Array.from(new Float32Array(e.memory.buffer, p, n)); if (log.view[1] === 3 && !document.getElementById('card').hidden) log.result = document.getElementById('title').textContent; return k; };
     x.gm_things = (h, p, n) => { const k = e.gm_things(h, p, n); log.things = Array.from(new Float32Array(e.memory.buffer, p, k * 12)); return k; };
+    x.gm_events = (h, p, n) => { const k = e.gm_events(h, p, n), v = new Float32Array(e.memory.buffer, p, k * 8); for (let i = 0; i < v.length; i += 8) if (v[i] === 33) (log.strikes = log.strikes || []).push([v[i + 1], v[i + 3], performance.now()]); return k; };
     x.gm_scores = (h, p, n) => { const k = e.gm_scores(h, p, n); log.scores = Array.from(new Float32Array(e.memory.buffer, p, 17)); return k; };
     return { instance: { exports: x } }; };
   // How many balls the last picture had: three more for the figure of each other phone.
@@ -681,6 +682,41 @@ if (GOALS) {
     await until('to the left', async () => (await mineOf(p, PADDLES))[2] * side < -0.2, 8000);
     await put('up', 0);
   };
+  // Plays by itself inside the page until a hit of its own was at least so good: steers by the thumb where there is a stick, by the pretended
+  // phone in WebXR, and presses Hit when a ball is about to touch. Gives the strength, how long after the press it came, and what the button showed.
+  const hits = (p, good, ms = 45000) => p.eval(`new Promise(done => {
+    const pad = document.getElementById('pad'), button = document.getElementById('dashButton'), stick = !document.getElementById('stick').hidden, xr = window.__xr, from = performance.now(), last = new Map(), me = __gm.me;
+    const point = (kind, id, x, y) => pad.dispatchEvent(new PointerEvent('pointer' + kind, { clientX: x, clientY: y, pointerId: id })), seen = (__gm.strikes || []).length;
+    const middle = () => { const r = button.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; };
+    let pressed = 0, rested = 0, x0 = 100;
+    if (stick) point('down', 6, x0, innerHeight - 90);
+    if (xr) { xr.noCamera = true; xr.home = xr.home || xr.views[0].slice(); }
+    const go = () => {
+      const t = performance.now(), g = __gm.things, hit = (__gm.strikes || []).slice(seen).find(s => s[0] === me && s[1] >= ${good});
+      if (pressed && t - pressed > 60 && t - pressed < 250) rested = Math.max(rested, button.classList.contains('ready') ? 0 : 1);
+      if (hit || t - from > ${ms} || __gm.view[1] === 3) { if (stick) point('up', 6, x0, 0); done(hit ? { strength: hit[1], after: hit[2] - pressed, rested } : null); return; }
+      let paddle = null, first = null;
+      for (let i = 0; i < g.length; i += 12) if (g[i] === 10 && g[i + 8] === me) paddle = g.slice(i, i + 12);
+      if (paddle) {
+        const side = Math.sign(paddle[4]);
+        for (let i = 0; i < g.length; i += 12) if (g[i] === 2) {
+          const o = last.get(g[i + 11]);
+          if (o && o.z === g[i + 4]) continue;
+          last.set(g[i + 11], { x: g[i + 2], z: g[i + 4], t });
+          if (!o) continue;
+          const dt = (t - o.t) / 1000, fast = (g[i + 4] - o.z) * side / dt, time = (Math.abs(paddle[4]) - g[i + 4] * side - g[i + 5] - 0.035) / fast;
+          if (fast > 0.1 && time > -0.1 && (!first || time < first.time)) first = { time, dt, x: g[i + 2] + (g[i + 2] - o.x) / dt * Math.min(1, time) };
+        }
+        if (first) {
+          const off = first.x - paddle[2];
+          if (stick) { const w = Math.max(-52, Math.min(52, off * side * 200)); point('move', 6, x0 + w, innerHeight - 90); }
+          else if (xr) { const home = xr.home.slice(); home[12] -= Math.max(-1, Math.min(1, first.x * side / 0.29)) * 0.15; xr.views[0] = home; }
+          if (first.time < Math.max(0.04, first.dt) && Math.abs(off) < 0.4 && button.classList.contains('ready')) { pressed = t; const [x, y] = middle(); point('down', 7, x, y); setTimeout(() => point('up', 7, x, y), 60); }
+        }
+      }
+      requestAnimationFrame(go);
+    };
+    go(); })`);
   // Moves the phone so many metres to its right.
   const shift = (p, m) => p.eval(`(() => { __xr.noCamera = true; __xr.home = __xr.home || __xr.views[0].slice(); __xr.views[0][12] = __xr.home[12] - ${m}; })()`);
   const xrGoals = async (turn, more = {}) => {
@@ -768,7 +804,12 @@ if (GOALS) {
       await p.click('go'); await is(p, 1); await shot(p, `${name}-goals-countdown`);
       assert.equal(await p.shown('stick'), false);
       await is(p, 2);
-      for (let i = 0; i < 5; i++) { await sleep(900); await shot(p, `${name}-goals-${i}`); }
+      assert.equal(await p.eval(`document.getElementById('dashButton').textContent + document.getElementById('dashButton').hidden`), 'Hitfalse');
+      const hit = await hits(p, name === 'xr' ? 0.5 : 0.01);
+      await shot(p, `${name}-goals-hit`);
+      console.log(`     ${name}: ${JSON.stringify(hit)}`);
+      assert.ok(hit && hit.rested, 'a hit, and the button shows its rest');
+      for (let i = 0; i < 3; i++) { await sleep(900); await shot(p, `${name}-goals-${i}`); }
       quiet(p); await browser.tidy();
     }
     const p = await open(FILES + 's/', { mode: GOALS.mode, bots: 1, level: 3 }, { width: 740, height: 360, angle: 90 });
@@ -779,6 +820,10 @@ if (GOALS) {
     assert.equal((await view(p))[11], 1);
     await slides(p);
     await shot(p, 'flat-goals-wide');
+    const hit = await hits(p, 0.99);
+    await shot(p, 'flat-goals-perfect');
+    console.log(`     thumb: ${JSON.stringify(hit)}, "${await p.text('big')}"`);
+    assert.ok(hit && hit.rested, 'a perfect hit');
     quiet(p);
   });
 
@@ -792,6 +837,10 @@ if (GOALS) {
     for (const p of [a, b]) await is(p, 2);
     assert.equal((await view(b))[11], 1, 'a host without AR can only choose the thumb');
     await slides(a); await slides(b);
+    // The other's hits come from the room, one's own from the forecast.
+    const [one] = await Promise.all([hits(b, 0.01, 30000), hits(a, 2, 25000)]);
+    console.log(`     the guest hits: ${JSON.stringify(one)}`);
+    assert.ok(one && one.after < 150, 'one’s own hit shows at once');
     await shot(a, `${name}-host`); await shot(b, `${name}-guest`);
     for (const p of [a, b]) await until('the result', () => p.eval('__gm.result'), 110000);
     await shot(b, `${name}-end`);

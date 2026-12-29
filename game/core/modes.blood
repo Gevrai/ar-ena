@@ -31,6 +31,8 @@ pub struct Mode {
     pub most: u32
     /// What a player does, `USES_STICK` and so on added up. Without the stick nobody has a ball of their own.
     pub controls: u32
+    /// With `USES_HIT`: seconds from a press until the button takes the next one, 4 at most.
+    pub press_rest: f32
     /// Do the teams of the lobby count?
     pub teams: bool
     /// Rounds in a row, with the scores kept; 0: as many as players, and in each `turn` is somebody else.
@@ -135,6 +137,9 @@ pub const USES_JUMP: u32 = 4
 pub const USES_THROW: u32 = 8
 /// Added to `USES_STICK`: the stick steers something of the mode's, and nobody has a ball of their own.
 pub const NO_BALL: u32 = 16
+/// One button whose moment counts, for something of the mode's: see `Game.since_press`. It is the same press as the
+/// dash, so a mode has one of the two.
+pub const USES_HIT: u32 = 32
 
 /// A mode's things and the core's own, without the loose balls; and with them.
 pub const MOST_THINGS: u64 = 24
@@ -154,6 +159,7 @@ fn plain(id: u32) -> Mode {
         least: 2,
         most: SLOTS.to_u32(),
         controls: USES_STICK | USES_DASH | USES_JUMP,
+        press_rest: 1.0,
         teams: false,
         rounds: 1,
         ball: usual_ball,
