@@ -1,0 +1,376 @@
+namespace game
+
+// King of the hill: a raised place in the middle, reached by a jump. Who is alone on it collects time, with two or more
+// on it nobody does. Falling off the arena costs only the way back. With option 1 the hill moves now and then: it sinks
+// into the platform and rises somewhere else.
+
+fn hill() -> Mode {
+    let m = plain(1)
+    m.options = 2
+    m.numbers = [
+        // Half its width in ball radii: room for two or three.
+        Tunable { start: 1.6, least: 1.2, most: 4.0 },
+        // Its height in ball radii: above a ball's centre, so that nobody rolls up.
+        Tunable { start: 1.3, least: 1.1, most: 2.0 },
+        // So many seconds alone on it win with two players, and fewer with more: they share the time.
+        Tunable { start: 20.0, least: 1.0, most: 120.0 },
+        // After so long a round the longest time wins.
+        Tunable { start: 90.0, least: 5.0, most: 280.0 },
+        // Seconds in one place, how long before the end the next place shows, and to sink or to rise.
+        Tunable { start: 15.0, least: 5.0, most: 60.0 },
+        Tunable { start: 3.0, least: 0.5, most: 4.0 },
+        Tunable { start: 0.5, least: 0.2, most: 2.0 },
+        UNUSED,
+    ]
+    m.memo = 8
+    m.trusts = hill_trusts
+    m.scores = true
+    m.score_unit = 60.0
+    m.goal = hill_goal
+    m.begin = hill_begins
+    m.starts = hill_starts
+    m.play = hill_play
+    m.won = hill_won
+    m.left = hill_left
+    m.show = hill_show
+    m.wish = hill_wish
+    m
+}
+
+const HILL_SIZE: u64 = 0
+const HILL_HEIGHT: u64 = 1
+const HILL_GOAL: u64 = 2
+const HILL_TIME: u64 = 3
+const HILL_STAY: u64 = 4
+const HILL_WARN: u64 = 5
+const HILL_RISE: u64 = 6
+
+/// Events: 10 taken (`other` had it before), 11 contested (`slot` came to `other`), 12 lost, 13 will move to the place
+/// given, 14 moved there.
+pub const HILL_TAKEN: u32 = 10
+pub const HILL_CONTESTED: u32 = 11
+pub const HILL_LOST: u32 = 12
+pub const HILL_WILL_MOVE: u32 = 13
+pub const HILL_MOVED: u32 = 14
+
+/// The kind of thing, and its states.
+pub const HILL: u32 = 1
+const FREE: u32 = 0
+const HELD: u32 = 1
+const CONTESTED: u32 = 2
+const NEXT: u32 = 3
+const SINKS: u32 = 4
+const RISES: u32 = 5
+
+/// The hill is never wider than this, or balls couldn't start around it.
+const WIDEST: f32 = 0.45
+
+/// What this mode keeps in `memo`.
+@derive(Copy)
+struct Hill {
+    state: u32
+    /// Steps until it sinks (0: it stays), or left of sinking or rising.
+    clock: u32
+    owner: u32
+    x: f32
+    z: f32
+    /// Is the next place chosen, and where is it?
+    chosen: bool
+    next_x: f32
+    next_z: f32
+}
+
+fn read_hill(memo: [u32]) -> Hill {
+    Hill {
+        state: memo[0],
+        clock: memo[1],
+        owner: memo[2],
+        chosen: memo[3] == 1,
+        x: sim.of_word(memo[4], sim.PLACE_GRID),
+        z: sim.of_word(memo[5], sim.PLACE_GRID),
+        next_x: sim.of_word(memo[6], sim.PLACE_GRID),
+        next_z: sim.of_word(memo[7], sim.PLACE_GRID),
+    }
+}
+
+fn Hill.write(h: Hill, mut memo: Vec<u32>) {
+    memo[0] = h.state
+    memo[1] = h.clock
+    memo[2] = h.owner
+    memo[3] = if h.chosen { 1 } else { 0 }
+    memo[4] = sim.to_word(h.x, sim.PLACE_GRID)
+    memo[5] = sim.to_word(h.z, sim.PLACE_GRID)
+    memo[6] = sim.to_word(h.next_x, sim.PLACE_GRID)
+    memo[7] = sim.to_word(h.next_z, sim.PLACE_GRID)
+}
+
+fn hill_trusts(memo: [u32]) -> bool {
+    let h = read_hill(memo)
+    let moving = h.state == SINKS || h.state == RISES
+    h.state <= RISES && h.state != NEXT && h.clock <= 3600 && memo[3] <= 1 && (!moving || h.clock > 0)
+        && (if h.state == HELD { h.owner < NOBODY } else { h.owner == NOBODY }) && (h.state != SINKS || h.chosen)
+        && h.x.abs() <= 1.0 && h.next_x.abs() <= 1.0 && h.z.abs() <= LONGEST && h.next_z.abs() <= LONGEST
+}
+
+fn hill_goal(g: Game) -> f32 { sim.near(g.own(HILL_GOAL) * 2.0 / std.num.max(g.seats, 2).to_f32(), 1.0).max(1.0) }
+
+fn hill_left(g: Game) -> f32 { (g.own(HILL_TIME) - g.played.to_f32() / 60.0).max(0.0) }
+
+fn hill_half(g: Game) -> f32 { (g.own(HILL_SIZE) * g.radius()).min(WIDEST) }
+
+/// How much of it is out of the ground, 0 to 1.
+fn hill_share(g: Game, h: Hill) -> f32 {
+    let share = (h.clock.to_f32() / sim.ticks(g.own(HILL_RISE)).to_f32()).min(1.0)
+    if h.state == SINKS { share } else if h.state == RISES { 1.0 - share } else { 1.0 }
+}
+
+/// In the middle. In the lobby it rises, since balls may lie there; before a round it stands.
+fn hill_begins(mut g: Game) {
+    let lobby = g.phase is .Lobby
+    let h = Hill { state: FREE, clock: 0, owner: NOBODY, x: 0.0, z: 0.0, chosen: false, next_x: 0.0, next_z: 0.0 }
+    if lobby {
+        h.state = RISES
+        h.clock = sim.ticks(g.own(HILL_RISE))
+    }
+    h.write(mut g.memo)
+}
+
+/// Everybody equally far from the hill, on every arena; the edge matters little here.
+fn hill_starts(g: Game) -> sim.Shape {
+    sim.disc(g.feel[START_RING].max(hill_half(g) + g.radius() * 1.3).min(1.0 - g.radius() * 0.5))
+}
+
+fn hill_show(g: Game, mut things: Vec<Thing>) {
+    let h = read_hill(g.memo)
+    let shape = sim.disc(hill_half(g))
+    let warn = sim.ticks(g.own(HILL_WARN)).to_f32()
+    let moves = h.state <= CONTESTED && h.clock > 0
+    let stay = sim.ticks(g.own(HILL_STAY)).to_f32()
+    let share = hill_share(g, h)
+    things.push(Thing {
+        kind: HILL,
+        state: h.state,
+        shape,
+        x: h.x,
+        z: h.z,
+        high: g.own(HILL_HEIGHT) * g.radius() * share,
+        owner: h.owner,
+        progress: if moves { (1.0 - h.clock.to_f32() / stay).max(0.0) } else if h.state > CONTESTED { share } else { 0.0 },
+    })
+    if h.chosen {
+        let progress = if h.state == SINKS { 1.0 } else { (1.0 - h.clock.to_f32() / warn).max(0.0) }
+        things.push(Thing { kind: HILL, state: NEXT, shape, x: h.next_x, z: h.next_z, high: 0.0, progress, solid: false })
+    }
+}
+
+/// Who is over the hill is on it, also during a jump up there.
+fn is_on_hill(g: Game, h: Hill, i: u64) -> bool {
+    let o = g.bodies[i]
+    g.balls[i].used && g.balls[i].state is .Playing | .Protected && sim.length(o.x - h.x, o.z - h.z) <= hill_half(g)
+        && o.y >= (g.own(HILL_HEIGHT) + 0.9) * g.radius()
+}
+
+fn hill_play(mut g: Game) {
+    let h = read_hill(g.memo)
+    if h.state == SINKS || h.state == RISES {
+        h.clock -= 1
+        if h.clock == 0 && h.state == SINKS {
+            h.x = h.next_x
+            h.z = h.next_z
+            h.chosen = false
+            h.state = RISES
+            h.clock = sim.ticks(g.own(HILL_RISE))
+        } else if h.clock == 0 {
+            h.state = FREE
+            if g.phase is .Play {
+                h.clock = sim.ticks(g.own(HILL_STAY))
+                g.tell_at(HILL_MOVED, NOBODY, NOBODY, 1.0, h.x, 0.0, h.z)
+            }
+        }
+        h.write(mut g.memo)
+        return
+    }
+    if !(g.phase is .Play) { return }
+    if g.option == 1 && h.clock == 0 { h.clock = sim.ticks(g.own(HILL_STAY)) }
+    hill_count(mut g, mut h)
+    if h.clock > 0 {
+        h.clock -= 1
+        if h.clock == 0 && h.chosen {
+            if h.state == HELD { g.tell_at(HILL_LOST, h.owner, NOBODY, 1.0, h.x, 0.0, h.z) }
+            h.state = SINKS
+            h.owner = NOBODY
+            h.clock = sim.ticks(g.own(HILL_RISE))
+        } else if !h.chosen && h.clock == sim.ticks(g.own(HILL_WARN)) {
+            choose_next(mut g, mut h)
+        }
+    }
+    h.write(mut g.memo)
+}
+
+/// Who is on it, what changed, and a step of time for who is alone there.
+fn hill_count(mut g: Game, mut h: Hill) {
+    let n: u32 = 0
+    let first = NOBODY
+    let comer = NOBODY
+    for i in 0..SLOTS {
+        if !is_on_hill(g, h, i) { continue }
+        // The protection of who came back is for the way there, not for sitting on the hill.
+        if g.balls[i].state is .Protected {
+            g.balls[i].state = .Playing
+            g.balls[i].left = 0
+        }
+        n += 1
+        if first == NOBODY { first = i.to_u32() }
+        if i.to_u32() != h.owner { comer = i.to_u32() }
+    }
+    let state = if n == 0 { FREE } else if n == 1 { HELD } else { CONTESTED }
+    let owner = if n == 1 { first } else { NOBODY }
+    if state != h.state || owner != h.owner {
+        if state == HELD {
+            g.tell(HILL_TAKEN, owner, h.owner, 1.0)
+        } else if state == CONTESTED {
+            let other = if h.owner < NOBODY { h.owner } else { first }
+            g.tell(HILL_CONTESTED, comer, other, 1.0)
+        } else {
+            g.tell_at(HILL_LOST, h.owner, NOBODY, 1.0, h.x, 0.0, h.z)
+        }
+    }
+    h.state = state
+    h.owner = owner
+    if owner < NOBODY { g.balls[owner.to_u64()].score = std.num.min(g.balls[owner.to_u64()].score + 1, 65535) }
+}
+
+/// The best next place is about this far away.
+const HILL_WAY: f32 = 1.0
+
+/// A place where a ball fits between the hill and the edge. On an arena without another one worth the move it stays.
+fn choose_next(mut g: Game, mut h: Hill) {
+    let half = hill_half(g)
+    let free = g.platform().inset(half + g.radius() * 2.5)
+    let found = false
+    let best: f32 = 99.0
+    for _ in 0u32..8 {
+        let x = (g.random() * 2.0 - 1.0) * free.hx
+        let z = (g.random() * 2.0 - 1.0) * free.hz
+        if !free.holds(x, z) { continue }
+        let way = sim.length(x - h.x, z - h.z)
+        if way < half * 0.8 || (way - HILL_WAY).abs() >= best { continue }
+        found = true
+        best = (way - HILL_WAY).abs()
+        h.next_x = sim.near(x, sim.PLACE_GRID)
+        h.next_z = sim.near(z, sim.PLACE_GRID)
+    }
+    h.chosen = found
+    if found { g.tell_at(HILL_WILL_MOVE, NOBODY, NOBODY, 1.0, h.next_x, 0.0, h.next_z) }
+}
+
+fn hill_won(g: Game) -> Option<u32> {
+    let best = NOBODY
+    let most: u32 = 0
+    let tie = true
+    for i in 0..SLOTS {
+        let b = g.balls[i]
+        if !b.used || b.score < most { continue }
+        tie = b.score == most
+        most = b.score
+        best = i.to_u32()
+    }
+    let over = g.played >= sim.ticks(g.own(HILL_TIME))
+    if !tie && (over || most >= sim.ticks(hill_goal(g))) { .Some(best) } else { .None }
+}
+
+/// How a level plays this mode.
+@derive(Copy)
+struct Climber {
+    /// Share of the looks at which it takes the chance to jump up.
+    jump: f32
+    /// Share of the chances to dash at somebody on the hill.
+    dash: f32
+    /// So many steps before the hill moves it leaves for the next place.
+    early: u32
+    /// Steps from looking to acting; the other modes' are too slow for so small a place.
+    react: u32
+    /// Error in aim, and the more of a clumsy one, in ball radii.
+    miss: f32
+    clumsy: f32
+}
+
+const CLIMBERS: [Climber; 3] = [
+    Climber { jump: 0.8, dash: 0.6, early: 0, react: 4, miss: 0.3, clumsy: 0.75 },
+    Climber { jump: 0.9, dash: 0.8, early: 30, react: 3, miss: 0.35, clumsy: 0.75 },
+    Climber { jump: 1.0, dash: 0.8, early: 60, react: 0, miss: 0.3, clumsy: 0.75 },
+]
+
+/// Bots go for the hill, jump onto it, keep to its middle and push the others off.
+fn hill_wish(mut g: Game, i: u64) {
+    if g.keeps_off_the_edge(i) { return }
+    let climber = CLIMBERS[(g.balls[i].level - 1).to_u64()]
+    let nature = g.balls[i].nature
+    let me = g.bodies[i]
+    let h = read_hill(g.memo)
+    let half = hill_half(g)
+    let radius = g.radius()
+    let on = is_on_hill(g, h, i)
+    let leaves = h.chosen && (h.state == SINKS || h.clock <= climber.early && !on)
+    let gx = if leaves { h.next_x } else { h.x }
+    let gz = if leaves { h.next_z } else { h.z }
+    // Where it will be when it acts, and a little later when it could have stopped.
+    let act = climber.react.to_f32() / 60.0
+    let dx = gx - me.x - me.vx * act
+    let dz = gz - me.z - me.vz * act
+    let away = sim.length(dx, dz).max(0.001)
+    let ux = dx / away
+    let uz = dz / away
+    let inward = me.vx * ux + me.vz * uz
+    let wrong = (climber.miss + climber.clumsy * part(nature, 3)) * radius
+    let ex = (g.random() * 2.0 - 1.0) * wrong
+    let ez = (g.random() * 2.0 - 1.0) * wrong
+    let ready = g.balls[i].rest == 0 && !me.flying
+    if on && !leaves {
+        let foe = hill_foe(g, h, i)
+        // Near its rim first back to the middle; from there the others are easy to push.
+        let rim = sim.length(dx - me.vx * 0.15, dz - me.vz * 0.15) > half * 0.75
+        if foe == NOBODY || rim {
+            g.intend(i, climber.react, (dx + ex - me.vx * 0.25) * 6.0, (dz + ez - me.vz * 0.25) * 6.0, 0)
+            return
+        }
+        let it = g.bodies[foe.to_u64()]
+        let fx = it.x - me.x + ex
+        let fz = it.z - me.z + ez
+        let far = sim.length(fx, fz).max(0.001)
+        // Outwards for the other, and not so that a miss carries it off itself.
+        let outward = fx * (it.x - h.x) + fz * (it.z - h.z) > 0.0
+        let dash = ready && outward && !it.flying && g.random() < climber.dash
+        g.intend(i, climber.react, fx / far, fz / far, if dash { 1 } else { 0 })
+        return
+    }
+    // Sideways speed would carry it past.
+    let sx = me.vx - ux * inward
+    let sz = me.vz - uz * inward
+    let gap = away - half - radius
+    if me.flying || leaves {
+        // Over it, or waiting where it will rise: come to rest there.
+        g.intend(i, climber.react, (dx + ex - me.vx * 0.3) * 5.0, (dz + ez - me.vz * 0.3) * 5.0, 0)
+        return
+    }
+    let solid = h.state != SINKS
+    let jumps = solid && gap < inward * 0.14 + 0.02 && g.random() < climber.jump
+    let dash = ready && gap > 0.45 && sim.length(sx, sz) < 0.3 && g.random() < 0.1 + 0.2 * part(nature, 0)
+    g.intend(i, climber.react, ux - sx * 0.6 + ex, uz - sz * 0.6 + ez, if jumps { 2 } else if dash { 1 } else { 0 })
+}
+
+/// The nearest other ball on the hill.
+fn hill_foe(g: Game, h: Hill, i: u64) -> u32 {
+    let best: f32 = 9.0
+    let found = NOBODY
+    for k in 1..SLOTS {
+        let j = (i + k) % SLOTS
+        if !is_on_hill(g, h, j) { continue }
+        let far = sim.length(g.bodies[j].x - g.bodies[i].x, g.bodies[j].z - g.bodies[i].z)
+        if far < best {
+            best = far
+            found = j.to_u32()
+        }
+    }
+    found
+}

@@ -1,0 +1,32 @@
+namespace sim
+
+/// A state of the random numbers from any seed; neighbouring seeds don't begin alike.
+pub fn seeded(seed: u32) -> u32 {
+    let c = seed ^ 0x9e3779b9
+    if c == 0 { c = 1 }
+    for _ in 0u32..8 {
+        let _ = draw(mut c)
+    }
+    c
+}
+
+/// The next random number, 32 bits, never 0.
+pub fn draw(mut chance: u32) -> u32 {
+    let c = chance
+    c = c ^ (c << 13)
+    c = c ^ (c >> 17)
+    c = c ^ (c << 5)
+    chance = c
+    c
+}
+
+/// Two numbers stirred into one that looks random.
+pub fn mixed(a: u32, b: u32) -> u32 {
+    let c = a.wrapping_mul(0x9e3779b1) ^ b.wrapping_mul(0x85ebca6b)
+    c = (c ^ (c >> 15)).wrapping_mul(0x2c1b3c6d)
+    c = (c ^ (c >> 12)).wrapping_mul(0x297a2d39)
+    c ^ (c >> 15)
+}
+
+/// Steps of 1/60 s in a time, at least one.
+pub fn ticks(seconds: f32) -> u32 { std.num.max((seconds * 60.0 + 0.5).to_u32(), 1) }

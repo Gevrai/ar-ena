@@ -1,14 +1,40 @@
 # game
 
-Rules and physics of the ball sumo, in Blood. `core/` is the library (`game.Game`: `new`, `join`, `leave`, `start`,
-`lobby`, `input`, `step`, `view`, `take_events`, `save`, `load`, `tune`); a native program uses it with `Dep { name: "game" }`
-from the same workspace. `wasm/` holds the exports that `docs/plan.md` describes.
+The core of the game, in Blood, in three layers. Each knows only the ones before it.
+
+1. `sim/`, a package of its own that knows no rules: rolling balls, hits, arena shapes, solid blocks, randomness,
+   reading and writing of saves. It gets the numbers of the feel at every step and reports hits and landings. The compiler
+   keeps it apart: it doesn't depend on `game`.
+2. `core/`, what all minigames share: `game.blood` (slots, lobby, countdown, dash, jump, falling, coming back, end),
+   `feel.blood` (numbers), `bots.blood` (reacting, lobby, keeping off the edge), `state.blood` (view, events, saves),
+   `modes.blood` (the list of minigames and the places where they differ).
+3. In `core/` too, one file and one test file for each minigame: `sumo.blood`, `hill.blood`. Neither names another.
+
+A native program uses `game.Game` with `Dep { name: "game" }`: `new`, `join`, `leave`, `shape`, `choose`, `start`, `lobby`,
+`input`, `step`, `view`, `things_of`, `scores`, `take_events`, `save`, `load`, `tune`. `wasm/` holds the exports that
+`docs/plan.md` describes.
+
+## How to add a minigame
+1. `core/<name>.blood` with `fn <name>() -> Mode`: begin with `plain(number)` and replace only what differs. `Mode` in
+   `modes.blood` explains each place. The number is a new one up to 31, never one that was used before.
+2. One line for it in `mode_of` (`modes.blood`).
+3. What it must remember goes into `g.memo`, up to 24 numbers of 16 bits, and one score for each slot. Both are saved in
+   a block of the mode's own at the end, so the saves of the other modes stay as they are. Data can come from other
+   phones: check it in `trusts`.
+4. Up to 8 numbers of its own for `gm_tune`: `numbers`, read with `g.own(k)`.
+5. `core/<name>_tests.blood`. The tests in `shape_tests.blood` run every listed mode on many arenas by themselves.
+
+To remove one, delete its two files and its line. Tried with king of the hill: 1 line outside its files, all other tests
+pass; an empty third mode: 1 line and a file of 4.
 
 - `./build.sh` writes `web/wasm/game.wasm`; `blood test` runs the tests.
 - `node bench.mjs` measures speed, rounds between bots and a fuzz; `--tune 0=3.5,3=2.6` tries other numbers;
   `--svg file.svg` draws the paths of a round.
-- After a wanted change of the rules or numbers, `core/same_tests.blood` needs new checksums: `bench.mjs` prints them.
-  `round` there covers the first round alone, without the version byte: it stays when only the lobby changes.
+- `node bench.mjs --hills 200` measures king of the hill; `--mode 1 --option 1 --long 1.6 --corner 0.5` plays the other
+  measurements in that mode and arena; `--same` only compares with the native build.
+- After a wanted change of the rules or numbers, the `LongPlay` lines of the tests and those in `core/sumo_tests.blood`
+  need new checksums: `bench.mjs` prints them. In sumo's, `round` covers the first round alone, without the version byte:
+  it stays when only the lobby changes. They are still the numbers from before there were modes and shapes.
 
 ## What the contract leaves open
 - **Lobby**: a wall on the rim, at every height, keeps the balls in; a hard touch ends a dash. It gives no event. States
@@ -29,7 +55,12 @@ from the same workspace. `wasm/` holds the exports that `docs/plan.md` describes
   could go on forever.
 - **Jump**: only with the platform right under the ball and not during a dash; no dash in the air. In the air speed
   stays. A ball that lands on another stops falling and both slide apart. Coming back ends with a landing event too.
-- **State size**: 21 bytes, 32 for each person, 37 for each bot, 5 for each changed number.
+- **State size**: 26 bytes, 32 for each person, 37 for each bot, 5 for each changed number. King of the hill adds 17, and 2
+  for each ball: 667 bytes with 16 bots. The most possible is 854 (`MAX_STATE`).
+- **Changed numbers of a mode** are saved only while that mode is chosen.
+- **A long platform** shrinks faster, by (1 + long) / 2, and in length further when its width has reached the least.
+- **Starting places off the disc** lie on a line 0.38 from the edge, in even steps, turned so that everybody's nearest
+  neighbour is about as far.
 - **A dash pressed in the countdown** is forgotten, also when the button is still held at the start; so is a jump.
 - **`gm_view` doesn't show a bot's level**: all 16 values of a slot are taken.
 - **Steps**: at most 3600 in one `gm_step`.
@@ -40,7 +71,8 @@ Their balls are the same as a person's. `node bench.mjs --duels 1000` measures t
 plays stands above `person` in `bench.mjs`. Another script gives other numbers.
 
 ## Numbers for `gm_tune`
-Lengths in starting radii of the arena, times in seconds.
+Lengths in half widths of the arena, times in seconds. 0 to 22 are shared by all modes, though 14 and 15 matter to sumo
+only. Mode `m` has its own from `100 * m` on.
 
 | What | Name | Start | Allowed | Meaning |
 |---|---|---|---|---|
@@ -67,3 +99,20 @@ Lengths in starting radii of the arena, times in seconds.
 | 20 | JUMP_REST | 0.15 | 0.02 to 1.0 | from landing to the next jump |
 | 21 | HEAVY | 6.0 | 1.0 to 50.0 | weight of a protected ball for who pushes it |
 | 22 | WALL_BOUNCE | 0.5 | 0.0 to 1.0 | share of the speed that comes back from the lobby's wall |
+| 100 | HILL_SIZE | 1.6 | 1.2 to 4.0 | half the hill's width in ball radii, 0.45 at most in all |
+| 101 | HILL_HEIGHT | 1.3 | 1.1 to 2.0 | its height in ball radii |
+| 102 | HILL_GOAL | 20.0 | 1.0 to 120.0 | time alone on it that wins with 2 players; with n it is 2 / n of that, in whole seconds |
+| 103 | HILL_TIME | 90.0 | 5.0 to 280.0 | after this the longest time wins |
+| 104 | HILL_STAY | 15.0 | 5.0 to 60.0 | time in one place, when it moves |
+| 105 | HILL_WARN | 3.0 | 0.5 to 4.0 | how long before that the next place shows |
+| 106 | HILL_RISE | 0.5 | 0.2 to 2.0 | time to sink, and again to rise |
+
+## King of the hill
+- Who is over the hill is on it, also while jumping up there. Alone there scores, two or more don't.
+- **Protection ends on the hill**: a ball that came back is heavy only until it gets there, and never comes back onto it.
+- Everybody starts equally far from the hill, on every arena.
+- **Beside something raised the joystick has its full push in the air**, or a jump from its foot wouldn't get up.
+- **The hill moves** by sinking into the platform and rising elsewhere, both slowly: balls there are lifted with it. The
+  next place is at least 0.8 of its half width away, about 1 if there is room, and leaves more than a ball's width to
+  the edge. Without such a place it stays. On the disc it moves by 0.3 to 1.1, more with small balls.
+- In the lobby the hill stands in the middle, for trying. After 5 minutes without a leader nobody wins.

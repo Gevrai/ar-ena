@@ -1,0 +1,99 @@
+namespace game
+
+// Sumo: push the others off. A fall costs a life, the last one with lives wins. The platform shrinks in the end.
+// Its numbers are SHRINK_AFTER and SHRINK_SPEED, which are older than the modes' own ranges.
+
+fn sumo() -> Mode {
+    let m = plain(0)
+    m.fell = sumo_fell
+    m.shrink = sumo_shrink
+    m.longest = 0.0
+    m.wish = sumo_wish
+    m
+}
+
+fn sumo_fell(mut g: Game, i: u64) { g.balls[i].lives = g.balls[i].lives.saturating_sub(1) }
+
+/// A long platform shrinks faster, so that a round doesn't take much longer there.
+fn sumo_shrink(g: Game) -> f32 {
+    let late = g.played.to_f32() / 60.0 - g.feel[SHRINK_AFTER]
+    if late <= 0.0 { return 0.0 }
+    late * g.feel[SHRINK_SPEED] * ((1.0 + g.long) * 0.5)
+}
+
+/// Whom to chase: near, near the edge, and rather the same as before.
+fn Game.prey(g: Game, i: u64) -> u32 {
+    let me = g.bodies[i]
+    let platform = g.platform()
+    let best: f32 = 99.0
+    let found = NOBODY
+    // At the start neighbours are exactly as far. Counting from its own slot, not every bot picks the lowest one.
+    for k in 1..SLOTS {
+        let j = (i + k) % SLOTS
+        let b = g.balls[j]
+        if !b.used || !(b.state is .Playing) { continue }
+        let it = g.bodies[j]
+        let score = sim.length(it.x - me.x, it.z - me.z) - platform.edge(it.x, it.z).out * 0.5
+        if j.to_u32() == g.balls[i].target { score -= 0.2 }
+        if score < best {
+            best = score
+            found = j.to_u32()
+        }
+    }
+    found
+}
+
+fn sumo_wish(mut g: Game, i: u64) {
+    if g.hops(i) || g.keeps_off_the_edge(i) { return }
+    let skill = g.skill(i)
+    let react = skill.react
+    let nature = g.balls[i].nature
+    let bold = part(nature, 0)
+    let careful = part(nature, 1)
+    let clumsy = part(nature, 3)
+    let radius = g.radius()
+    let platform = g.platform()
+    let me = g.bodies[i]
+    let (ox, oz) = platform.off(me.x, me.z)
+    let target = g.prey(i)
+    g.balls[i].target = target
+    if target == NOBODY {
+        g.intend(i, react, ox * -1.5, oz * -1.5, 0)
+        return
+    }
+    let it = g.bodies[target.to_u64()]
+    let now = sim.length(it.x - me.x, it.z - me.z).max(0.001)
+    // Where it will be when I arrive.
+    let lead = (now / 1.8).min(0.35)
+    let tx = it.x + it.vx * lead
+    let tz = it.z + it.vz * lead
+    let dx = tx - me.x
+    let dz = tz - me.z
+    let gap = sim.length(dx, dz).max(0.001)
+    let edge = platform.edge(tx, tz)
+    // Direction in which it would fall off, and how well a push from here goes that way.
+    let ux = if edge.out > 0.15 { edge.ux } else { dx / gap }
+    let uz = if edge.out > 0.15 { edge.uz } else { dz / gap }
+    let good = (dx * ux + dz * uz) / gap
+    // It comes at me fast while I am on the outer side: step aside, towards the middle.
+    let coming = -(it.vx * dx + it.vz * dz) / gap
+    if coming > 1.2 && gap < 0.6 && good < 0.0 && g.random() < (0.3 + 0.6 * careful) * skill.alert {
+        let side: f32 = if dx * oz - dz * ox > 0.0 { -1.0 } else { 1.0 }
+        g.intend(i, react, dz / gap * side, -(dx / gap) * side, 0)
+        return
+    }
+    let error = (skill.miss + 0.25 * clumsy) * gap
+    let ex = (g.random() * 2.0 - 1.0) * error
+    let ez = (g.random() * 2.0 - 1.0) * error
+    if good > 0.4 && gap < 0.4 + 0.25 * bold && g.balls[i].rest == 0 && g.random() < (0.2 + 0.4 * bold) * skill.alert {
+        let size = sim.length(dx + ex, dz + ez).max(0.001)
+        g.intend(i, react, (dx + ex) / size, (dz + ez) / size, 1)
+        return
+    }
+    // From the outer side, go around to its inner side first.
+    let back: f32 = if good > 0.1 { 0.0 } else { radius * 3.5 }
+    let wx = dx - ux * back + ex
+    let wz = dz - uz * back + ez
+    let size = sim.length(wx, wz).max(0.001)
+    g.intend(i, react, wx / size, wz / size, 0)
+}

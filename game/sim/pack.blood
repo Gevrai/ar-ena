@@ -1,0 +1,90 @@
+namespace sim
+
+// Writing and reading of saves, lowest byte first.
+
+/// Grids: positions reach to 4, speeds to 8, both in 16 bits.
+pub const PLACE_GRID: f32 = 8192.0
+pub const SPEED_GRID: f32 = 4096.0
+pub const TURN_GRID: f32 = 32767.0
+pub const STICK_GRID: f32 = 127.0
+
+pub fn near(v: f32, grid: f32) -> f32 { std.f32.floor(v * grid + 0.5) / grid }
+
+/// Towards zero, so that slow balls come to rest.
+pub fn down(v: f32, grid: f32) -> f32 { (v * grid).to_i32().to_f32() / grid }
+
+/// Writes the lowest `n` bytes of `v`.
+pub fn put(mut out: [u8], mut at: u64, n: u64, v: u32) {
+    let rest = v
+    for _ in 0..n {
+        out[at] = rest.to_u8()
+        at += 1
+        rest = rest >> 8
+    }
+}
+
+/// Reads `n` bytes. Beyond the end it gives 0 but still counts them, so the length is checked once in the end.
+pub fn get(data: [u8], mut at: u64, n: u64) -> u32 {
+    let v: u32 = 0
+    for k in 0..n {
+        if at < data.len() { v = v | (data[at].to_u32() << (k * 8).to_u32()) }
+        at += 1
+    }
+    v
+}
+
+/// A number on a grid as 16 bits, and back.
+pub fn to_word(v: f32, grid: f32) -> u32 { near(v * grid, 1.0).to_i32().to_u32() & 0xffff }
+
+pub fn of_word(word: u32, grid: f32) -> f32 { word.to_i16().to_f32() / grid }
+
+pub fn put_grid(mut out: [u8], mut at: u64, v: f32, grid: f32) { put(mut out, mut at, 2, to_word(v, grid)) }
+
+pub fn get_grid(data: [u8], mut at: u64, grid: f32) -> f32 { of_word(get(data, mut at, 2), grid) }
+
+/// A joystick's axis, -1 to 1, in one byte.
+pub fn put_stick(mut out: [u8], mut at: u64, v: f32) { put(mut out, mut at, 1, near(v * STICK_GRID, 1.0).to_i32().to_u32()) }
+
+pub fn get_stick(data: [u8], mut at: u64) -> f32 { get(data, mut at, 1).to_i8().to_f32() / STICK_GRID }
+
+/// Bytes of `Body.save`.
+pub const BODY_SIZE: u64 = 22
+
+/// Place, speed, rotation and joystick; whoever saves keeps the rest, which are small numbers and marks.
+pub fn Body.save(b: Body, mut out: [u8], mut at: u64) {
+    for v in [b.x, b.y, b.z] {
+        put_grid(mut out, mut at, v, PLACE_GRID)
+    }
+    for v in [b.vx, b.vy, b.vz] {
+        put_grid(mut out, mut at, v, SPEED_GRID)
+    }
+    for v in [b.qx, b.qy, b.qz, b.qw] {
+        put_grid(mut out, mut at, v, TURN_GRID)
+    }
+    put_stick(mut out, mut at, b.sx)
+    put_stick(mut out, mut at, b.sz)
+}
+
+pub fn Body.load(data: [u8], mut at: u64) -> Body {
+    let b = Body {}
+    b.x = get_grid(data, mut at, PLACE_GRID)
+    b.y = get_grid(data, mut at, PLACE_GRID)
+    b.z = get_grid(data, mut at, PLACE_GRID)
+    b.vx = get_grid(data, mut at, SPEED_GRID)
+    b.vy = get_grid(data, mut at, SPEED_GRID)
+    b.vz = get_grid(data, mut at, SPEED_GRID)
+    b.qx = get_grid(data, mut at, TURN_GRID)
+    b.qy = get_grid(data, mut at, TURN_GRID)
+    b.qz = get_grid(data, mut at, TURN_GRID)
+    b.qw = get_grid(data, mut at, TURN_GRID)
+    b.sx = get_stick(data, mut at)
+    b.sz = get_stick(data, mut at)
+    b
+}
+
+/// Could the simulation have made this body?
+pub fn Body.is_sane(b: Body) -> bool {
+    let turn = b.qx * b.qx + b.qy * b.qy + b.qz * b.qz + b.qw * b.qw
+    turn > 0.99 && turn < 1.01 && length(b.sx, b.sz) <= 1.001 && length(b.vx, b.vz) <= FASTEST + 0.01
+        && b.x.abs() < 3.99 && b.y.abs() < 3.99 && b.z.abs() < 3.99
+}

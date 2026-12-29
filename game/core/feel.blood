@@ -46,6 +46,10 @@ pub const HEAVY: u64 = 21
 /// Share of the speed that comes back from the wall around the lobby.
 pub const WALL_BOUNCE: u64 = 22
 
+/// Right beside something raised the joystick has its full push in the air, so that a jump from its foot gets up.
+const CLIMB: f32 = 1.0
+
+/// The numbers all modes share. A mode's own ones stand in its file.
 pub const TUNABLES: u64 = 23
 
 pub const TABLE: [Tunable; 23] = [
@@ -74,9 +78,23 @@ pub const TABLE: [Tunable; 23] = [
     Tunable { start: 0.5, least: 0.0, most: 1.0 },
 ]
 
-pub fn is_allowed(what: u64, value: f32) -> bool {
-    what < TUNABLES && value >= TABLE[what].least && value <= TABLE[what].most
-}
+pub fn is_allowed(what: u64, value: f32) -> bool { what < TUNABLES && TABLE[what].allows(value) }
 
-/// Steps of 1/60 s in a time, at least one.
-pub fn ticks(seconds: f32) -> u32 { std.num.max((seconds * 60.0 + 0.5).to_u32(), 1) }
+pub fn Tunable.allows(t: Tunable, value: f32) -> bool { value >= t.least && value <= t.most }
+
+/// What the simulation needs of these numbers.
+fn Game.physics(g: Game) -> sim.Feel {
+    sim.Feel {
+        radius: g.radius(),
+        accel: g.feel[ACCEL],
+        drag: g.feel[DRAG],
+        brake: g.feel[BRAKE],
+        air: g.feel[AIR_CONTROL],
+        climb: CLIMB,
+        gravity: g.feel[GRAVITY],
+        bounce: g.feel[BOUNCE],
+        wall_bounce: g.feel[WALL_BOUNCE],
+        coast_weight: g.feel[DASH_WEIGHT],
+        heavy_weight: g.feel[HEAVY],
+    }
+}

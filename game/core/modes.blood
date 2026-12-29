@@ -1,0 +1,132 @@
+namespace game
+
+/// The list of minigames. To add or remove one: its files and its line here. The number stays its own for ever, up to 31;
+/// 0 was given first. README.md says how to write one.
+pub fn mode_of(id: u32) -> Option<Mode> {
+    match id {
+        0 => .Some(sumo())
+        1 => .Some(hill())
+        _ => .None
+    }
+}
+
+/// What a new game plays.
+const FIRST_MODE: u32 = 0
+
+/// The places where minigames differ. `plain` fills in all of them.
+@derive(Copy)
+pub struct Mode {
+    pub id: u32
+    /// How many options the host can choose from, 0 included.
+    pub options: u32
+    /// Its numbers for `gm_tune`, from `100 * id` on; unused ones have the limits 0.
+    pub numbers: [Tunable; 8]
+    /// How many of `memo`'s numbers it uses. They are saved; `trusts` checks those that came from elsewhere.
+    pub memo: u64
+    pub trusts: fn([u32]) -> bool
+    /// Are there scores? How far they go, and how many of them make one that is shown.
+    pub scores: bool
+    pub goal: fn(Game) -> f32
+    pub score_unit: f32
+    /// Before a round and in the lobby; `memo` is empty then.
+    pub begin: fn(mut Game) -> ()
+    /// The line on which everybody starts.
+    pub starts: fn(Game) -> sim.Shape
+    /// The end of every step in which balls move, in all phases.
+    pub play: fn(mut Game) -> ()
+    /// A ball fell off during play. It comes back as long as it has lives.
+    pub fell: fn(mut Game, u64) -> ()
+    /// Who has won, or `NOBODY` when the round ends without a winner. When at most one is left, the round ends anyway.
+    pub won: fn(Game) -> Option<u32>
+    /// After so many seconds without an end the round is over and nobody wins; 0 when it surely ends by itself.
+    pub longest: f32
+    /// Seconds until time is up; 0 when there is no such end.
+    pub left: fn(Game) -> f32
+    /// By how much every edge of the platform has moved in.
+    pub shrink: fn(Game) -> f32
+    /// What is on the arena besides balls, at most `MOST_THINGS`.
+    pub show: fn(Game, mut Vec<Thing>) -> ()
+    /// A bot looks around and does something, through `intend`.
+    pub wish: fn(mut Game, u64) -> ()
+}
+
+/// Something on the arena that isn't a ball.
+@derive(Copy)
+pub struct Thing {
+    pub kind: u32
+    pub state: u32
+    pub shape: sim.Shape
+    pub x: f32
+    pub z: f32
+    /// It stands on the platform and is so high.
+    pub high: f32
+    pub owner: u32 = NOBODY
+    pub progress: f32 = 0.0
+    pub solid: bool = true
+}
+
+pub const MOST_THINGS: u64 = 4
+/// Room for the numbers in `memo`, and for each mode in `tuned`.
+pub const MEMO: u64 = 24
+pub const MODE_NUMBERS: u64 = 8
+const MOST_MODES: u32 = 32
+
+const UNUSED: Tunable = Tunable { start: 0.0, least: 0.0, most: 0.0 }
+
+/// Balls on a platform that keeps its size, without scores, until five minutes are over: what a mode doesn't change.
+fn plain(id: u32) -> Mode {
+    Mode {
+        id,
+        options: 1,
+        numbers: [UNUSED; 8],
+        memo: 0,
+        trusts: trusts_all,
+        scores: false,
+        goal: no_time,
+        score_unit: 1.0,
+        begin: nothing,
+        starts: along_the_edge,
+        play: nothing,
+        fell: no_loss,
+        won: nobody_yet,
+        longest: 300.0,
+        left: no_time,
+        shrink: no_time,
+        show: no_things,
+        wish: rests,
+    }
+}
+
+fn trusts_all(_memo: [u32]) -> bool { true }
+
+fn nothing(mut _g: Game) {}
+
+fn no_loss(mut _g: Game, _i: u64) {}
+
+fn nobody_yet(_g: Game) -> Option<u32> { .None }
+
+fn no_time(_g: Game) -> f32 { 0.0 }
+
+fn no_things(_g: Game, mut _things: Vec<Thing>) {}
+
+fn rests(mut g: Game, i: u64) { g.input(i.to_u32(), 0.0, 0.0, 0) }
+
+/// Everybody as far from the edge as the others.
+fn along_the_edge(g: Game) -> sim.Shape { g.outline(g.feel[START_RING]) }
+
+fn first_numbers() -> Vec<f32> {
+    let all: Vec<f32> = []
+    for id in 0..MOST_MODES {
+        let mode = mode_of(id) ?? plain(id)
+        for t in mode.numbers {
+            all.push(t.start)
+        }
+    }
+    all
+}
+
+/// The mode that is played.
+fn Game.rules(g: Game) -> Mode { mode_of(g.mode) ?? plain(g.mode) }
+
+/// Number `k` of the mode that is played.
+fn Game.own(g: Game, k: u64) -> f32 { g.tuned[g.mode.to_u64() * MODE_NUMBERS + k] }

@@ -1,9 +1,12 @@
 // Measures web/wasm/game.wasm: time per step, rounds between bots, a fuzz of all exports.
 //   node game/bench.mjs [--rounds 500] [--fuzz SECONDS] [--tune number=value,...]
 //   node game/bench.mjs --svg FILE [--seed 7] [--players 4] [--from 0] [--seconds 5]     paths from above
+//   node game/bench.mjs --hills 200 [--option 0,1] [--players 2,4,8] [--long 1,1.6,2.5] [--level 3]     king of the hill
+//   node game/bench.mjs --same          only compares with the native build
+//   --mode 1 --option 1 --long 1.6 --corner 0.5 play everything else in that mode and arena
 //   node game/bench.mjs --duels 1000 [--levels 1,2,3] [--seed 0]     only a scripted player against bots of each level
 // Run game/build.sh first.
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { performance } from 'node:perf_hooks'
 
 const here = new URL('.', import.meta.url)
@@ -20,6 +23,11 @@ const take = (Type, n) => {
 const out = take(Float32Array, 272)
 const seen = take(Float32Array, 128 * 8)
 const saved = take(Uint8Array, 1024)
+const things = take(Float32Array, 48)
+const points = take(Float32Array, 17)
+// The mode and the arena for everything below: --mode 1 --option 1 --long 1.6 --corner 0.5
+const mode = Number(option('mode', 0)), choice = Number(option('option', 0))
+const long = Number(option('long', 1)), corner = Number(option('corner', 1))
 const tunes = option('tune', '').split(',').filter(Boolean).map((s) => s.split('=').map(Number))
 
 const quantile = (list, q) => {
@@ -32,9 +40,14 @@ const events = (h) => {
   const v = seen.view
   return Array.from({ length: n }, (_, i) => v.slice(i * 8, i * 8 + 8))
 }
-function open(seed, bots, level = 3, start = true) {
+function fresh(seed) {
   const h = x.gm_open(seed)
   for (const [what, value] of tunes) if (!x.gm_tune(h, what, value)) throw new Error(`tune ${what}`)
+  if (!x.gm_mode(h, mode, choice) || !x.gm_shape(h, long, corner)) throw new Error('mode or shape')
+  return h
+}
+function open(seed, bots, level = 3, start = true) {
+  const h = fresh(seed)
   for (let i = 0; i < bots; i++) x.gm_join(h, level)
   if (start && bots > 1 && !x.gm_start(h)) throw new Error('no start')
   return h
@@ -133,11 +146,40 @@ function person(v, delay, held, miss) {
   return good > 0.2 ? go(dx, dz) : go(dx - ux * r * 3, dz - uz * r * 3)
 }
 
+// The same person on the hill: runs at it, jumps shortly before its side, keeps to its middle, and goes at whoever else
+// is on it, with a dash when near and the other is on the outer side.
+function climber(v, delay, held, miss) {
+  const r = v[5], mine = v.subarray(16, 32), on = 0.8 * delay, t = v.things
+  const at = (s, d) => [s[4] + s[7] * d, s[6] + s[9] * d]
+  const [x, z] = at(mine, on), c = Math.cos(miss), n = Math.sin(miss)
+  const go = (dx, dz, press = 0) => {
+    const l = Math.max(1, Math.hypot(dx, dz))
+    return [(dx * c - dz * n) / l, (dx * n + dz * c) / l, press && !held ? press : 0]
+  }
+  const next = t.length > 12 && t[1] === 4 ? 12 : 0, hx = t[next + 2], hz = t[next + 4], half = t[5], top = t[6] * 2
+  const [ax, az] = at(mine, on + 0.2)
+  if (Math.hypot(ax, az) > v[4] - r && Math.abs(az) > v[8] - r || Math.abs(ax) > v[4] - r) return go((hx - ax) * 9, (hz - az) * 9)
+  const far = Math.hypot(hx - x, hz - z), up = mine[5] > top + r * 0.9 && far < half
+  if (!up) {
+    const inward = (mine[7] * (hx - x) + mine[9] * (hz - z)) / (far || 1)
+    return go((hx - x) * 9, (hz - z) * 9, !next && far - half - r < inward * 0.15 + 0.02 && far > half ? 2 : 0)
+  }
+  let best = Infinity, tx = 0, tz = 0
+  for (let s = 32; s < 272; s += 16) {
+    if (v[s + 3] !== 1 || v[s + 5] < top + r * 0.9) continue
+    const [bx, bz] = at(v.subarray(s, s + 16), on), d = Math.hypot(bx - x, bz - z)
+    if (Math.hypot(bx - hx, bz - hz) < half && d < best) { best = d; tx = bx; tz = bz }
+  }
+  if (best === Infinity || Math.hypot(ax - hx, az - hz) > half * 0.8) return go((hx - ax) * 6, (hz - az) * 6)
+  const outer = (tx - x) * (tx - hx) + (tz - z) * (tz - hz) > 0
+  return go((tx - x) * 9, (tz - z) * 9, outer && mine[14] >= 1 ? 1 : 0)
+}
+
 function duel(level, bots, delay, count) {
   const late = Math.round(delay * 20), from = Number(option('seed', 0)), length = []
   let wins = 0
   for (let k = 0; k < count; k++) {
-    const h = x.gm_open((k + from) * 7919 + bots)
+    const h = fresh((k + from) * 7919 + bots)
     x.gm_join(h, 0)
     for (let i = 0; i < bots; i++) x.gm_join(h, level)
     x.gm_start(h)
@@ -146,12 +188,13 @@ function duel(level, bots, delay, count) {
     let v, held = 0, steps = 0, chance = k + from + 1
     do {
       v = view(h).slice()
+      if (mode === 1) { v.things = things.view.slice(0, 12 * x.gm_things(h, things.at, things.n)) }
       past.push(v)
       const old = past.length > late && past.shift()
       if (old && steps % 6 === 0) {
         chance = (Math.imul(chance, 1664525) + 1013904223) >>> 0
         const miss = (chance / 2 ** 31 - 1) * Math.PI / 12
-        const [dx, dz, dash] = person(old, delay, held, miss)
+        const [dx, dz, dash] = (mode === 1 ? climber : person)(old, delay, held, miss)
         x.gm_input(h, 0, dx, dz, dash)
         held = dash
       }
@@ -165,6 +208,50 @@ function duel(level, bots, delay, count) {
   console.log(`${['', 'easy', 'medium', 'hard'][level].padEnd(6)} ${bots} ${bots > 1 ? 'bots' : 'bot '}, reaction ${delay} s: `
     + `player wins ${(100 * wins / count).toFixed(0)}% of ${count}, seconds ${[0.05, 0.5, 0.95].map((q) => quantile(length, q).toFixed(0)).join(' ')}`)
 }
+
+// How king of the hill goes with bots of mixed levels in rotation, for 2, 4 and 8 players and long arenas.
+function hills(count) {
+  console.log('bots long moves  seconds: 5% median 95%  by limit  held contested empty %  changes/round  leader changes  falls/min  wins by slot %')
+  for (const option of option_list('option', [0, 1])) for (const n of option_list('players', [2, 4, 8])) for (const l of option_list('long', [1, 1.6, 2.5])) {
+    const seconds = [], wins = Array(n).fill(0), share = [0, 0, 0], sum = { taken: 0, falls: 0, leads: 0, limit: 0, moves: 0 }
+    let all = 0
+    for (let k = 0; k < count; k++) {
+      const h = x.gm_open(k * 7919 + n)
+      for (const [what, value] of tunes) x.gm_tune(h, what, value)
+      x.gm_mode(h, 1, option)
+      x.gm_shape(h, l, corner)
+      const level = Number(args[args.indexOf('--level') + 1]) || 1 + k % 3
+      for (let i = 0; i < n; i++) x.gm_join(h, level)
+      x.gm_start(h)
+      x.gm_step(h, 180)
+      let steps = 0, leader = -1, over = false
+      while (!over) {
+        x.gm_step(h, 6)
+        steps += 6
+        x.gm_things(h, things.at, things.n)
+        const state = things.view[1]
+        share[state === 1 ? 0 : state === 2 ? 1 : 2]++
+        x.gm_scores(h, points.at, points.n)
+        const p = points.view.slice(0, n), top = p.indexOf(Math.max(...p))
+        if (p[top] > 0 && p.filter((v) => v === p[top]).length === 1 && top !== leader) { if (leader >= 0) sum.leads++; leader = top }
+        for (const e of events(h)) {
+          if (e[0] === 3) sum.falls++
+          if (e[0] === 10) sum.taken++
+          if (e[0] === 14) sum.moves++
+          if (e[0] === 6) { over = true; if (e[1] >= 0) { wins[e[1]]++; if (points.view[e[1]] >= points.view[16]) sum.limit++ } }
+        }
+      }
+      seconds.push(steps / 60)
+      all += steps / 60
+      x.gm_close(h)
+    }
+    const whole = share[0] + share[1] + share[2]
+    console.log(`${String(n).padStart(4)} ${l} ${option ? (sum.moves / count).toFixed(1) : 'still'}  ${[0.05, 0.5, 0.95].map((q) => quantile(seconds, q).toFixed(0)).join(' ')}  ${(100 * sum.limit / count).toFixed(0)}%`
+      + `  ${share.map((s) => (100 * s / whole).toFixed(0)).join(' ')}  ${(sum.taken / count).toFixed(1)}  ${(sum.leads / count).toFixed(1)}`
+      + `  ${(60 * sum.falls / all).toFixed(1)}  ${wins.map((w) => (100 * w / count).toFixed(0)).join(' ')}`)
+  }
+}
+function option_list(name, or) { return args.includes(`--${name}`) ? option(name).split(',').map(Number) : or }
 
 function duels(count, levels) {
   for (const level of levels) {
@@ -195,7 +282,9 @@ function fuzz(seconds) {
     else if (what < 45) x.gm_input(h, rnd(20), number(), number(), rnd(4))
     else if (what < 75) x.gm_step(h, rnd(60) ? rnd(200) : rnd(2 ** 32))
     else if (what < 80) x.gm_events(h, seen.at, rnd(2) ? seen.n : rnd(20))
-    else if (what < 83) x.gm_tune(h, rnd(25), rnd(2) ? number() * 5 : number())
+    else if (what < 83) x.gm_tune(h, rnd(3) ? rnd(25) : rnd(4) ? 100 + rnd(9) : rnd(2 ** 32), rnd(2) ? number() * 5 : rnd(3) ? number() : rnd(130))
+    else if (what < 85) x.gm_mode(h, rnd(3), rnd(3))
+    else if (what < 87) x.gm_shape(h, rnd(4) ? 1 + rnd(2001) / 1000 : number() * 3, rnd(4) ? 0.1 + rnd(901) / 1000 : number())
     else if (what < 98) {
       // A state with a few bytes changed goes into another game.
       const n = x.gm_save(h, saved.at, saved.n)
@@ -207,13 +296,19 @@ function fuzz(seconds) {
     } else if (what < 99 && rnd(4) === 0) x.gm_close(handles.splice(rnd(handles.length), 1)[0])
     if (x.gm_view(h, out.at, out.n)) {
       const v = out.view
+      const count = x.gm_things(h, things.at, things.n), solid = things.view
+      if (x.gm_scores(h, points.at, points.n) !== 17) throw new Error('no scores')
+      for (let i = 0; i < count * 12; i++) if (!Number.isFinite(solid[i])) throw new Error(`thing value ${i} is ${solid[i]}`)
+      for (let i = 0; i < 17; i++) if (!(points.view[i] >= 0)) throw new Error(`score ${i} is ${points.view[i]}`)
+      const [hx, hz, r] = [v[4], v[8], v[9]]
+      const beyond = (px, pz) => { const a = Math.abs(px) - hx + r, b = Math.abs(pz) - hz + r; return a > 0 && b > 0 ? Math.hypot(a, b) - r : Math.max(a, b) - r }
       for (let i = 0; i < 272; i++) if (!Number.isFinite(v[i])) throw new Error(`value ${i} is ${v[i]}`)
       for (let s = 16; s < 272; s += 16) {
         // Nobody on or in play may be inside the platform.
-        if (v[s] && v[s + 3] === 1 && Math.hypot(v[s + 4], v[s + 6]) < v[4] - 0.01 && v[s + 5] < 0) {
+        if (v[s] && v[s + 3] === 1 && beyond(v[s + 4], v[s + 6]) < -0.01 && v[s + 5] < 0) {
           throw new Error(`slot ${s / 16 - 1} is below the platform`)
         }
-        if (v[1] === 0 && (v[s + 3] === 2 || Math.hypot(v[s + 4], v[s + 6]) > 1.001)) {
+        if (v[1] === 0 && (v[s + 3] === 2 || beyond(v[s + 4], v[s + 6]) > 0.001)) {
           throw new Error(`slot ${s / 16 - 1} got out of the lobby`)
         }
       }
@@ -223,11 +318,11 @@ function fuzz(seconds) {
     + `no trap, every number finite, memory ${(x.memory.buffer.byteLength / 1048576).toFixed(1)} MB`)
 }
 
-// The same play as in core/same_tests.blood, whose numbers come from the native build.
+// The same play as in core/sumo_tests.blood, whose numbers come from the native build.
 function same() {
-  const text = readFileSync(new URL('core/same_tests.blood', here), 'utf8')
+  const text = readFileSync(new URL('core/sumo_tests.blood', here), 'utf8')
   const want = [...text.matchAll(/Same \{ seed: (\d+), people: (\d+), bots: (\d+), sum: (\d+), round: (\d+) \}/g)].map((m) => m.slice(1).map(Number))
-  if (!want.length) throw new Error('no numbers in same_tests.blood')
+  if (!want.length) throw new Error('no numbers in sumo_tests.blood')
   for (const [seed, people, bots, sum, round] of want) {
     const h = x.gm_open(seed)
     for (let i = 0; i < people + bots; i++) x.gm_join(h, i < people ? 0 : 1 + i % 3)
@@ -241,7 +336,8 @@ function same() {
       const n = x.gm_save(h, saved.at, saved.n)
       const v = saved.view
       for (let i = 0; i < n; i++) {
-        hash = Math.imul(hash ^ v[i], 16777619) >>> 0
+        if (i >= 21 && i < 26) continue
+        hash = Math.imul(hash ^ (i ? v[i] : 4), 16777619) >>> 0
         if (open && i) first = Math.imul(first ^ v[i], 16777619) >>> 0
       }
       if (v[1] === 3) open = false
@@ -249,6 +345,31 @@ function same() {
     x.gm_close(h)
     console.log(`native and wasm, seed ${seed}, ${people} people and ${bots} bots: ${hash === sum && first === round ? 'same' : `DIFFERENT, wasm ${hash}, round ${first}`}`)
     if (hash !== sum || first !== round) process.exitCode = 1
+  }
+}
+
+// The LongPlay lines of all test files, the same way.
+function longPlays() {
+  for (const file of readdirSync(new URL('core/', here)).filter((f) => f.endsWith('_tests.blood'))) {
+    const text = readFileSync(new URL(`core/${file}`, here), 'utf8')
+    for (const m of text.matchAll(/LongPlay \{ mode: (\S+), option: (\S+), long: (\S+), corner: (\S+), people: (\d+), bots: (\d+), sum: (\d+) \}/g)) {
+      const [id, choice, l, r, people, bots, sum] = m.slice(1).map(Number)
+      const h = x.gm_open(bots)
+      if (!x.gm_mode(h, id, choice) || !x.gm_shape(h, l, r)) throw new Error('mode or shape')
+      for (let i = 0; i < people + bots; i++) x.gm_join(h, i < people ? 0 : 1 + i % 3)
+      let c = bots, hash = 2166136261
+      for (let k = 0; k < 4000; k++) {
+        c = (Math.imul(c, 1664525) + 1013904223) >>> 0
+        if (people) x.gm_input(h, k % people, ((c >>> 8) % 255 - 127) / 127, ((c >>> 16) % 255 - 127) / 127, c >>> 30)
+        if (k % 900 === 100) x.gm_start(h)
+        x.gm_step(h, 1)
+        const n = x.gm_save(h, saved.at, saved.n), v = saved.view
+        for (let i = 0; i < n; i++) hash = Math.imul(hash ^ v[i], 16777619) >>> 0
+      }
+      x.gm_close(h)
+      console.log(`native and wasm, mode ${id}.${choice} on ${l} ${r}, ${people} people and ${bots} bots: ${hash === sum ? 'same' : `DIFFERENT, wasm ${hash}`}`)
+      if (hash !== sum) process.exitCode = 1
+    }
   }
 }
 
@@ -294,9 +415,12 @@ ${p.marks.join('')}${p.balls.join('')}
 
 if (option('svg')) svg(option('svg'), Number(option('seed', 7)), Number(option('players', 4)),
   Number(option('from', 0)), Number(option('seconds', 5)))
+else if (option('hills')) hills(Number(option('hills')))
 else if (option('duels')) duels(Number(option('duels')), option('levels', '1,2,3').split(',').map(Number))
+else if (args.includes('--same')) { same(); longPlays() }
+else if (args.includes('--only-fuzz')) fuzz(Number(option('fuzz', 15)))
 else {
-  if (!tunes.length) same()
+  if (!tunes.length) { same(); longPlays() }
   timing()
   rounds(Number(option('rounds', 500)))
   duels(100, [1, 2, 3])

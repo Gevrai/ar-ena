@@ -1,0 +1,28 @@
+namespace sim
+
+priv const FEEL: Feel = Feel {
+    radius: 0.1, accel: 2.8, drag: 2.4, brake: 2.0, air: 0.25, climb: 1.0, gravity: 8.0, bounce: 0.85, wall_bounce: 0.5,
+    coast_weight: 2.0, heavy_weight: 6.0
+}
+
+test "a hit keeps the momentum and creates no energy" {
+    let c = seeded(1)
+        for _ in 0u32..20000 {
+        let a = Body { x: share(mut c) * 0.1, z: share(mut c) * 0.1, vx: share(mut c) * 8.0 - 4.0, vz: share(mut c) * 8.0 - 4.0 }
+        let b = Body { x: share(mut c) * 0.1, z: share(mut c) * 0.1, vx: share(mut c) * 8.0 - 4.0, vz: share(mut c) * 8.0 - 4.0 }
+        a.coast = draw(mut c) % 2
+        b.coast = draw(mut c) % 2
+        let wa = if a.coast > 0 { FEEL.coast_weight } else { 1.0 }
+        let wb = if b.coast > 0 { FEEL.coast_weight } else { 1.0 }
+        let px = wa * a.vx + wb * b.vx
+        let pz = wa * a.vz + wb * b.vz
+        let energy = wa * (a.vx * a.vx + a.vz * a.vz) + wb * (b.vx * b.vx + b.vz * b.vz)
+        let _ = meet(mut a, mut b, FEEL, true)
+        assert (wa * a.vx + wb * b.vx - px).abs() < 0.0001
+        assert (wa * a.vz + wb * b.vz - pz).abs() < 0.0001
+        assert wa * (a.vx * a.vx + a.vz * a.vz) + wb * (b.vx * b.vx + b.vz * b.vz) <= energy + 0.0001
+    }
+}
+
+
+fn share(mut c: u32) -> f32 { (draw(mut c) >> 8).to_f32() / 16777216.0 }

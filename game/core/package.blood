@@ -1,4 +1,5 @@
 Package {
     name: "game"
     caps: []
+    deps: [Dep { name: "sim" }]
 }

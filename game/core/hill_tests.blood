@@ -1,0 +1,381 @@
+namespace game
+
+/// A round on the hill with `n` people at rest, far from it on the ground.
+priv fn on_hill(n: u32, option: u32) -> Game {
+    let g = Game.new(5)
+    for _ in 0..n {
+        let _ = g.join(0)
+    }
+    assert g.choose(1, option) && g.start()
+    run(mut g, 180)
+    let _ = events_of(mut g)
+    g
+}
+
+priv fn put_up(mut g: Game, i: u64, x: f32, z: f32) {
+    put_ball(mut g, i, x, z, 0.0, 0.0)
+    g.bodies[i].y = g.radius() + g.things[0].high
+    g.bodies[i].settle()
+}
+
+test "a jump from the foot of the hill, from a run or a dash, gets up, for every number of players; rolling doesn't" {
+    for n in 2u32..=16 {
+        for way in 0u32..4 {
+            let g = on_hill(n, 0)
+            for i in 1..n.to_u64() {
+                put_ball(mut g, i, -0.9, 0.3, 0.0, 0.0)
+            }
+            let half = g.things[0].shape.hx
+            // At rest at its foot; and at full speed, jumping a little before.
+            put_ball(mut g, 0, if way == 0 { half + g.radius() } else { 0.95 }, 0.0, if way == 0 { 0.0 } else { -1.1 }, 0.0)
+            g.input(0, -1.0, 0.0, if way == 3 { 1 } else { 0 })
+            let pressed = false
+            let was_up = false
+            for _ in 0u32..90 {
+                let near_by = g.bodies[0].x < half + g.radius() + 0.12
+                if way != 2 && !pressed && near_by {
+                    g.input(0, -1.0, 0.0, 0)
+                    g.input(0, -1.0, 0.0, 2)
+                    pressed = true
+                }
+                // Up there it stops in the middle.
+                if g.bodies[0].x < half * 0.5 { g.input(0, g.bodies[0].vx.max(-1.0) * -1.0, 0.0, 0) }
+                g.step()
+                check_place(g)
+                if g.things[0].owner == 0 { was_up = true }
+            }
+            // Out of a dash it may be too fast to stop up there.
+            let up = if way == 3 { was_up } else { g.things[0].owner == 0 }
+            if up == (way == 2) { std.test.fail_msg("$n balls, way $way: x ${g.bodies[0].x} y ${g.bodies[0].y}") }
+        }
+    }
+}
+
+test "the side is a wall: at every speed and angle the ball stays out, lies still and gets away again" {
+    let held: u32 = 0
+    for k in 0u32..60 {
+        let g = on_hill(2, 0)
+        put_ball(mut g, 1, -0.9, 0.0, 0.0, 0.0)
+        let speed = 0.3 + (k % 6).to_f32() * 0.9
+        put_ball(mut g, 0, 0.75, (k / 6).to_f32() * 0.02, -speed, 0.0)
+        g.input(0, -1.0, 0.0, 0)
+        for _ in 0u32..90 {
+            g.step()
+            check_place(g)
+            assert g.bodies[0].y < g.radius() + 0.001
+        }
+        if sim.length(g.bodies[0].x, g.bodies[0].z) > g.things[0].shape.hx + g.radius() + 0.1 {
+            // Too much to the side: it went past.
+            continue
+        }
+        held += 1
+        // Pushing on, always straight at the middle, it lies still.
+        let still = g.bodies[0]
+        for j in 0u32..150 {
+            let b = g.bodies[0]
+            g.input(0, -b.x * 9.0, -b.z * 9.0, 0)
+            g.step()
+            if j < 120 { still = g.bodies[0] }
+            assert sim.length(g.bodies[0].x - still.x, g.bodies[0].z - still.z) < 0.01 && g.bodies[0].y == still.y
+        }
+        let o = g.bodies[0]
+        let far = sim.length(o.x, o.z)
+        g.input(0, o.x / far, o.z / far, 0)
+        run(mut g, 20)
+        assert sim.length(g.bodies[0].x, g.bodies[0].z) > far + 0.05
+    }
+    assert held > 20
+}
+
+test "on top: rolls, dashes, jumps, pushes others down; coming down is no fall" {
+    let g = on_hill(2, 0)
+    let high = g.things[0].high
+    put_up(mut g, 0, -0.1, 0.0)
+    put_up(mut g, 1, 0.25, 0.0)
+    g.input(0, 1.0, 0.0, 1)
+    run(mut g, 10)
+    assert how_many(events_of(mut g), DASH) == 1 && g.bodies[1].x > 0.33
+    assert g.balls[1].by == 0
+    // Without a dash the other one only goes down.
+    put_up(mut g, 0, -0.2, 0.0)
+    put_up(mut g, 1, 0.2, 0.0)
+    g.input(0, 1.0, 0.0, 0)
+    g.input(1, -0.2, 0.0, 0)
+    run(mut g, 60)
+    g.input(0, 0.0, 0.0, 0)
+    g.input(1, 0.0, 0.0, 0)
+    run(mut g, 30)
+    assert g.bodies[1].y < g.radius() + 0.001 && g.balls[1].state is .Playing
+    // At rest up there, and a jump from there.
+    put_up(mut g, 0, 0.1, 0.0)
+    put_ball(mut g, 1, -0.8, 0.0, 0.0, 0.0)
+    g.input(0, 0.0, 0.0, 0)
+    run(mut g, 30)
+    let o = g.bodies[0]
+    assert (o.y - high - g.radius()).abs() < 0.001 && o.x > 0.09 && !o.flying
+    run(mut g, 30)
+    assert g.bodies[0].y == o.y && g.bodies[0].x == o.x
+    g.input(0, 0.0, 0.0, 2)
+    run(mut g, 15)
+    assert g.bodies[0].y > high + g.radius() * 2.5
+}
+
+test "a ball at the foot and one on the rim don't throw each other about" {
+    for k in 0u32..20 {
+        let g = on_hill(2, 0)
+        let half = g.things[0].shape.hx
+        put_up(mut g, 0, half - 0.005 * k.to_f32(), 0.0)
+        put_ball(mut g, 1, half + g.radius() + 0.001, 0.0, 0.0, 0.0)
+        for _ in 0u32..60 {
+            g.step()
+            check_place(g)
+            assert sim.length(g.bodies[0].vx, g.bodies[0].vz) < 0.5 && sim.length(g.bodies[1].vx, g.bodies[1].vz) < 0.5
+        }
+        assert g.things[0].owner == 0
+    }
+}
+
+test "alone on it counts, two on it don't, and the events say who" {
+    let g = on_hill(3, 0)
+    let out: [f32; 17] = [0.0; 17]
+    put_ball(mut g, 0, 0.8, 0.0, 0.0, 0.0)
+    put_ball(mut g, 1, -0.8, 0.0, 0.0, 0.0)
+    put_up(mut g, 2, 0.0, 0.0)
+    run(mut g, 60)
+    assert g.scores(mut out) == 17 && out[2] == 1.0 && out[0] == 0.0 && out[16] == 13.0
+    assert g.events[0].kind == HILL_TAKEN && g.events[0].slot == 2 && g.events[0].other == -1 && g.events.len() == 1
+    g.events.clear()
+    put_up(mut g, 0, 0.14, 0.0)
+    put_up(mut g, 2, -0.14, 0.0)
+    run(mut g, 60)
+    assert g.scores(mut out) == 17 && out[2] == 1.0 && out[0] == 0.0
+    assert g.events[0].kind == HILL_CONTESTED && g.events[0].slot == 0 && g.events[0].other == 2
+    g.events.clear()
+    put_ball(mut g, 2, 0.0, 0.8, 0.0, 0.0)
+    run(mut g, 30)
+    assert g.events[0].kind == HILL_TAKEN && g.events[0].slot == 0 && g.balls[0].score == 30
+    g.events.clear()
+    put_ball(mut g, 0, 0.8, 0.0, 0.0, 0.0)
+    g.step()
+    assert g.events[0].kind == HILL_LOST && g.events[0].slot == 0 && g.things[0].owner == NOBODY
+    // Falling off costs no lives.
+    put_ball(mut g, 0, 1.3, 0.0, 0.0, 0.0)
+    run(mut g, 150)
+    assert g.balls[0].lives == 3 && g.balls[0].state is .Protected && g.balls[0].score == 30
+    assert sim.length(g.bodies[0].x, g.bodies[0].z) > g.things[0].shape.hx + g.radius()
+    // The protection ends on the hill.
+    put_up(mut g, 0, 0.0, 0.0)
+    g.step()
+    assert g.balls[0].state is .Playing
+}
+
+test "the end: the limit, else the longest time, a tie goes on, and nobody after five minutes" {
+    let g = on_hill(3, 0)
+    put_ball(mut g, 0, 0.8, 0.0, 0.0, 0.0)
+    put_ball(mut g, 1, -0.8, 0.0, 0.0, 0.0)
+    put_up(mut g, 2, 0.0, 0.0)
+    run(mut g, 779)
+    assert g.phase is .Play
+    g.step()
+    assert g.phase is .Over && g.winner == 2 && g.balls[2].score == 780
+    // The score stays readable, and is gone in the lobby.
+    run(mut g, 100)
+    assert g.balls[2].score == 780 && g.lobby() && g.balls[2].score == 0
+    let h = on_hill(3, 0)
+    for i in 0u64..3 {
+        put_ball(mut h, i, 0.8, i.to_f32() * 0.4 - 0.4, 0.0, 0.0)
+    }
+    h.balls[1].score = 50
+    h.balls[0].score = 50
+    h.played = 5398
+    h.step()
+    assert h.phase is .Play
+    run(mut h, 100)
+    assert h.phase is .Play
+    h.balls[0].score = 51
+    h.step()
+    assert h.phase is .Over && h.winner == 0
+    let e = on_hill(2, 1)
+    put_ball(mut e, 0, 0.8, 0.0, 0.0, 0.0)
+    put_ball(mut e, 1, -0.8, 0.0, 0.0, 0.0)
+    e.played = 17998
+    e.step()
+    assert e.phase is .Play
+    e.step()
+    assert e.phase is .Over && e.winner == NOBODY
+    // Who is left alone has won.
+    let l = on_hill(2, 0)
+    l.leave(0)
+    assert l.phase is .Over && l.winner == 1
+}
+
+/// Steps on until the event comes; false when it doesn't within `most`.
+priv fn wait_for(mut g: Game, kind: u32, most: u32) -> bool {
+    for _ in 0..most {
+        g.step()
+        for e in g.events {
+            if e.kind == kind { return true }
+        }
+        g.events.clear()
+    }
+    false
+}
+
+test "the hill moves under a crowd: announced, far from the edge, nobody trapped or thrown" {
+    for seed in 0u32..24 {
+        let g = Game.new(seed)
+        let long = 1.0 + (seed % 4).to_f32() * 0.6
+        assert g.shape(long, if seed % 2 == 0 { 1.0 } else { 0.2 })
+        let n: u32 = if seed % 3 == 0 { 16 } else { 6 }
+        for _ in 0..n {
+            let _ = g.join(0)
+        }
+        assert g.choose(1, 1) && g.tune(102, 120.0) && g.start()
+        assert !wait_for(mut g, HILL_WILL_MOVE, 180 + 700)
+        assert wait_for(mut g, HILL_WILL_MOVE, 60)
+        assert g.things.len() == 2 && g.things[1].state == NEXT && !g.things[1].solid
+        let x = g.things[1].x
+        let z = g.things[1].z
+        let half = g.things[1].shape.hx
+        assert g.platform().hx - g.platform().edge(x, z).out > half + g.radius() * 2.0
+        assert sim.length(x, z) > half * 0.7
+        // Everybody crowds where it will rise.
+        for i in 0..n.to_u64() {
+            let angle = i.to_f32() * 2.4
+            let far = half * 1.3 * std.f32.sqrt((i.to_f32() + 0.5) / n.to_f32()) + 0.05
+            put_ball(mut g, i, x + std.f32.cos(angle) * far, z + std.f32.sin(angle) * far, 0.0, 0.0)
+            g.input(i.to_u32(), 0.0, 0.0, 0)
+        }
+        g.events.clear()
+        let moved = false
+        for k in 0u32..300 {
+            for i in 0..n {
+                let o = g.bodies[i.to_u64()]
+                g.input(i, (x - o.x) * 3.0, (z - o.z) * 3.0, 0)
+            }
+            g.step()
+            check_place(g)
+            for o in g.bodies {
+                // As high as the hill lifts, and no higher.
+                assert o.y <= g.radius() + g.things[0].high + 0.02 && sim.length(o.vx, o.vz) < 2.0
+            }
+            for e in g.events {
+                if e.kind == HILL_MOVED {
+                    moved = true
+                    assert e.x == x && e.z == z
+                }
+            }
+            g.events.clear()
+            if k == 299 { assert moved && g.things[0].x == x && g.things.len() == 1 }
+        }
+    }
+}
+
+test "without the option, or without another place, the hill stays" {
+    let still = on_hill(2, 0)
+    assert still.tune(102, 120.0) && !wait_for(mut still, HILL_WILL_MOVE, 3600) && still.things[0].x == 0.0
+    let g = on_hill(2, 1)
+    assert g.tune(BALL.to_u32(), 0.25) && g.tune(102, 120.0)
+    put_ball(mut g, 0, 0.9, 0.0, 0.0, 0.0)
+    put_ball(mut g, 1, -0.9, 0.0, 0.0, 0.0)
+    assert !wait_for(mut g, HILL_WILL_MOVE, 3600)
+    assert g.things[0].x == 0.0 && g.things.len() == 1
+}
+
+test "sixteen fight for the hill for a minute on five arenas" {
+    for (long, corner) in [(1.0f32, 1.0f32), (1.0, 0.1), (2.5, 1.0), (3.0, 0.1), (1.6, 0.5)] {
+        for option in 0u32..2 {
+            let g = Game.new(9)
+            for i in 0u32..16 {
+                let _ = g.join(if i < 5 { 0 } else { 1 + i % 3 })
+            }
+            assert g.shape(long, corner) && g.choose(1, option) && g.tune(102, 120.0) && g.start()
+            let changes: u64 = 0
+            for k in 0u32..3780 {
+                // People run at the hill, dash and jump.
+                for i in 0u32..5 {
+                    let o = g.bodies[i.to_u64()]
+                    let press = if (k + i * 7) % 23 == 0 { 2 } else if (k + i * 7) % 61 == 0 { 1 } else { 0 }
+                    g.input(i, (g.things[0].x - o.x) * 4.0, (g.things[0].z - o.z) * 4.0, press)
+                }
+                g.step()
+                check_place(g)
+                changes += [e for e in g.events if e.kind == HILL_TAKEN].len()
+                g.events.clear()
+            }
+            assert g.phase is .Play && changes > 10
+        }
+    }
+}
+
+test "broken data about the hill is refused" {
+    let g = on_hill(2, 1)
+    let good = bytes_of(g)
+    let copy = Game.new(1)
+    assert copy.load(good)
+    // The block: count of numbers, then 8 of 16 bits, then two scores.
+    let at = good.len() - 20
+    let kinds: Vec<(u64, u8)> = [(HEAD - 5, 2), (HEAD - 5, 1 + 64), (HEAD - 5, 31), (at - 1, 1), (at - 1, 9), (at, 3), (at, 6), (at, 1), (at, 4), (at + 3, 200),
+        (at + 4, 1), (at + 4, 17), (at + 6, 2), (at + 9, 64), (at + 11, 100), (at + 13, 64), (at + 15, 100)]
+    for (byte, value) in kinds {
+        let bad = good.clone()
+        bad[byte] = value
+        if copy.load(bad) { std.test.fail_msg("byte $byte = $value was accepted") }
+    }
+    assert bytes_of(copy) == good
+}
+
+test "random data and extreme numbers never stop the hill" {
+    let rng = sim.seeded(3)
+    let taken: u32 = 0
+    for k in 0u32..1500 {
+        let g = Game.new(k)
+        for i in 0u32..2 + k % 15 {
+            let _ = g.join(i % 4)
+        }
+        assert g.shape(1.0 + (k % 5).to_f32() * 0.5, 0.1 + (k % 4).to_f32() * 0.3) && g.choose(1, k % 2)
+        for n in 0u64..7 {
+            let limits = (mode_of(1) ?? plain(1)).numbers[n]
+            assert k % 7 != n.to_u32() || g.tune(100 + n.to_u32(), if k % 2 == 0 { limits.least } else { limits.most })
+        }
+        if k % 3 > 0 { assert g.start() }
+        run(mut g, k % 11 * 60)
+        let data = bytes_of(g)
+        for _ in 0..k % 4 {
+            data[(sim.draw(mut rng) % data.len().to_u32()).to_u64()] = sim.draw(mut rng).to_u8()
+        }
+        if !g.load(data) { continue }
+        taken += 1
+        run(mut g, 200)
+        for o in g.bodies {
+            assert o.x.is_finite() && o.y.is_finite() && o.z.is_finite()
+        }
+        assert g.load(bytes_of(g))
+    }
+    assert taken > 400
+}
+
+test "the numbers of the hill: known by their own range, saved, and of no weight in other modes" {
+    let g = Game.new(1)
+    let _ = g.join(3)
+    let before = bytes_of(g)
+    assert !g.tune(107, 0.0) && !g.tune(108, 1.0) && !g.tune(99, 1.0) && !g.tune(100, 5.0) && !g.tune(3100, 1.0) && !g.tune(std.u32.MAX, 1.0)
+    assert g.tune(102, 30.0) && bytes_of(g) == before
+    assert g.choose(1, 1) && !g.choose(1, 2) && !g.choose(9, 0)
+    let copy = Game.new(2)
+    assert copy.load(bytes_of(g)) && copy.own(HILL_GOAL) == 30.0 && bytes_of(copy) == bytes_of(g)
+    for k in 0u32..7 {
+        let limits = (mode_of(1) ?? plain(1)).numbers[k.to_u64()]
+        assert g.tune(100 + k, limits.most)
+    }
+    for _ in 0u32..15 {
+        let _ = g.join(3)
+    }
+    assert bytes_of(g).len() <= MAX_STATE
+}
+
+test "native play of the hill gives the recorded numbers" {
+    check_long_play(LongPlay { mode: 1, option: 0, long: 1.0, corner: 1.0, people: 0, bots: 2, sum: 2896526727 })
+    check_long_play(LongPlay { mode: 1, option: 1, long: 1.0, corner: 0.1, people: 3, bots: 5, sum: 556071439 })
+    check_long_play(LongPlay { mode: 1, option: 1, long: 2.5, corner: 0.5, people: 2, bots: 14, sum: 3169550657 })
+}

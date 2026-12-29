@@ -28,6 +28,7 @@ const SKILLS: [Skill; 3] = [
 ]
 
 fn Game.think(mut g: Game) {
+    let wish = g.rules().wish
     for i in 0..SLOTS {
         let b = g.balls[i]
         if !b.used || b.level == 0 { continue }
@@ -37,7 +38,7 @@ fn Game.think(mut g: Game) {
         let every = SKILLS[(b.level - 1).to_u64()].look + ((b.nature >> 4) & 3) * 2
         // When it looks depends on chance, not on the slot: whoever looks first after the start has an advantage.
         if g.tick.wrapping_add(b.nature + i.to_u32() * 5) % every != 0 { continue }
-        if active { g.decide(i, b) } else if lobby { g.laze(i, b) } else { g.input(i.to_u32(), 0.0, 0.0, 0) }
+        if active { wish(mut g, i) } else if lobby { g.laze(i) } else { g.input(i.to_u32(), 0.0, 0.0, 0) }
     }
 }
 
@@ -47,9 +48,10 @@ const ALONE: f32 = 0.6
 
 /// In the lobby bots stroll about, out of the way of people. Their whims don't touch `chance`, so the next round is the
 /// same however long the lobby lasts.
-fn Game.laze(mut g: Game, i: u64, me: Ball) {
-    if me.dropping || !(me.state is .Playing) { return }
-    let whim = mixed(g.tick ^ g.chance, me.nature + i.to_u32() * 256)
+fn Game.laze(mut g: Game, i: u64) {
+    let me = g.bodies[i]
+    if me.dropping || !(g.balls[i].state is .Playing) { return }
+    let whim = sim.mixed(g.tick ^ g.chance, g.balls[i].nature + i.to_u32() * 256)
     let angle = (whim & 255).to_f32() / 256.0 * std.f32.TAU
     let x = me.sx
     let z = me.sz
@@ -59,22 +61,24 @@ fn Game.laze(mut g: Game, i: u64, me: Ball) {
         x = std.f32.cos(angle) * pace
         z = std.f32.sin(angle) * pace
     }
-    let here = length(me.x, me.z)
-    if here > g.reach() - 0.15 && x * me.x + z * me.z >= 0.0 {
+    let platform = g.platform()
+    let edge = platform.edge(me.x, me.z)
+    let (ox, oz) = platform.off(me.x, me.z)
+    if edge.out > g.walls().hx - 0.15 && x * ox + z * oz >= 0.0 {
         // From the wall back in, not always straight.
-        x = -(me.x / here) * 0.3 + std.f32.cos(angle) * 0.15
-        z = -(me.z / here) * 0.3 + std.f32.sin(angle) * 0.15
+        x = -edge.ux * 0.3 + std.f32.cos(angle) * 0.15
+        z = -edge.uz * 0.3 + std.f32.sin(angle) * 0.15
     }
     let near_by: f32 = 9.0
     let free = true
-    let size = length(x, z)
+    let size = sim.length(x, z)
     for j in 0..SLOTS {
         let b = g.balls[j]
         if j == i || !b.used || !(b.state is .Playing) { continue }
         let person = b.level == 0
-        let dx = b.x - me.x
-        let dz = b.z - me.z
-        let gap = length(dx, dz).max(0.001)
+        let dx = g.bodies[j].x - me.x
+        let dz = g.bodies[j].z - me.z
+        let gap = sim.length(dx, dz).max(0.001)
         // Nobody may be on the way of a dash.
         if person && (gap < ALONE || x * dx + z * dz > 0.0 && (x * dz - z * dx).abs() < size * SHY) { free = false }
         let shy = if person { SHY } else { g.radius() * 2.0 + 0.1 }
@@ -82,40 +86,13 @@ fn Game.laze(mut g: Game, i: u64, me: Ball) {
             // Away from the nearest, and a little towards the middle; for a person with more haste.
             near_by = gap
             let haste: f32 = if person { 0.45 } else { 0.25 }
-            x = -(dx / gap) * haste - me.x * 0.3
-            z = -(dz / gap) * haste - me.z * 0.3
+            x = -(dx / gap) * haste - ox * 0.3
+            z = -(dz / gap) * haste - oz * 0.3
         }
     }
     let mood = (whim >> 16) & 31
     let buttons: u32 = if !free || size < 0.21 || mood > 1 { 0 } else { mood + 1 }
     g.input(i.to_u32(), x, z, buttons)
-}
-
-/// Two numbers stirred into one that looks random.
-fn mixed(a: u32, b: u32) -> u32 {
-    let c = a.wrapping_mul(0x9e3779b1) ^ b.wrapping_mul(0x85ebca6b)
-    c = (c ^ (c >> 15)).wrapping_mul(0x2c1b3c6d)
-    c = (c ^ (c >> 12)).wrapping_mul(0x297a2d39)
-    c ^ (c >> 15)
-}
-
-/// Whom to chase: near, near the edge, and rather the same as before.
-fn Game.prey(g: Game, i: u64, me: Ball) -> u32 {
-    let best: f32 = 99.0
-    let found = NOBODY
-    // At the start neighbours are exactly as far. Counting from its own slot, not every bot picks the lowest one.
-    for k in 1..SLOTS {
-        let j = (i + k) % SLOTS
-        let b = g.balls[j]
-        if !b.used || !(b.state is .Playing) { continue }
-        let score = length(b.x - me.x, b.z - me.z) - length(b.x, b.z) * 0.5
-        if j.to_u32() == me.target { score -= 0.2 }
-        if score < best {
-            best = score
-            found = j.to_u32()
-        }
-    }
-    found
 }
 
 /// Carries out what was planned when its time has come.
@@ -132,29 +109,31 @@ fn Game.intend(mut g: Game, i: u64, react: u32, x: f32, z: f32, buttons: u32) {
         g.input(i.to_u32(), x, z, buttons)
         return
     }
-    let size = length(x, z).max(1.0)
+    let size = sim.length(x, z).max(1.0)
     let b = g.balls[i]
-    b.plan_x = down(x / size, STICK_GRID)
-    b.plan_z = down(z / size, STICK_GRID)
+    b.plan_x = sim.down(x / size, sim.STICK_GRID)
+    b.plan_z = sim.down(z / size, sim.STICK_GRID)
     b.plan_buttons = buttons
     b.plan_in = react
     g.balls[i] = b
 }
 
 /// Is a ball about to hit me hard, or to push me over the near edge? Then a jump takes me over it.
-fn Game.is_attacked(g: Game, i: u64, me: Ball) -> bool {
+fn Game.is_attacked(g: Game, i: u64) -> bool {
     let radius = g.radius()
-    if me.flying || me.tired > 0 || me.dash > 0 { return false }
-    let here = length(me.x, me.z)
-    let at_edge = here > g.arena() - radius * 2.5
+    let me = g.bodies[i]
+    if me.flying || g.balls[i].tired > 0 || me.coast > 0 { return false }
+    let platform = g.platform()
+    let at_edge = platform.edge(me.x, me.z).out > platform.hx - radius * 2.5
     // In the air it can't brake: no jump while rolling outwards.
-    if me.vx * me.x + me.vz * me.z > here * 0.25 { return false }
+    let (ox, oz) = platform.off(me.x, me.z)
+    if me.vx * ox + me.vz * oz > sim.length(ox, oz) * 0.25 { return false }
     for j in 0..SLOTS {
-        let b = g.balls[j]
-        if j == i || !b.used || !(b.state is .Playing | .Protected) || b.flying { continue }
+        let b = g.bodies[j]
+        if j == i || !g.balls[j].used || !(g.balls[j].state is .Playing | .Protected) || b.flying { continue }
         let dx = me.x - b.x
         let dz = me.z - b.z
-        let gap = length(dx, dz).max(0.001)
+        let gap = sim.length(dx, dz).max(0.001)
         let coming = (b.vx * dx + b.vz * dz) / gap
         // Time until it is right below me: the jump needs a moment to get high enough.
         let time = gap / coming.max(0.01)
@@ -163,71 +142,31 @@ fn Game.is_attacked(g: Game, i: u64, me: Ball) -> bool {
     false
 }
 
-fn Game.decide(mut g: Game, i: u64, me: Ball) {
-    let skill = SKILLS[(me.level - 1).to_u64()]
-    let react = skill.react
-    let bold = part(me.nature, 0)
-    let careful = part(me.nature, 1)
-    let clumsy = part(me.nature, 3)
+fn Game.skill(g: Game, i: u64) -> Skill { SKILLS[(g.balls[i].level - 1).to_u64()] }
+
+/// Jumps over an attack, towards the middle. True when it does.
+fn Game.hops(mut g: Game, i: u64) -> bool {
+    let skill = g.skill(i)
+    if !(skill.hop > 0.0 && g.is_attacked(i) && g.random() < skill.hop) { return false }
+    let (ox, oz) = g.platform().off(g.bodies[i].x, g.bodies[i].z)
+    let away = sim.length(ox, oz).max(0.1)
+    g.intend(i, skill.react, -(ox / away), -(oz / away), 2)
+    true
+}
+
+/// Too near to the edge, now or soon: back to the middle, in an emergency with a dash. True when it does.
+fn Game.keeps_off_the_edge(mut g: Game, i: u64) -> bool {
+    let skill = g.skill(i)
+    let careful = part(g.balls[i].nature, 1)
+    let me = g.bodies[i]
     let radius = g.radius()
-    let arena = g.arena()
-    if skill.hop > 0.0 && g.is_attacked(i, me) && g.random() < skill.hop {
-        // Over it, and towards the middle.
-        let away = length(me.x, me.z).max(0.1)
-        g.intend(i, react, -(me.x / away), -(me.z / away), 2)
-        return
-    }
-    // Too near to the edge, now or soon: back to the middle, in an emergency with a dash.
+    let platform = g.platform()
     let ahead = skill.ahead + 0.12 * careful
-    let ax = me.x + me.vx * ahead
-    let az = me.z + me.vz * ahead
-    let far = length(ax, az)
-    if far > arena - radius * (0.3 + 0.7 * careful) {
-        let here = length(me.x, me.z).max(0.001)
-        let outward = (me.vx * me.x + me.vz * me.z) / here
-        let panic = here > arena - radius * 1.5 && outward > 0.9 && g.random() < 0.6 * skill.alert
-        g.intend(i, react, -(ax / far), -(az / far), if panic { 1 } else { 0 })
-        return
-    }
-    let target = g.prey(i, me)
-    g.balls[i].target = target
-    if target == NOBODY {
-        g.intend(i, react, me.x * -1.5, me.z * -1.5, 0)
-        return
-    }
-    let it = g.balls[target.to_u64()]
-    let now = length(it.x - me.x, it.z - me.z).max(0.001)
-    // Where it will be when I arrive.
-    let lead = (now / 1.8).min(0.35)
-    let tx = it.x + it.vx * lead
-    let tz = it.z + it.vz * lead
-    let dx = tx - me.x
-    let dz = tz - me.z
-    let gap = length(dx, dz).max(0.001)
-    let out = length(tx, tz)
-    // Direction in which it would fall off, and how well a push from here goes that way.
-    let ux = if out > 0.15 { tx / out } else { dx / gap }
-    let uz = if out > 0.15 { tz / out } else { dz / gap }
-    let good = (dx * ux + dz * uz) / gap
-    // It comes at me fast while I am on the outer side: step aside, towards the middle.
-    let coming = -(it.vx * dx + it.vz * dz) / gap
-    if coming > 1.2 && gap < 0.6 && good < 0.0 && g.random() < (0.3 + 0.6 * careful) * skill.alert {
-        let side: f32 = if dx * me.z - dz * me.x > 0.0 { -1.0 } else { 1.0 }
-        g.intend(i, react, dz / gap * side, -(dx / gap) * side, 0)
-        return
-    }
-    let error = (skill.miss + 0.25 * clumsy) * gap
-    let ex = (g.random() * 2.0 - 1.0) * error
-    let ez = (g.random() * 2.0 - 1.0) * error
-    if good > 0.4 && gap < 0.4 + 0.25 * bold && me.rest == 0 && g.random() < (0.2 + 0.4 * bold) * skill.alert {
-        let size = length(dx + ex, dz + ez).max(0.001)
-        g.intend(i, react, (dx + ex) / size, (dz + ez) / size, 1)
-        return
-    }
-    // From the outer side, go around to its inner side first.
-    let back: f32 = if good > 0.1 { 0.0 } else { radius * 3.5 }
-    let wx = dx - ux * back + ex
-    let wz = dz - uz * back + ez
-    let size = length(wx, wz).max(0.001)
-    g.intend(i, react, wx / size, wz / size, 0)
+    let soon = platform.edge(me.x + me.vx * ahead, me.z + me.vz * ahead)
+    if soon.out <= platform.hx - radius * (0.3 + 0.7 * careful) { return false }
+    let (ox, oz) = platform.off(me.x, me.z)
+    let outward = (me.vx * ox + me.vz * oz) / sim.length(ox, oz).max(0.001)
+    let panic = platform.edge(me.x, me.z).out > platform.hx - radius * 1.5 && outward > 0.9 && g.random() < 0.6 * skill.alert
+    g.intend(i, skill.react, -soon.ux, -soon.uz, if panic { 1 } else { 0 })
+    true
 }

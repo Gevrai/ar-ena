@@ -88,8 +88,9 @@ phone and server run the same code. Built to `web/wasm/game.wasm` (no imports, n
 - `gm_step(h, steps: u32) -> u32`: moves on and returns the tick.
 - `gm_view(h, mut out: [f32]) -> u32`: what to draw; returns the number of values, 0 when `out` is too small.
   16 for the game: 0 tick, 1 phase (0 lobby, 1 countdown, 2 play, 3 over), 2 seconds left in the phase, 3 winner's
-  slot or -1, 4 arena radius, 5 ball radius, 6 number of slots that follow, 7 the slots still dropping into the lobby (bit n for slot n; not
-  steerable yet), 8-15 reserved. Then 16 for each of the 16
+  slot or -1, 4 half the platform's width now, 5 ball radius, 6 number of slots that follow, 7 the slots still dropping
+  into the lobby (bit n for slot n; not steerable yet), 8 half its length now, 9 radius of its corners now,
+  10 mode, 11 option, 12 seconds until time is up (0 in a mode without), 13-15 reserved. Then 16 for each of the 16
   slots: 0 used, 1 bot, 2 lives, 3 state (0 out, 1 playing, 2 falling, 3 waiting, 4 protected), 4-6 position,
   7-9 velocity, 10-13 rotation as a quaternion x y z w, 14 dash ready 0 to 1, 15 seconds left in the state.
 - `gm_events(h, mut out: [f32]) -> u32`: events since the last call, 8 values each: kind (1 hit, 2 dash, 3 fall, 4 back,
@@ -201,20 +202,45 @@ public service (decided by the user), in part 2.
 
 ## Modes and arena shape in the core
 
+Built. How it is laid out and how to add a minigame: `game/README.md`.
+
 - **Shape**: a rectangle with rounded corners. The unit stays half the shorter side, so the arena reaches from -1 to 1
   in x and from -`long` to `long` in z. `gm_shape(h, long: f32, corner: f32) -> u32`: `long` 1 to 3, `corner` 0.1 to 1
-  (1 with `long` 1 is the disc). In the lobby only. Everything follows it: falling, lobby walls, shrinking (all sides by
-  the same distance), starting places, coming back, bots.
-- **Mode**: `gm_mode(h, mode: u32, option: u32) -> u32`, in the lobby only: 0 sumo, 1 king of the hill (option 1: the
-  hill moves). Later ones follow. A mode is made of few places where it differs: start, step, what a fall means, score,
-  end, what bots want.
-- **Things** on the arena that aren't balls (hill, later crown, hoops, goals): `gm_things(h, out: [f32]) -> u32`, 12
-  values each: kind (1 hill), state, position x y z, half sizes x y z, owner slot or -1, progress 0 to 1, two free.
-  Balls collide with them, stand on them and jump onto them.
-- **Score** per slot: `gm_scores(h, out: [f32]) -> u32`, 16 values, and the limit of the mode.
-- Sumo on the disc stays byte for byte what it is, apart from the version of the save.
+  (1 with `long` 1 is the disc). In the lobby only; the balls there move along, so a slider can call it all the time.
+  Everything follows it. The size now, while it shrinks, stands in `gm_view` 4, 8 and 9.
+- **Mode**: `gm_mode(h, mode: u32, option: u32) -> u32`, in the lobby only: 0 sumo (option 0), 1 king of the hill
+  (option 1: the hill moves). Anything else gives 0 and changes nothing.
+- **Things** on the arena that aren't balls: `gm_things(h, out: [f32]) -> u32` returns their number, at most 4, with 12
+  values each: 0 kind (1 hill), 1 state, 2-4 position x y z of the middle, 5-7 half sizes x y z, 8 owner's slot or -1,
+  9 progress 0 to 1, 10 corner radius (as large as both half sizes: round), 11 free.
+  **Hill states**: 0 free, 1 held by the owner, 2 contested, 3 the next place (flat, a second thing beside the hill), 4 sinks,
+  5 rises. Progress: 0 to 2 share of its time in this place that is over (0 when it stays), 3 up to 1 when the hill
+  leaves for it, 4 and 5 how much of it is out of the ground.
+- **Score**: `gm_scores(h, out: [f32]) -> u32` returns 17: the score of every slot and the one that wins, both 0 in a mode
+  without scores. King of the hill: seconds alone on the hill; the limit is 20 with 2 players and falls with their number
+  (10 with 4, 5 with 8), so take it from here. In the lobby it follows who is there.
+- **Events** from 10 on belong to the mode. King of the hill: 10 taken (slot; other had it before or -1), 11 contested (slot
+  came to other), 12 lost (slot had it; -1 when it was contested), 13 will move (x and z of the next place), 14 moved
+  (x and z). In 12 to 14 the position is the hill's.
+- **Lives** stay at their full number in king of the hill: the page shows the score instead. A fall is event 3 as ever,
+  without 5.
+- **`gm_tune`**: 0 to 22 as before, mode `m` from `100 * m` on: 100 to 106 for the hill.
+- Saves are version 5. Sumo on the disc plays byte for byte as before.
 - The page and the room get this after "Phone to phone" part 1: wishes `mode`, `option`, `length_cm`, `width_cm`,
-  `corners`, in place of `diameter_cm`.
+  `corners`, in place of `diameter_cm`. `long` is the longer side by the shorter, and the length has to be the longer one;
+  `corner` is the corner's radius by half the shorter side.
+
+### King of the hill as measured, bots, 2026-12-29
+100 rounds each, levels mixed, disc; long arenas (1.6, 2.5) differ little.
+
+| Players, hill | Median round (5 to 95%) | Held / contested / empty | Hill changes hands | Lead changes | Falls a minute |
+|---|---|---|---|---|---|
+| 2, still / moves | 39 (27-57) / 44 s (28-62) | 70 22 8 / 68 20 13% | 24 / 25 times | 1.9 / 2.0 | 0.4 / 3.6 |
+| 4, still / moves | 72 (44-90) / 72 s (52-90) | 39 56 5 / 39 50 11% | 69 / 68 times | 5.5 / 6.2 | 0.9 / 9.6 |
+| 8, still / moves | 90 (73-90) / 90 s (75-90) | 18 81 1 / 18 74 7% | 83 / 84 times | 4.7 / 5.0 | 2.1 / 9.3 |
+
+The scripted player (0.25 s to react) wins 85, 43 and 26% one-on-one against easy, medium and hard, and 27, 5 and 3%
+against three of them. With 16 the hill is contested 91% of the time.
 
 ### Phone to phone, part 1: done, 2026-12-29
 Behind `?p2p`: "Host on this phone", "Join another phone", texts of about 100 signs copied by hand. Modules: `link.js`
