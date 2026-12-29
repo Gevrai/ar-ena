@@ -147,3 +147,10 @@ decided. Never delete an entry; write a new one that replaces it.
   more room and not bigger balls.
 - King of the hill (orchestrator, open to the user's veto): a raised platform that needs a jump; standing on it alone
   scores, with two or more on it nobody does. Falling costs time and no lives. The hill can move, the host chooses.
+
+## 2026-12-29 — Engine and game are two sides (user)
+- **"id like for this project to be build into a 'engine' side and a 'game' side. this is a prototype, i'd like to reuse
+  in the future for other projects with different games, where only the gameplay rules and assets changes, but keeping
+  all the stuff for AR, multiplayer etc"**
+- Details (orchestrator): `docs/architecture.md`. One repository for now. The engine never names anything of a game.
+  The files move once the work running today is merged; until then new code already keeps to the boundary.

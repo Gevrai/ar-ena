@@ -1,0 +1,31 @@
+# Engine and game
+
+Goal: another project takes the engine as it is and brings its own rules, looks and sounds.
+Rule: **the game knows the engine, the engine never knows the game.** No word like sumo, life, hill or dash in it.
+
+| | Engine | Game |
+|---|---|---|
+| Place in the room | `track/`: tracker, pose, sensors; page: camera, WebXR, placing by hand, picture sizes, tracker page | |
+| Playing together | `room/`, `server/`, links (WebSocket, WebRTC), meeting by code or QR, coming back, host, forecast and corrections | what an input holds, what a wish may change |
+| Simulation | fixed steps, randomness, saves, balls and solid shapes, arena shapes, players' slots | rules, modes, scores, bots, numbers of the feel |
+| Page | start and joining, names, settings, telemetry, dashboard, recordings, WebGL helpers, labels, thumb controls as building blocks | drawing of arena and balls, skins, sounds, words, which buttons there are, panels for modes |
+
+## What a game gives the engine
+1. **Rules in Blood**, compiled into the page, the server and the host's phone. The engine calls only: open, close, join,
+   leave, input, step, start, back to the lobby, save, load, view, events, and settings by number.
+2. **A description**: name, version, most players, inputs (a stick, buttons), settings the host may change with their
+   limits, looks a player can choose.
+3. **A page module** that draws a view, plays events and brings its own panels.
+
+What the engine carries for a game without understanding it: saves, inputs beyond the shared ones, settings, looks.
+What both use: the phones' places around the table, the size of the table, names.
+
+## Way there
+1. New code keeps to the boundary (from now on).
+2. After "Phone to phone" part 1 and king of the hill are merged: move the files into `engine/` and `games/arena/`, without
+   changing behaviour. All tests stay as they are and prove it.
+3. Proof: a second, tiny game in `games/` (a few dozen lines) that runs in AR with several phones and uses no line of the
+   first. What it can't do without touching the engine shows what is still on the wrong side.
+4. A short guide: how to begin a new game.
+
+Not now: a repository or package of its own, promises about stable interfaces, options nobody uses yet.
