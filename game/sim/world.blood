@@ -120,9 +120,9 @@ fn Body.stands(mut b: Body, blocks: Vec<Block>, radius: f32) -> bool {
 fn Body.run_down(mut b: Body, ground: Block, feel: Feel) {
     let edge = ground.shape.edge(b.x - ground.x, b.z - ground.z)
     if ground.ridge {
-        let z = b.z - ground.z
-        let half = ground.shape.hz
-        if z.abs() < half { b.vz += feel.gravity * 2.0 * ground.dome * z / (half * half) * HALF_STEP }
+        let (x, z) = ground.falls(b.x - ground.x, b.z - ground.z)
+        b.vx += feel.gravity * x * HALF_STEP
+        b.vz += feel.gravity * z * HALF_STEP
         return
     }
     let push = feel.gravity * ground.slope(edge.out) * HALF_STEP
@@ -140,7 +140,7 @@ fn Body.is_beside(b: Body, blocks: Vec<Block>, radius: f32) -> bool {
 
 /// Height of what is right under a place: the ground, which is 0 when it is flat, or the top of a block.
 pub fn floor_at(blocks: Vec<Block>, x: f32, z: f32) -> f32 {
-    let top: f32 = if blocks[0].dome > 0.0 { blocks[0].rise_at(z - blocks[0].z, blocks[0].shape.edge(x - blocks[0].x, z - blocks[0].z).out) } else { 0.0 }
+    let top: f32 = if blocks[0].dome > 0.0 { blocks[0].rise_at(x - blocks[0].x, z - blocks[0].z, blocks[0].shape.edge(x - blocks[0].x, z - blocks[0].z).out) } else { 0.0 }
     for k in 1..blocks.len() {
         let it = blocks[k]
         if it.shape.holds(x - it.x, z - it.z) { top = top.max(it.top) }

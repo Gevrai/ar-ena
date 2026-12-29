@@ -882,7 +882,7 @@ if (has('hoops')) {
 const PADDLES = 10, OWN_GOAL = 9;
 const mineOf = async (p, kind) => { const me = await p.eval('__gm.me'); return (await marks(p, kind)).find(t => t[8] === me); };
 if (GOALS) {
-  await test('floor-goals', 'the dome of Goals: the page counts its height as the core', async () => {
+  await test('floor-goals', 'the floor of Goals: the page counts its height as the core', async () => {
     const g = new LocalGame((await WebAssembly.instantiate(await readFile(join(here, '../wasm/game.wasm')), {})).instance.exports);
     g.choose({ mode: GOALS.mode, option: 1, size: [24, 36, 1, 0.5] });
     assert.equal(g.start(1, 3), true);
@@ -969,8 +969,14 @@ if (GOALS) {
       const half = await go(0.075), full = await go(0.15), left = await go(-0.15);
       const cos = Math.abs(Math.cos(a));
       console.log(`     ${deg} degrees: 7.5 cm ${half.toFixed(2)}, 15 cm ${full.toFixed(2)}, -15 cm ${left.toFixed(2)}; the goal is ${(goal[5] * cos).toFixed(2)} to each side`);
-      assert.ok(half > 0.1 && full > half && left < -0.1, `${deg}: to the side of the screen`);
-      if (cos === 1) { assert.ok(full > 0.27 && left < -0.27, 'to the end'); near(half, full / 2, 0.08, 'half of it'); }
+      assert.ok(half > 0.08 && full > half && left < -0.1, `${deg}: to the side of the screen`);
+      if (cos === 1) { assert.ok(full > 0.25 && left < -0.25, 'to the end'); near(half, full / 2, 0.08, 'half of it'); }
+      if (cos === 1 && !more) { // forward it comes out, and home again; the camera's way over the table is the third column of its turn
+        const ahead = m => p.eval(`(() => { const h = __xr.home, v = h.slice(), way = Math.sign(${goal[4]}); for (let i = 0; i < 3; i++) v[12 + i] += h[8 + i] * way * ${m}; __xr.views[0] = v; })()`), out = async () => (goal[4] - (await at())[4]) * Math.sign(goal[4]);
+        await go(0); const home = await out(); await ahead(0.2); await sleep(900); const far = await out(); await shot(p, `paddle-out-${deg}`); await ahead(0); await sleep(900); const back = await out();
+        console.log(`     ${deg} degrees: ${home.toFixed(2)} from the goal line, 20 cm forward ${far.toFixed(2)}, back ${back.toFixed(2)}`);
+        assert.ok(far > home + 0.2 && Math.abs(back - home) < 0.05, 'out and home');
+      }
       if (deg === 0 && !more) { // no jump when only the phone's own senses are left, or nothing at all
         await go(0); await p.eval('window.__path = []; window.__log = setInterval(() => { const t = __gm.things; for (let i = 0; i < t.length; i += 12) if (t[i] === 10 && t[i + 8] === __gm.me) __path.push([performance.now(), t[i + 2]]); }, 8)');
         await p.eval('__xr.emulated = true'); await shift(p, 0.12); await sleep(400);

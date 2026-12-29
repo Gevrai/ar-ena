@@ -270,16 +270,17 @@ fn dome(mut m: shape.Mesh) {
     }
 }
 
-/// Strips across, since it curves along the length only, with a skirt down to the platform at the long sides.
+/// Even along the length, bent up at the long sides, with a skirt down to the platform all around. The rows are even in
+/// number, so that one line runs along the top.
 fn ridge(mut m: shape.Mesh) {
     let rows = m.pick(8, 14, 20)
-    let across: [f32; 8] = [-1.0, -0.86, -0.72, -0.5, 0.5, 0.72, 0.86, 1.0]
+    let across: [f32; 14] = [-1.0, -0.92, -0.82, -0.7, -0.56, -0.4, -0.25, 0.25, 0.4, 0.56, 0.7, 0.82, 0.92, 1.0]
     m.material += shape.STANDS + shape.HELD
     for i in 0..rows {
         let near = 2.0 * i.to_f32() / rows.to_f32() - 1.0
         let far = 2.0 * (i + 1).to_f32() / rows.to_f32() - 1.0
         let up = shape.at(0.0, 1.0, 0.0)
-        for k in 1u64..8 {
+        for k in 1u64..14 {
             let a = m.spot(on_ridge(across[k - 1], near, 0.0), up)
             let b = m.spot(on_ridge(across[k - 1], far, 0.0), up)
             let c = m.spot(on_ridge(across[k], far, 0.0), up)
@@ -293,6 +294,16 @@ fn ridge(mut m: shape.Mesh) {
             let c = m.spot(on_ridge(x, far, 0.0), out)
             let d = m.spot(on_ridge(x, far, -1.0), out)
             if x > 0.0 { m.face4(a, b, c, d) } else { m.face4(a, d, c, b) }
+        }
+    }
+    for z in [-1.0f32, 1.0] {
+        let out = shape.at(0.0, 0.0, z)
+        for k in 1u64..14 {
+            let a = m.spot(on_ridge(across[k - 1], z, -1.0), out)
+            let b = m.spot(on_ridge(across[k - 1], z, 0.0), out)
+            let c = m.spot(on_ridge(across[k], z, 0.0), out)
+            let d = m.spot(on_ridge(across[k], z, -1.0), out)
+            if z > 0.0 { m.face4(a, d, c, b) } else { m.face4(a, b, c, d) }
         }
     }
 }

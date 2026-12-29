@@ -92,10 +92,10 @@ const LIGHT = `
   #endif`;
 
 // Where a corner is: look/shape/mesh.blood explains the two ways. box: half sizes x y z and the radius of the bends.
-const RISE = `// The curved floor as the core has it: its slope along x and z, and its height. A ridge falls along z only.
+const RISE = `// The curved floor as the core has it: its slope along x and z, and its height. A ridge is a roof: roof in game.js, which it must equal.
   uniform float ridge;
   vec3 rise(vec2 p, vec3 s, float high) {
-    if (ridge > 0.) { float z = clamp(p.y / s.y, -1., 1.); return vec3(0., 2. * high * z / s.y, high * (1. - z * z)); }
+    if (ridge > 0.) { float t = high / s.y, u = clamp((abs(p.x) / s.x - .25) / .75, 0., 1.); return vec3(-sign(p.x) * t * 2.5 * u / .75, sign(p.y) * t, t * (max(s.y - abs(p.y), 0.) + 1.25 * s.x * u * u)); }
     vec2 i = s.xy - s.z, d = abs(p) - i, u = d.x >= 0. && d.y >= 0. ? d / max(length(d), 1e-6) : d.x > d.y ? vec2(1., 0.) : vec2(0., 1.);
     float o = clamp((dot(d, u) + i.x) / s.x, 0., 1.); return vec3(sign(p) * u * 2. * high * o / s.x, high * (1. - o * o));
   }`;

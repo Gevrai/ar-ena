@@ -334,3 +334,10 @@ could be tuned with `std.test.fail_msg` as the only output: `println` in tests i
 ## 2026-12-29: theme Real world (Opus 5.6)
 399 lines and 27 of tests, at most 6,238 triangles of the arena. Refused once: a method on a type of another package has to be a plain
 function. Everything else was accepted by the first build; the page's mesh test found small things too close to the edge.
+
+## 2026-12-29: Goals, a floor that falls from the sides and paddles that come out (Opus 5.6)
+About 280 lines more and 160 of tests; native and wasm gave the same numbers at once. The checksums of all other minigames stayed the same, but Petanque's, whose rules changed.
+- Refused: `println` in a test (for the third time), and then `std.sys.Stdio` without `needs`. To see numbers from a test,
+  `std.test.fail_msg` with a string works at once.
+- A new number for each side in `memo` needed more room there for all (33 instead of 24): two places, one a plain array length.
+- One mistake that the tests of a grid of places found: a ball sent to the goal went past it again and again on long arenas.

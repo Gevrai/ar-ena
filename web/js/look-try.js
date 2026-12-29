@@ -2,7 +2,7 @@
 // runs here. All settings can stand in the address: look.html#theme=ice&long=2&things=goals&dark=1&still=3 (still: the
 // moment in seconds at which it stops, for pictures; also yaw, pitch, dist).
 import { Look, KINDS, LOOKS, THING } from './look.js';
-import { HEAD, EACH, SIZE, SLOTS, LOBBY, PLAY, PLAYING, FALLING } from './game.js';
+import { HEAD, EACH, SIZE, SLOTS, LOBBY, PLAY, PLAYING, FALLING, roof } from './game.js';
 import { mul } from './mat.js';
 
 const $ = id => document.getElementById(id), form = $('f').elements, args = new URLSearchParams(location.hash.slice(1));
@@ -56,10 +56,10 @@ const things = t => {
   const mark = (look, owner, x, y, z, k) => list.push([KINDS.mark, look, x, y, z, k * 0.6, k * 0.4, k * 0.6, owner, 0.5 + 0.5 * Math.sin(t), k * 0.6]);
   if (what === 'rings') { list.push([KINDS.ring, 1, 0, 0.83, 0, 0.37, 0.03, 0.37, -1, 0, 0.37]); for (const a of [-1.571, 0.524, 2.618]) list.push([KINDS.post, 0, Math.cos(a) * 0.34, 0.4, Math.sin(a) * 0.34, 0.026, 0.4, 0.026, -1, 0, 0.026]); line(); ball(1, 0.4, 0.3 + Math.abs(Math.sin(t * 2)), 0.5, 2); }
   if (what === 'boules') { list.push([KINDS.wall, 1, 0, 0.003, 0.4 * long, wide, 0.003, 0.012, -1, 0, 0]); boards(); list.push([KINDS.loose, 0, 0.1, r * 0.6, -0.5 * long, r * 0.6, r * 0.6, r * 0.6, -1, 0, r * 0.6, 0]); for (let i = 0; i < 9; i++) { const u = Math.min(1, t / 3 + i * 0.1); ball(i + 1, Math.sin(i * 2.4) * 0.6, r, long * (0.8 - u * (0.7 + 0.09 * i)), i % 3); } }
-  if (what === 'goals') { // the floor is a ridge
-    [[0, 0], [Math.PI, 1]].forEach(([a, who]) => { const s = a ? -1 : 1, z = s * (long - 0.22); list.push([KINDS.goal, 0, 0, r, s * long, wide / 2, r, 0.02, who, 1, 0, a], [KINDS.paddle, 0, 0.3 * Math.sin(t + who), 0.18 * (1 - (z / long) ** 2) + r, z, 0.2, r, 0.035, who, 0, 0.035, a]); });
-    list.push([KINDS.dome, 1, 0, 0.09, 0, wide, 0.09, long, -1, 0, g[9]]); boards();
-    for (let i = 0; i < 3; i++) { const [x, z] = at(i, t, 0.7, long * 0.7); ball(i + 1, x, r + 0.18 * (1 - (z / long) ** 2), z, -1); }
+  if (what === 'goals') { // the floor is a roof
+    [[0, 0], [Math.PI, 1]].forEach(([a, who]) => { const s = a ? -1 : 1, z = s * (long - 0.22); list.push([KINDS.goal, 0, 0, r, s * long, wide / 2, r, 0.02, who, 1, 0, a], [KINDS.paddle, 0, 0.3 * Math.sin(t + who), roof(0.3, z, wide, long, 0.14 * long) + r, z, 0.2, r, 0.035, who, 0, 0.035, a]); });
+    list.push([KINDS.dome, 1, 0, 0.07 * long, 0, wide, 0.07 * long, long, -1, 0, g[9]]); boards();
+    for (let i = 0; i < 3; i++) { const [x, z] = at(i, t, 0.7, long * 0.7); ball(i + 1, x, r + roof(x, z, wide, long, 0.14 * long), z, -1); }
   }
   if (what === 'dome') { list.push([KINDS.dome, 0, 0, 0.125, 0, wide, 0.125, long, -1, 0, g[9]]); for (let s = HEAD; s < SIZE; s += EACH) if (g[s]) g[s + 5] = r + look.ground(g[s + 4], g[s + 6], 9); }
   if (what === 'walls') list.push([KINDS.wall, 0, -0.3, 0.06, 0.2, 0.3, 0.06, 0.04, -1, 0, 0.02, 0.5], [KINDS.wall, 0, 0.4, 0.06, -0.3, 0.04, 0.06, 0.3, -1, 0, 0.02, 0]);

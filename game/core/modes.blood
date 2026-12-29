@@ -54,7 +54,8 @@ pub struct Mode {
     pub allows: u32
     /// The platform curves up to this height in its middle, and balls run down to the edge.
     pub dome: f32
-    /// The dome runs across the width: balls run down towards the two ends only.
+    /// The dome is a roof that falls to the middle of the two ends (`ROOF_FLAT` in sim/shape.blood), `dome` high for each
+    /// unit of half the length.
     pub ridge: bool
     /// The lives everybody starts with, 9 at most.
     pub lives: fn(Game) -> u32
@@ -120,7 +121,7 @@ pub struct Thing {
 }
 
 /// Kinds of things. A raised place; a loose ball; a ring in the air; something that a player's ball carries or is; the
-/// line nobody may cross to throw; the boards around the platform; the platform's dome (state 1: across the width); a
+/// line nobody may cross to throw; the boards around the platform; the platform's dome (state 1: a roof); a
 /// wall; a goal; a paddle.
 pub const HILL: u32 = 1
 pub const BALL_THING: u32 = 2
@@ -152,7 +153,7 @@ pub const USES_HIT: u32 = 32
 pub const MOST_THINGS: u64 = 24
 pub const MOST_SHOWN: u64 = MOST_THINGS + MOST_LOOSE
 /// Room for the numbers in `memo`, and for each mode in `tuned`.
-pub const MEMO: u64 = 24
+pub const MEMO: u64 = 33
 pub const MODE_NUMBERS: u64 = 8
 const MOST_MODES: u32 = 32
 

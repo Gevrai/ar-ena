@@ -23,6 +23,9 @@ Hoops anew with one ring, and Ringer's switch for the dotted line (Opus): 2026-1
 included and not measured apart; tokens not known to the worker. Hoops is about 200 lines and 190 of tests now; shared: 20 lines so that a mode
 learns that a ball hit a ring's tube, and one new kind of thing, a post.
 
+Petanque from one side, and Goals with a floor that falls from the sides and paddles that come out (Opus): 2026-12-29, 22:04 to
+22:47 UTC, Petanque done at 22:07, about 12 min of it waiting for the computer; tokens not known to the worker. About 280 lines of Blood and 160 of tests more.
+
 Groundwork, once: core tools and guide 54 min and 316,000 tokens; four themes with their tools in Blood 82 min and 346,000
 tokens. A further theme: Birthday cake took 24 min, 15 of them waiting, so 9 min of work, 158,000 tokens, one file of 293 lines, 1 line
 in the list and 4 shared; 4.5 kB more to download. Pop-up book: 35 min, 17 of them waiting, 173,000 tokens, 433 lines and 1 in the

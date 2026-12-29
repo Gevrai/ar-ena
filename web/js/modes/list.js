@@ -15,8 +15,8 @@
 //   heading(g, me)       optional: from where one looks without AR, in radians around the table
 // and for one that is steered in its own way:
 //   steers               the phone steers: its place goes with every picture, in units of so many metres instead of half the arena
-//   stick(option, still) 'sideways', or '' for none
-//   steer(x, right, g, me)  what the thumb's x means on the table, as [x, z]
+//   stick(option, still) 'sideways' for one that only slides, 'all' ways, or '' for none
+//   steer(x, y, right, g, me)  what the thumb to the right and up means on the table, as [x, z]; right: that direction there
 //   first, only(still)   the name of the game without an option; the one option there is here, or undefined for all
 import { hill } from './hill.js';
 import { bomb } from './bomb.js';

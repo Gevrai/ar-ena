@@ -1,4 +1,4 @@
-// Goals: what only this minigame says and draws, and how phone and thumb steer the paddle. Goals, paddles, dome and balls are
+// Goals: what only this minigame says and draws, and how phone and thumb steer the paddle. Goals, paddles, floor and balls are
 // drawn for all.
 import { COLORS } from '../skins.js';
 import { HEAD, EACH, SLOTS, THINGS, THING, LOOSE, COUNTDOWN, PLAY, STRIKE } from '../game.js';
@@ -15,20 +15,21 @@ export const goals = {
   you: ' Yours is the one under the arrow.',
   first: 'Phone', // what it is called when no option is chosen
   // The phone's movement steers: its place goes with every picture, in units of so many metres. The core lets the paddle go
-  // from the middle to an end over 1 unit (GOALS_REACH), so it is 15 cm on an arena of any size.
+  // from the middle to an end over 1 unit (GOALS_REACH), so it is 15 cm on an arena of any size, and about as much forward brings
+  // it all the way out.
   steers: 0.15,
   // Without AR nobody knows where the phone is.
   only: still => (still ? THUMB : undefined),
-  stick: (option, still) => (option === THUMB || still ? 'sideways' : ''),
+  stick: (option, still) => (option === THUMB || still ? 'all' : ''),
 
   // The thumb to the right moves the paddle to the right on the screen, from every side of the table. right: that direction on
-  // the table. Seen along the goal line there is no right, and the last one stays.
-  steer(x, right, g, me) {
+  // the table, and up away from who stands behind the goal: out of it. Seen along the goal line there is no right, and the last one stays.
+  steer(x, y, right, g, me) {
     const s = own(g, me, PADDLE);
     if (s < 0) return [0, 0];
     const c = Math.cos(g[s + 11]), n = Math.sin(g[s + 11]), k = c * right[0] + n * right[1];
     if (Math.abs(k) > 0.15 || !this.way) this.way = k < 0 ? -1 : 1;
-    return [c * x * this.way, n * x * this.way];
+    return [(c * x + n * y) * this.way, (n * x - c * y) * this.way];
   },
 
   // Without AR: seen from behind the own goal.
@@ -47,7 +48,7 @@ export const goals = {
 
   tells({ g, phase, still, lost }) {
     const thumb = this.stick(g[11], still);
-    if (phase === COUNTDOWN) return { small: `Yours are the paddle under the arrow and the goal behind it. ${thumb ? 'Slide your thumb to the left and right.' : 'Move the whole phone to the left and right: the paddle follows.'} Press Hit just when the ball touches it.` };
+    if (phase === COUNTDOWN) return { small: `Yours are the paddle under the arrow and the goal behind it. ${thumb ? 'Slide your thumb to the left and right, hold it forward to come out.' : 'Move the whole phone: the paddle follows to the sides, and forward out of the goal.'} Press Hit just when the ball touches it.` };
     return phase === PLAY && !thumb && lost ? { small: 'Look at the tracker: your paddle waits.', warn: true } : null;
   },
 
