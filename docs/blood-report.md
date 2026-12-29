@@ -304,6 +304,9 @@ game as well; loaded only by a phone that hosts), look 53 kB, sound 19 kB.
 ## 2026-12-29: marbles (Opus 5.6)
 330 lines of Blood and 33 of tests in `look/marbles`: 16 kinds, painted once into 128 x 128 dots each (all in 0.4 s in Node on this
 machine, one after the other, in the worker). 4.3 kB more to download in look.wasm, 3.5 kB in the page.
+- Time for a picture against before, software drawing, Wooden toy, 8 / 16 balls: level 0 +3 / +9%, level 1 +2 / +11%, level 2 +2 / +3%;
+  close up with a ball in hand +4 / +8%, +8 / +5%, +10 / +12%. Marbles with blades have a program of their own: software
+  works out both sides of every `if`, and with one program level 0 took 17% more. Not measured on a phone.
 - Refused: a function as the default of a field, a closure that captures and is stored, `println`. One more round each.
 - `@overflow(wrap)` on the noise saved only 0.2 kB; the list of kinds with its defaults written out is the largest piece (3.8 kB
   before packing).
