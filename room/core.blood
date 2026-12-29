@@ -5,7 +5,7 @@ namespace room
 priv const LIVES: u32 = 10
 
 /// Takes a free slot for a person (0) or a bot (its level, 1 to 3).
-priv fn seat_ball(mut g: game.Game, bot: u32) -> Option<u32> { g.join(bot != 0) }
+priv fn seat_ball(mut g: game.Game, bot: u32) -> Option<u32> { g.join(bot) }
 
 priv fn is_lobby(g: game.Game) -> bool { g.phase is .Lobby }
 
