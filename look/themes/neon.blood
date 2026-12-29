@@ -1,0 +1,94 @@
+namespace themes
+
+// Neon: black glass on a tube of light, everything mirrored in the floor.
+
+fn neon() -> Theme {
+    Theme {
+        number: 4,
+        key: "neon",
+        name: "Neon",
+        high: 0.12,
+        sun: shape.at(-0.7, 1.0, -0.35),
+        bright: Light {
+            sun: shape.Color { r: 0.62, g: 0.66, b: 0.78 },
+            sky: shape.Color { r: 0.46, g: 0.5, b: 0.64 },
+            ground: shape.Color { r: 0.1, g: 0.12, b: 0.25 },
+        },
+        dark: Light {
+            sun: shape.Color { r: 0.3, g: 0.32, b: 0.44 },
+            sky: shape.Color { r: 0.24, g: 0.28, b: 0.44 },
+            ground: shape.Color { r: 0.08, g: 0.1, b: 0.25 },
+        },
+        main: shape.color(0x141a3c),
+        trim: shape.color(0x232c66),
+        glow: shape.color(0x28e8ff),
+        mirror: 0.42,
+        bounce: shape.Color { r: 0.2, g: 0.14, b: 0.3 },
+        wall: 0.32,
+        shader: NEON_SHADER,
+        tile: unused,
+        arena: neon_arena,
+        thing: neon_thing,
+    }
+}
+
+const GLASS: u32 = shape.OWN
+const TUBE: u32 = shape.OWN + 1
+const BASE: u32 = shape.OWN + 2
+const GLIMMER: u32 = shape.OWN + 3
+const PANE: u32 = shape.OWN + 4
+
+fn unused(_u: f32, _v: f32) -> shape.Dot { shape.Dot { r: 0.0 } }
+
+fn neon_arena(a: shape.Arena, mut m: shape.Mesh) {
+    let edge = a.edge(m)
+    m.ink(shape.WHITE, GLASS, 0.0)
+    m.cap(edge, shape.step(-0.012, 0.0))
+    m.ink(shape.color(0x0a0e24), BASE, 0.0)
+    m.sweep(edge, [shape.step(-0.1, -0.12), shape.step(-0.07, -0.09), shape.step(-0.004, -0.02)], false)
+    // The outside of the tube is the edge.
+    m.ink(shape.WHITE, TUBE, 0.0)
+    m.bar(edge, shape.step(-0.015, -0.003), 0.015, m.pick(6, 7, 10), false)
+    m.part = shape.CLEAR_PART
+    m.ink(shape.WHITE, GLIMMER, 0.3)
+    m.bar(edge, shape.step(0.0, 0.0), 0.09, m.pick(7, 9, 12), false)
+}
+
+fn neon_thing(kind: u32, mut m: shape.Mesh) -> bool {
+    let edge = m.edge()
+    if kind == WALL {
+        // Black on black would be lost: a line of light around its top.
+        block(neon(), mut m)
+        m.ink(shape.color(0x28e8ff), shape.GLOW, 0.0)
+        m.bar(edge, shape.high_step(-0.006, 0.0, 1.0), 0.007, m.pick(4, 5, 7), false)
+        return true
+    }
+    if kind != BOARDS { return false }
+    m.ink(shape.WHITE, TUBE, 0.0)
+    m.bar(edge, shape.high_step(0.01, 0.0, 1.0), 0.007, m.pick(4, 5, 7), false)
+    m.part = shape.CLEAR_PART
+    m.ink(shape.WHITE, PANE, 0.0)
+    m.sweep(edge, [shape.high_step(0.01, 0.0, -1.0), shape.high_step(0.01, 0.0, 1.0)], false)
+    true
+}
+
+const NEON_SHADER: str = r#"
+vec3 rimc(vec2 p) { return mix(S(.1, .88, 1.), S(1., .18, .72), smoothstep(.15, .85, .5 + .5 * dot(normalize(p / arena.xy + 1e-4), vec2(.75, .66)))); }
+vec3 surface(int m, vec3 N, vec3 v) {
+  float nv = abs(dot(N, v));
+  if (m == 8) {
+    float d = edge(p.xz); vec2 q = p.xz * 5.; const vec2 s = vec2(1., 1.7320508); vec4 hc = floor(vec4(q, q - vec2(.5, 1.)) / s.xyxy) + .5, h = vec4(q - hc.xy * s, q - (hc.zw + .5) * s);
+    bool one = dot(h.xy, h.xy) < dot(h.zw, h.zw); vec2 g = abs(one ? h.xy : h.zw), id = one ? hc.xy : hc.zw + 9.; float e6 = .5 - max(dot(g, s * .5), g.x), n6 = fract(sin(dot(id, vec2(12.9, 78.2))) * 43758.5), f = fwidth(e6);
+    float out1 = clamp(1. + d, 0., 1.); vec3 k = mix(S(.035, .045, .13), S(.085, .06, .21), out1) * (.75 + .5 * n6), l = mix(S(.1, .5, 1.), S(.75, .2, .95), .5 + .5 * dot(p.xz / arena.xy, vec2(.6, .5)));
+    k += l * (smoothstep(.016 + f, .012, e6) * .34 * min(1., .03 / f) + smoothstep(.16, 0., e6) * .035) * (.35 + .65 * smoothstep(.2, 1., out1));
+    f = fwidth(d); k += l * .5 * smoothstep(.003 + f, .003, abs(d + .07));
+    k = k * (.9 + .35 * sun(p, N)) + rimc(p.xz) * (exp(d * 16.) * .55 + exp(d * 4.5) * .1); return k * open(p) + window(reflect(-v, N)) * .1 * (1. - dark) + fres(N, v) * skyCol * .5;
+  }
+  if (m == 9) return mix(rimc(p.xz), vec3(1.), pow(nv, 2.5) * .75) * 1.2;
+  if (m == 10) return lit(c, N, sun(p, N), open(p)) + rimc(p.xz) * exp(p.y * 26.) * .8 + window(reflect(-v, N)) * .12 * (1. - dark);
+  if (m == 11) { add = 1.; A = pow(nv, 3.5) * e; return rimc(p.xz); }
+  // the wall: thin posts and light at the foot
+  float x = (abs(N.x) > abs(N.z) ? p.z : p.x) * 4., post = 1. - smoothstep(.02, .02 + fwidth(x) * 1.5, abs(fract(x) - .5)); add = .7; A = max(post * .3, .04 + .3 * exp(-p.y * 14.)); return rimc(p.xz);
+}
+vec3 spill(vec2 p) { float d = abs(edge(p)); return rimc(p) * (exp(-d * 5.) * .42 + exp(-d * 1.8) * .1) * mix(.3, 1., dark); }
+"#
