@@ -443,23 +443,31 @@ const flat2 = async (b, srv) => {
 
 // The platform covers the tracker, the rim is where the pose puts it. pose: true view; size in pixels of the shot.
 const cyan = ([r, g, b]) => g > 120 && b > 130 && r < 140;
-// Balls and names may cover it: v is the game's view, for the places behind a ball.
-const checkPlatform = (png, view, k, toScreen, hidden, what, v) => {
-  const balls = [];
-  for (let s = 16; s < 272; s += 16) if (v[s] && v[s + 3]) {
-    const p = [v[s + 4] * 0.12, (v[s + 5] + HIGH) * 0.12, v[s + 6] * 0.12], q = toScreen(pixel(view, k, p)), z = -(view[2] * p[0] + view[6] * p[1] + view[10] * p[2] + view[14]);
-    const one = toScreen(pixel(view, k, [0, 0, 0])), two = toScreen([pixel(view, k, [0, 0, 0])[0] + k.fx, pixel(view, k, [0, 0, 0])[1]]), r = (two[0] - one[0]) * v[5] * 0.12 / z;
-    balls.push([q, r * 1.1]);
+// Balls and names may cover it. Each picture comes with the game's view v taken right after it, so the places behind a ball are known.
+// The platform's pose is the same in all pictures of one call; a caller whose pose changes between pictures calls this once per pose.
+// Pictures go on, 300 ms apart, until 15 places came free of balls, names and panels; a place is right if a picture where it is free shows cyan.
+const checkPlatform = async (p, name, view, k, toScreen, hidden, what) => {
+  const t0 = Date.now(), places = new Map(); // angle -> right in some picture where it is free
+  for (let shots = 0; ; shots++) {
+    const png = await shot(p, `${name}-${shots}`), v = await still(p);
+    const balls = [];
+    for (let s = 16; s < 272; s += 16) if (v[s] && v[s + 3]) {
+      const p = [v[s + 4] * 0.12, (v[s + 5] + HIGH) * 0.12, v[s + 6] * 0.12], q = toScreen(pixel(view, k, p)), z = -(view[2] * p[0] + view[6] * p[1] + view[10] * p[2] + view[14]);
+      const one = toScreen(pixel(view, k, [0, 0, 0])), two = toScreen([pixel(view, k, [0, 0, 0])[0] + k.fx, pixel(view, k, [0, 0, 0])[1]]), r = (two[0] - one[0]) * v[5] * 0.12 / z;
+      balls.push([q, r * 1.1]);
+    }
+    const covered = q => balls.some(([[x, y], r]) => Math.hypot(q[0] - x, q[1] - y) < r || (Math.abs(q[0] - x) < 60 && q[1] < y && q[1] > y - r - 34));
+    const R = 0.12, some = ([x, y]) => { for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) if (cyan(png.at(x + i, y + j))) return true; return false; };
+    for (let a = 0; a < 360; a += 5) {
+      const q = toScreen(pixel(view, k, [R * 0.99 * Math.cos(a * D), R * HIGH, R * 0.99 * Math.sin(a * D)]));
+      if (q[0] < 8 || q[1] < 8 || q[0] > png.w - 8 || q[1] > png.h - 8 || hidden(q) || covered(q)) continue;
+      places.set(a, places.get(a) || some(q));
+    }
+    const n = places.size, hit = [...places.values()].filter(Boolean).length;
+    if (n >= 15) { assert.ok(hit / n > 0.8, `${what}: rim at ${hit} of ${n} places`); return; }
+    if (Date.now() - t0 > 10000) assert.fail(`${what}: only ${n} places came free of balls and names in 10 s (rim right at ${hit})`);
+    await sleep(300);
   }
-  const covered = q => balls.some(([[x, y], r]) => Math.hypot(q[0] - x, q[1] - y) < r || (Math.abs(q[0] - x) < 60 && q[1] < y && q[1] > y - r - 34));
-  const R = 0.12, some = ([x, y]) => { for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) if (cyan(png.at(x + i, y + j))) return true; return false; };
-  let n = 0, hit = 0;
-  for (let a = 0; a < 360; a += 5) {
-    const q = toScreen(pixel(view, k, [R * 0.99 * Math.cos(a * D), R * HIGH, R * 0.99 * Math.sin(a * D)]));
-    if (q[0] < 8 || q[1] < 8 || q[0] > png.w - 8 || q[1] > png.h - 8 || hidden(q) || covered(q)) continue;
-    n++; if (some(q)) hit++;
-  }
-  assert.ok(n > 14 && hit / n > 0.8, `${what}: rim at ${hit} of ${n} places`);
 };
 
 const TAG = 0.045, W = 1280, H = 720, KNOWN = { fx: 0.78 * W, fy: 0.78 * W, cx: W / 2, cy: H / 2 }, VIEW = lookAt([0.005, 0, 0.004], 0.42, 52 * D, 25 * D, 4 * D);
@@ -475,7 +483,7 @@ const camera = async (b, srv) => {
     await still(p);
     const w = 412, h = 915, z = Math.max(w / W, h / H), at = ([u, v]) => [(u - W / 2) * z + w / 2, (v - H / 2) * z + h / 2];
     const card = await p.eval(`document.getElementById('card').getBoundingClientRect().top`);
-    checkPlatform(await shot(p, 'camera-before'), VIEW, KNOWN, at, q => q[1] > card - 4 || q[1] < 110, 'camera', await still(p));
+    await checkPlatform(p, 'camera', VIEW, KNOWN, at, q => q[1] > card - 4 || q[1] < 110, 'camera');
     await p.click('go');
     await until('play', async () => (await phase(p)) === 2);
     const f = new Fingers(p);
@@ -524,7 +532,7 @@ const xr = async (b, srv) => {
     const card = await p.eval(`document.getElementById('card').getBoundingClientRect().top`);
     await sleep(1200);
     await still(p);
-    checkPlatform(await shot(p, 'xr-before'), M.mul(views[0], table), k, q => q, q => q[1] > card - 4, 'webxr', await still(p));
+    await checkPlatform(p, 'xr', M.mul(views[0], table), k, q => q, q => q[1] > card - 4, 'webxr');
     await p.click('go');
     await until('play', async () => (await phase(p)) === 2);
     const f = new Fingers(p), points = what => async want => until(what, async () => { const { input } = await state(p); return Math.hypot(input[0] - want[0], input[1] - want[1]) < 0.08; }).catch(async e => { throw new Error(e.message + ' ' + (await state(p)).input); });
