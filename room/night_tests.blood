@@ -286,3 +286,18 @@ test "nonsense about nights and teams changes nothing and stops nothing" {
     wish(mut t, "{\"night\":[{\"mode\":0},{\"mode\":1,\"option\":1}]}")
     assert night_of(t, 2).stage == "ready"
 }
+
+test "each minigame of a night has its own walls and clutter" {
+    let (t, _) = full_table(3)
+    wish(mut t, "{\"night\":[{\"mode\":4,\"clutter\":true},{\"mode\":4,\"walls\":true},{\"mode\":0,\"walls\":true}]}")
+    let n = night_of(t, 2)
+    assert n.list[0].clutter && !n.list[0].walls && n.list[1].walls && !n.list[1].clutter
+    wish(mut t, "{\"start\":true}")
+    assert mode_now(t) == 4 && clutter_of(t.hub.rooms[0].game) && !walls_of(t.hub.rooms[0].game)
+    wish(mut t, "{\"skip\":0}")
+    wish(mut t, "{\"start\":true}")
+    assert is_playing(t.hub.rooms[0].game) && walls_of(t.hub.rooms[0].game) && !clutter_of(t.hub.rooms[0].game)
+    wish(mut t, "{\"skip\":1}")
+    wish(mut t, "{\"start\":true}")
+    assert is_playing(t.hub.rooms[0].game) && mode_now(t) == 0 && !walls_of(t.hub.rooms[0].game)
+}

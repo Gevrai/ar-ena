@@ -408,6 +408,9 @@ priv fn hear_wish(mut r: Room, slot: u64, wish: Wish) {
         let mode = whole(wish.mode, 0, 1000) ?? mode_of(r.game)
         let option = whole(wish.option, 0, 1000) ?? (if mode == mode_of(r.game) { option_of(r.game) } else { 0 })
         if (mode != mode_of(r.game) || option != option_of(r.game)) && choose_mode(mut r.game, mode, option) { fit_size(mut r) }
+        if wish.walls is .Some(_) || wish.clutter is .Some(_) {
+            add_extras(mut r.game, wish.walls ?? walls_of(r.game), wish.clutter ?? clutter_of(r.game))
+        }
     }
     if wish.theme is .Some(key) && is_key(key) { r.theme = key.clone() }
     if wish.own_size is .Some(true) {
@@ -499,6 +502,8 @@ priv fn listing(r: Room) -> Vec<u8> {
         host: r.host,
         mode: mode_of(r.game),
         option: option_of(r.game),
+        walls: walls_of(r.game),
+        clutter: clutter_of(r.game),
         theme: r.theme.clone(),
         x_cm: r.x_cm,
         y_cm: r.y_cm,
