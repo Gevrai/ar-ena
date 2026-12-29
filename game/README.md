@@ -4,8 +4,8 @@ The core of the game, in Blood: rules and physics, the same in a phone, the room
 what is needed to add a minigame ("mode" in the code).
 
 ## Add a minigame
-1. **Number and key**: the next free number up to 25, never one that was used before (`docs/plan.md`, "Numbers of the
-   minigames"); 26 to 31 are for trials. The key is a short word and names the files.
+1. **Number and key**: the next free number up to 25, never one that was used before; 26 to 31 are for trials. Given so
+   far: 0 sumo, 1 hill. Add yours here. The key is a short word and names the files.
 2. **`core/<key>.blood`** with `fn <key>() -> Mode`: begin with `plain(number)` and replace what differs. `Mode` in
    `core/modes.blood` explains every place. All names in the file begin with the key: there is one namespace.
 3. **One line** in `mode_of` (`core/modes.blood`): `2 => .Some(coins())`.
@@ -146,13 +146,13 @@ What happens in several phases at once, or a round that never ends, is the usual
 | Remember | `g.memo`: 24 numbers of 16 bits, 0 before every round; `m.memo` says how many, `m.trusts` checks foreign ones. `sim.to_word`, `sim.of_word` for places |
 | Points | `g.award(i, n)`, `g.balls[i].score`, `g.total(i)` for a side, `g.leader()`; `m.scores`, `m.goal`, `m.score_unit` (60: seconds) |
 | Numbers for tuning | `m.numbers`, read with `g.own(k)` |
-| Size | `m.ball`: share of today's radius for so many players, `usual_ball(n)` times something; `about` has the arena's `long` and `corner` |
+| Size | `m.ball`: share of today's radius for so many players, `usual_ball(n)` times something (chasing needs about 0.65, a pitch for boules 0.5); `about` has the arena's `long` and `corner` |
 | Who touched whom, how hard | `for t in g.touches` in `play`: `one`, `other`, `speed` (0: softly; 0.8 is a good push, 2 a dash), each pair once a step. Two that stay together touch in every step: count a pause in `memo` |
 | Something carried | its owner in `memo`, and `things.push(g.mark(i, state, progress))` in `show` |
 | Things | `Thing` in `show`: `kind` is what the page draws; `solid` ones are walls and platforms with `bounce` |
 | Boards around, a dome | `m.walled`, `m.dome` |
 | Throwing | `m.controls = USES_THROW` and `m.throw`: balls in hand, throws in a round, speed, lift, closed ring, bounce, rolling (`core/throw.blood`) |
-| Loose balls | `g.loose[k]` with the body `g.bodies[SLOTS + k]`; `g.add_ball(..)`, `state` for a mark of your own, `g.is_still()`. After `play` places in the list change, `id` doesn't |
+| Loose balls | `g.loose[k]` with the body `g.bodies[SLOTS + k]`; `g.add_ball(..)`, `state` for a mark of your own, `g.is_still()`. After `play` places in the list change, `id` doesn't. A state from another phone can hold any loose balls, or none: look before `g.loose[0]` |
 | A ring in the air | `Thing { kind: RING, ring: true, y: .., high: tube, .. }`; `for p in g.passes`: ball `p.ball` fell through `things[p.ring]` |
 | Turns | `g.give_turn(slot, seconds)`, `g.turn`, `g.turn_left`; with a turn given only that one can throw |
 | Teams | `m.teams = true`; `g.side(i) == g.side(j)` |
@@ -178,6 +178,28 @@ matters is in `memo`, scores and the core's own fields. Between steps numbers li
 - `node bench.mjs --svg file.svg` draws the paths of a round.
 - After a wanted change of the rules or numbers the `LongPlay` and `Same` lines of the tests need new checksums: the failed
   tests give them.
+
+## For the page and the room
+What `docs/plan.md` leaves to the core:
+- **Charging** is the value 4 in the buttons; 16 (the bit number 4) does the same. Send `gm_phone` right before the
+  `gm_input` that lets go: the ball leaves from the last known place. Without a known phone nothing charges.
+- **`gm_view`**: 13 the round of a series (1 without one, 0 in the lobby), 14 how many rounds it has, 15 whose turn it is or
+  -1. For a mode without `stick`: the slots stay in state 3 with no seconds left, there is nothing to draw for them, and
+  value 14 of a slot is how far it has charged, 0 to 1.
+- **`gm_things`** can give up to 48: make room for 576 numbers. First the mode's, then the core's own, last the loose balls.
+  Kinds: 1 hill, 2 loose ball (state: the mode's; 11: a number that stays the same while it lives), 3 ring in the air
+  (half sizes: its outer edge, and half its thickness), 4 mark (bomb, crown, "it", a coin; floats over its owner), 5 the line
+  around the platform behind which one throws, 6 boards around the platform, 7 dome (y half size: half its height; the
+  floor is `height * (1 - (out / half width)^2)`), 8 wall or paddle.
+- **Events**: 10 to 29 the mode's, 30 throw (strength), 31 turn of a slot, 32 a round of a series is over (slot: who won it).
+  6 comes only at the end of the series, with the most points of all rounds. Landings and hits of loose balls name the owner or -1.
+- **A series** goes on by itself after the 5 s of phase 3, with a new countdown; `gm_start` goes on at once, `gm_lobby` ends it.
+- **`gm_start`** gives 0 with fewer or more players than `least` and `most`, and with teams when all are on one side.
+  Without a team one is a side of one's own.
+- **`gm_team`** is taken in every mode and stays until the ball leaves; it counts where `teams` is true.
+- **`gm_phone`** takes only people's slots, places up to 15.9 and any direction that isn't 0. Bots stand around the platform
+  in modes with `throw`; `gm_phones` shows them too.
+- **Saves** are version 6.
 
 ## Layers
 1. `sim/`, a package of its own that knows no rules: rolling balls, hits, shapes, blocks, rings, chance, saves.

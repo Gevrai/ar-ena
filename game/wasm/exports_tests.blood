@@ -42,6 +42,27 @@ test "from the end of a round to the lobby" {
     gm_close(h)
 }
 
+test "minigames, teams and phones" {
+    let numbers: [u32; 32] = [0; 32]
+    let text: [u8; 1024] = [0; 1024]
+    let n = gm_modes(mut numbers)
+    assert n > 0 && gm_modes(mut numbers[..0]) == 0
+    for id in numbers[..n.to_u64()] {
+        let long = gm_about(id, mut text)
+        assert long > 100 && text[0] == '{' && gm_about(id, mut text[..50]) == 0
+    }
+    assert gm_about(99, mut text) == 0 && gm_about(std.u32.MAX, mut text) == 0
+    let h = gm_open(1)
+    let teams: [u32; 16] = [9; 16]
+    let places: [f32; 96] = [9.0; 96]
+    assert gm_team(h, 0, 1) == 0 && gm_join(h, 0) == 1 && gm_team(h, 0, 2) == 1 && gm_team(h, 0, 3) == 0 && gm_team(h, std.u32.MAX, 1) == 0
+    assert gm_teams(h, mut teams) == 16 && teams[0] == 2 && teams[1] == 0 && gm_teams(h, mut teams[..15]) == 0
+    assert gm_phone(h, 0, 2.0, 1.0, 0.0, -2.0, -1.0, 0.0) == 1 && gm_phone(h, 1, 2.0, 1.0, 0.0, -2.0, -1.0, 0.0) == 0
+    assert gm_phones(h, mut places) == 96 && places[0] == 2.0 && places[3] < 0.0 && places[6] == 0.0
+    gm_close(h)
+    assert gm_team(h, 0, 1) == 0 && gm_teams(h, mut teams) == 0 && gm_phone(h, 0, 2.0, 1.0, 0.0, -2.0, -1.0, 0.0) == 0 && gm_phones(h, mut places) == 0
+}
+
 test "bad arguments give 0 and never stop the program" {
     let h = gm_open(0)
     let _ = gm_join(h, 5)
