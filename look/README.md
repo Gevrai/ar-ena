@@ -124,7 +124,7 @@ look.draw(proj, view, strength, metres, g, me, now, aim, { things, n, walls, dar
   read. A theme does nothing for that.
 - `things`: what `gm_things` wrote, `n` of them, 12 values each, up to 48. `walls`: true when the lobby's wall shall stay in a
   round; where the core puts boards (6), these alone are drawn, at any time. `dark`: 0 in a bright room, 1 in a dark one, from the
-  camera's brightness. `phones`: as `gm_phones` gives them.
+  camera's brightness. `phones`: as `gm_phones` gives them. `hand`: the ball to throw with its dots, from `gm_hand`.
 - It draws into the bound framebuffer and viewport and restores both, so WebXR works as before. `themes()` gives the list
   for a menu.
 - **Kinds** (`KINDS`, `LOOKS` in `look.js`) are the core's: 1 hill, 2 loose ball (its owner's skin, rolls by its movement; ivory
