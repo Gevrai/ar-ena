@@ -1,0 +1,105 @@
+namespace sim
+
+/// A rectangle with rounded corners, seen from above, around its own middle: half its size in x and z, and the radius
+/// of its corners. All three equal make a disc.
+@derive(Copy)
+pub struct Shape {
+    pub hx: f32
+    pub hz: f32
+    pub corner: f32
+}
+
+/// Where a place lies in a shape.
+@derive(Copy)
+pub struct Edge {
+    /// `hx` at the edge, less inside, more beyond it: the distance to the edge is `hx - out`. On a disc it is the
+    /// distance from the middle.
+    pub out: f32
+    /// The direction to the nearest edge, outwards.
+    pub ux: f32
+    pub uz: f32
+    /// The point from which the edge is one corner radius away in this direction.
+    pub from_x: f32
+    pub from_z: f32
+}
+
+/// Something solid with a flat top. The ground itself is one that nobody gets into from the side.
+@derive(Copy)
+pub struct Block {
+    pub shape: Shape
+    pub x: f32 = 0.0
+    pub z: f32 = 0.0
+    pub top: f32 = 0.0
+    pub ground: bool = true
+}
+
+pub fn length(x: f32, z: f32) -> f32 { std.f32.sqrt(x * x + z * z) }
+
+pub fn disc(radius: f32) -> Shape { Shape { hx: radius, hz: radius, corner: radius } }
+
+pub fn Shape.is_disc(s: Shape) -> bool { s.hx == s.corner && s.hz == s.corner }
+
+/// The one measure of near and far from an edge, for falling, walls, places and bots.
+pub fn Shape.edge(s: Shape, x: f32, z: f32) -> Edge {
+    let ix = s.hx - s.corner
+    let iz = s.hz - s.corner
+    let dx = x.abs() - ix
+    let dz = z.abs() - iz
+    let to_x: f32 = if x < 0.0 { -1.0 } else { 1.0 }
+    let to_z: f32 = if z < 0.0 { -1.0 } else { 1.0 }
+    if dx >= 0.0 && dz >= 0.0 {
+        let far = length(dx, dz)
+        let ux = if far > 0.0 { to_x * dx / far } else { 1.0 }
+        let uz = if far > 0.0 { to_z * dz / far } else { 0.0 }
+        return Edge { out: far + ix, ux, uz, from_x: to_x * ix, from_z: to_z * iz }
+    }
+    if dx > dz {
+        Edge { out: dx + ix, ux: to_x, uz: 0.0, from_x: to_x * ix, from_z: z }
+    } else {
+        Edge { out: dz + ix, ux: 0.0, uz: to_z, from_x: x, from_z: to_z * iz }
+    }
+}
+
+pub fn Shape.holds(s: Shape, x: f32, z: f32) -> bool { s.edge(x, z).out <= s.hx }
+
+/// The same shape with every edge moved inwards by `d`.
+pub fn Shape.inset(s: Shape, d: f32) -> Shape {
+    Shape { hx: (s.hx - d).max(0.0), hz: (s.hz - d).max(0.0), corner: (s.corner - d).max(0.0) }
+}
+
+/// From the line through the middle, which on a disc is only a point, to a place.
+pub fn Shape.off(s: Shape, x: f32, z: f32) -> (f32, f32) {
+    let half = s.hz - s.hx
+    (x, z - z.max(-half).min(half))
+}
+
+/// The point after a share `t` of the way around the edge.
+pub fn Shape.around(s: Shape, t: f32) -> (f32, f32) {
+    if s.is_disc() {
+        let angle = t * std.f32.TAU
+        return (std.f32.cos(angle) * s.hx, std.f32.sin(angle) * s.hx)
+    }
+    let ix = s.hx - s.corner
+    let iz = s.hz - s.corner
+    let arc = s.corner * std.f32.PI * 0.5
+    let way = (t - std.f32.floor(t)) * (4.0 * (ix + iz + arc))
+    // Four times a side and the corner after it, each time turned by a right angle.
+    let nx: f32 = 1.0
+    let nz: f32 = 0.0
+    for k in 0u32..4 {
+        let across = if k % 2 == 0 { ix } else { iz }
+        let along = if k % 2 == 0 { iz } else { ix }
+        let bend = way - along * 2.0
+        if bend <= arc || k == 3 {
+            let angle = if bend > 0.0 && s.corner > 0.0 { (bend / s.corner).min(std.f32.PI * 0.5) } else { 0.0 }
+            let a = across + s.corner * std.f32.cos(angle)
+            let b = way.min(along * 2.0) - along + s.corner * std.f32.sin(angle)
+            return (nx * a - nz * b, nz * a + nx * b)
+        }
+        way = bend - arc
+        let old = nx
+        nx = -nz
+        nz = old
+    }
+    (0.0, 0.0)
+}

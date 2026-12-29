@@ -1,0 +1,206 @@
+namespace game
+
+/// Twenty arenas from the disc to the longest box.
+fn arenas() -> Vec<(f32, f32)> {
+    let all: Vec<(f32, f32)> = []
+    for long in [1.0f32, 1.25, 1.6, 2.5, 3.0] {
+        for corner in [1.0f32, 0.6, 0.3, 0.1] {
+            all.push((long, corner))
+        }
+    }
+    all
+}
+
+/// Everybody who is in play is in the arena and in no thing; every number is finite.
+fn check_place(g: Game) needs { std.test.Asserts } {
+    let r = g.radius()
+    let platform = g.platform()
+    for i in 0..SLOTS {
+        let b = g.balls[i]
+        let o = g.bodies[i]
+        if !b.used || !(b.state is .Playing | .Protected) { continue }
+        assert o.x.is_finite() && o.y.is_finite() && o.z.is_finite() && o.vx.is_finite() && o.vz.is_finite()
+        if g.phase is .Lobby { assert platform.inset(r).holds(o.x, o.z) }
+        if platform.holds(o.x, o.z) { assert o.y > r - 0.001 }
+        for k in 1..g.blocks.len() {
+            let it = g.blocks[k]
+            let over = it.shape.edge(o.x - it.x, o.z - it.z).out - it.shape.hx
+            let deep = r - if over > 0.0 { sim.length(over, (o.y - it.top).max(0.0)) } else { o.y - it.top }
+            // A thing that rises, by up to 0.01 a step, lifts who lies on it with the next step.
+            if deep > 0.013 { std.test.fail_msg("ball $i is $deep deep in a thing at tick ${g.tick}, over $over, y ${o.y}, top ${it.top}") }
+        }
+    }
+}
+
+/// Pushes every person's joystick and buttons at random, a few at each step.
+fn fumble(mut g: Game, people: u32, k: u32) {
+    let c = sim.mixed(k, 77)
+    let angle = (c & 255).to_f32() / 256.0 * std.f32.TAU
+    g.input(k % people, std.f32.cos(angle), std.f32.sin(angle), if c >> 29 == 0 { (c >> 8) & 3 } else { 0 })
+}
+
+test "fair places at the start on twenty arenas, for 2 to 16" {
+    for (long, corner) in arenas() {
+        for n in [2u32, 3, 4, 5, 8, 11, 16] {
+            let g = Game.new(n * 31)
+            assert g.shape(long, corner)
+            for _ in 0..n {
+                let _ = g.join(0)
+            }
+            assert g.start()
+            let line = g.outline(0.62)
+            let least: f32 = 99.0
+            let most: f32 = 0.0
+            for i in 0..n.to_u64() {
+                let o = g.bodies[i]
+                assert (line.edge(o.x, o.z).out - 0.62).abs() < 0.001
+                let nearest: f32 = 99.0
+                for j in 0..n.to_u64() {
+                    if i != j { nearest = nearest.min(sim.length(o.x - g.bodies[j].x, o.z - g.bodies[j].z)) }
+                }
+                least = least.min(nearest)
+                most = most.max(nearest)
+            }
+            if least < g.radius() * 2.2 || most > least * 1.5 { std.test.fail_msg("$n on $long $corner: neighbours at $least to $most") }
+        }
+    }
+}
+
+test "the arena's shape: only sensible ones, only in the lobby, and the balls move along" {
+    let g = lobby_with(16)
+    for (long, corner) in [(0.99f32, 1.0f32), (3.01, 1.0), (1.0, 0.05), (1.0, 1.01), (std.f32.NAN, 1.0), (1.0, std.f32.NAN), (std.f32.INFINITY, 1.0)] {
+        assert !g.shape(long, corner)
+    }
+    for (long, corner) in arenas() {
+        assert g.shape(long, corner)
+        check_place(g)
+        let copy = Game.new(1)
+        assert copy.load(bytes_of(g)) && bytes_of(copy) == bytes_of(g)
+    }
+    assert g.shape(1.0, 1.0)
+    check_place(g)
+    assert g.start() && !g.shape(1.5, 1.0) && !g.choose(1, 0)
+}
+
+test "sixteen join, roll against the walls and jump on twenty arenas, with every mode" {
+    for (long, corner) in arenas() {
+        for mode in 0u32..32 {
+            if mode_of(mode) is .None { continue }
+            let g = Game.new(5)
+            assert g.shape(long, corner) && g.choose(mode, 0)
+            for i in 0u32..16 {
+                let _ = g.join(if i < 12 { 0 } else { 1 + i % 3 })
+            }
+            for k in 0u32..1200 {
+                for s in 0u32..4 {
+                    fumble(mut g, 12, k * 4 + s)
+                }
+                g.step()
+                check_place(g)
+            }
+            for b in g.balls {
+                assert b.state is .Playing
+            }
+        }
+    }
+}
+
+test "over every edge a ball falls, and comes back onto the platform away from the edge" {
+    for (long, corner) in arenas() {
+        let g = arena_with(2)
+        g.long = long
+        g.corner = corner
+        for k in 0u32..12 {
+            let (x, z) = g.platform().around(k.to_f32() / 12.0)
+            let edge = g.platform().edge(x, z)
+            put_ball(mut g, 0, x - edge.ux * 0.1, z - edge.uz * 0.1, edge.ux, edge.uz)
+            put_ball(mut g, 1, 0.0, 0.0, 0.0, 0.0)
+            g.balls[0].state = .Playing
+            g.balls[0].lives = 9
+            g.input(0, edge.ux, edge.uz, 0)
+            let n = falls_within(mut g, 0, 90)
+            assert n > 3
+            while !(g.balls[0].state is .Protected) {
+                g.step()
+                g.played = 0
+            }
+            assert g.platform().edge(g.bodies[0].x, g.bodies[0].z).out < 0.65
+        }
+    }
+}
+
+test "rounds of every mode end on every arena, and loaded games go on the same" {
+    for (long, corner) in [(1.0f32, 0.1f32), (1.6, 1.0), (3.0, 0.3)] {
+        for mode in 0u32..32 {
+            let options = (mode_of(mode) ?? plain(0)).options
+            if mode_of(mode) is .None { continue }
+            for option in 0..options {
+                let a = Game.new(mode * 7 + option)
+                assert a.shape(long, corner) && a.choose(mode, option)
+                for i in 0u32..5 {
+                    let _ = a.join(1 + i % 3)
+                }
+                assert a.start()
+                let steps: u32 = 0
+                while !(a.phase is .Over) {
+                    a.step()
+                    steps += 1
+                    assert steps < 60 * 310
+                    if steps % 1000 == 500 {
+                        let b = Game.new(1)
+                        assert b.load(bytes_of(a)) && bytes_of(b) == bytes_of(a)
+                        let c = Game.new(2)
+                        assert c.load(bytes_of(a))
+                        run(mut b, 300)
+                        run(mut c, 300)
+                        assert bytes_of(b) == bytes_of(c)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A long play of any mode on any arena, and the checksum over all its saves. `bench.mjs` finds these lines in the
+/// tests of all modes and plays the same on the WebAssembly build. After a wanted change, take the new number from the
+/// failed test.
+@derive(Copy)
+struct LongPlay {
+    mode: u32
+    option: u32
+    long: f32
+    corner: f32
+    people: u32
+    bots: u32
+    sum: u32
+}
+
+fn check_long_play(p: LongPlay) needs { std.test.Asserts } {
+    let g = Game.new(p.bots)
+    assert g.choose(p.mode, p.option) && g.shape(p.long, p.corner)
+    for i in 0..p.people + p.bots {
+        let _ = g.join(if i < p.people { 0 } else { 1 + i % 3 })
+    }
+    let c = p.bots
+    let sum: u32 = 2166136261
+    let out: [u8; 1024] = [0; 1024]
+    for k in 0u32..4000 {
+        c = c.wrapping_mul(1664525).wrapping_add(1013904223)
+        if p.people > 0 {
+            let x = (((c >> 8) % 255).to_f32() - 127.0) / 127.0
+            let z = (((c >> 16) % 255).to_f32() - 127.0) / 127.0
+            g.input(k % p.people, x, z, c >> 30)
+        }
+        if k % 900 == 100 { let _ = g.start() }
+        g.step()
+        for i in 0..g.save(mut out).to_u64() {
+            sum = (sum ^ out[i].to_u32()).wrapping_mul(16777619)
+        }
+    }
+    std.test.assert_eq("mode ${p.mode}, ${p.people} people and ${p.bots} bots", sum, p.sum)
+}
+
+test "native play on other arenas gives the recorded numbers" {
+    check_long_play(LongPlay { mode: 0, option: 0, long: 1.6, corner: 1.0, people: 1, bots: 4, sum: 3426786568 })
+    check_long_play(LongPlay { mode: 0, option: 0, long: 3.0, corner: 0.2, people: 4, bots: 12, sum: 1316680967 })
+}

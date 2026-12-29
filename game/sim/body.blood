@@ -1,26 +1,19 @@
-namespace game
+namespace sim
 
+/// What takes part in the world, and how.
 @derive(Copy, Eq)
-pub enum State {
-    Out
-    Playing
+pub enum Being {
+    /// Nowhere.
+    Gone
+    Solid
+    /// Moves without steering and passes through the other balls, but not through the ground's edge.
     Falling
-    Waiting
-    Protected
 }
 
-pub const NOBODY: u32 = 16
-
-/// One slot. Between steps every number lies on the grid that `save` writes, so a saved game goes on identically.
+/// One ball. Between steps every number lies on the grid that `save` writes, so a saved game goes on identically.
 @derive(Copy)
-pub struct Ball {
-    pub used: bool = false
-    /// 0 a person, else how well the bot plays: 1 to 3.
-    pub level: u32 = 0
-    pub state: State = State.Out
-    pub lives: u32 = 0
-    /// Steps left in the state.
-    pub left: u32 = 0
+pub struct Body {
+    pub being: Being = Being.Gone
     pub x: f32 = 0.0
     pub y: f32 = 0.0
     pub z: f32 = 0.0
@@ -31,49 +24,50 @@ pub struct Ball {
     pub qy: f32 = 0.0
     pub qz: f32 = 0.0
     pub qw: f32 = 1.0
-    /// The joystick, and which buttons are down.
+    /// The joystick.
     pub sx: f32 = 0.0
     pub sz: f32 = 0.0
-    pub held: u32 = 0
-    /// Steps for which a press is still remembered, of dash and of jump.
-    pub want: u32 = 0
-    pub want_jump: u32 = 0
-    /// In the air after a jump or on the way back; steps until the next jump.
+    /// In the air after a jump or on the way down; false again after the landing.
     pub flying: bool = false
-    pub tired: u32 = 0
-    /// On the way down from the sky into the lobby: the player can't steer yet.
+    /// On the way down from the sky: can't steer yet, and bounces once.
     pub dropping: bool = false
-    /// Steps left of the dash, and until the next one.
-    pub dash: u32 = 0
-    pub rest: u32 = 0
-    /// Who hit this ball last, and for how many steps that still counts.
-    pub by: u32 = NOBODY
-    pub by_left: u32 = 0
-    /// Character of a bot, two bits each: bold, careful, slow, clumsy.
-    pub nature: u32 = 0
-    pub target: u32 = NOBODY
-    /// What a bot has decided and does in `plan_in` steps; 0 when nothing is planned.
-    pub plan_x: f32 = 0.0
-    pub plan_z: f32 = 0.0
-    pub plan_buttons: u32 = 0
-    pub plan_in: u32 = 0
+    /// Right beside something raised: steers better in the air. Set anew before every move.
+    pub climbs: bool = false
+    /// Hard to push for others.
+    pub heavy: bool = false
+    /// For so many steps the ball neither slows down nor steers, and weighs more in a hit. A hit ends it.
+    pub coast: u32 = 0
 }
 
-/// Grids: positions reach to 4, speeds to 8, both in 16 bits.
-pub const PLACE_GRID: f32 = 8192.0
-pub const SPEED_GRID: f32 = 4096.0
-pub const TURN_GRID: f32 = 32767.0
-pub const STICK_GRID: f32 = 127.0
+/// How the world feels. Lengths and seconds; the rules hand it in at every step.
+@derive(Copy)
+pub struct Feel {
+    /// Radius of the balls.
+    pub radius: f32
+    /// Push of the joystick, and how strongly speed fades.
+    pub accel: f32
+    pub drag: f32
+    /// How much stronger the joystick is straight against the movement.
+    pub brake: f32
+    /// Share of the joystick's push that is left in the air, and right beside something raised.
+    pub air: f32
+    pub climb: f32
+    pub gravity: f32
+    /// Shares of the speed that come back from another ball and from the wall.
+    pub bounce: f32
+    pub wall_bounce: f32
+    /// Weight of a coasting ball in a hit, and of a heavy one for who pushes it. Others weigh 1.
+    pub coast_weight: f32
+    pub heavy_weight: f32
+}
+
 const FAR: f32 = 3.95
 /// With two moves a step, two balls at this speed can't jump over each other.
-const FASTEST: f32 = 5.0
+pub const FASTEST: f32 = 5.0
+/// Seconds in one of the two moves of a step.
+const HALF_STEP: f32 = 1.0 / 120.0
 
-pub fn near(v: f32, grid: f32) -> f32 { std.f32.floor(v * grid + 0.5) / grid }
-
-/// Towards zero, so that slow balls come to rest.
-pub fn down(v: f32, grid: f32) -> f32 { (v * grid).to_i32().to_f32() / grid }
-
-fn Ball.limit(mut b: Ball) {
+fn Body.limit(mut b: Body) {
     let speed = length(b.vx, b.vz)
     if speed > FASTEST {
         b.vx *= FASTEST / speed
@@ -81,7 +75,7 @@ fn Ball.limit(mut b: Ball) {
     }
 }
 
-pub fn Ball.settle(mut b: Ball) {
+pub fn Body.settle(mut b: Body) {
     b.limit()
     b.x = near(b.x.max(-FAR).min(FAR), PLACE_GRID)
     b.y = near(b.y.max(-FAR).min(FAR), PLACE_GRID)
@@ -95,24 +89,38 @@ pub fn Ball.settle(mut b: Ball) {
     b.qw = near(b.qw, TURN_GRID)
 }
 
-pub fn length(x: f32, z: f32) -> f32 { std.f32.sqrt(x * x + z * z) }
+/// Nearer than this counts as touching.
+const TOUCH: f32 = 0.002
 
-/// Keeps the ball out of the platform: a solid round column with its top at height 0. True when they touch.
-pub fn Ball.stand(mut b: Ball, radius: f32, arena: f32) -> bool {
-    let far = length(b.x, b.z)
-    if far <= arena {
-        if b.y > radius { return b.y < radius + 0.002 }
-        b.y = radius
-        b.vy = b.vy.max(0.0)
-        return true
+/// Keeps the ball out of a block. Gives how much the block carries it: 1 on its top, less on the rim, 0 at the side, and
+/// -1 when they don't touch.
+pub fn Body.rest_on(mut b: Body, block: Block, radius: f32) -> f32 {
+    let edge = block.shape.edge(b.x - block.x, b.z - block.z)
+    let over = edge.out - block.shape.hx
+    let above = b.y - block.top
+    if over <= 0.0 {
+        if above > radius { return if above < radius + TOUCH { 1.0 } else { -1.0 } }
+        if block.ground || above - b.vy * HALF_STEP >= 0.0 {
+            b.y = block.top + radius
+            b.vy = b.vy.max(0.0)
+            return 1.0
+        }
+        // The crowd pushed it into the side: out again the short way, never up.
+        b.x += edge.ux * (radius - over)
+        b.z += edge.uz * (radius - over)
+        let into = b.vx * edge.ux + b.vz * edge.uz
+        if into < 0.0 {
+            b.vx -= edge.ux * into
+            b.vz -= edge.uz * into
+        }
+        return 0.0
     }
     // The nearest point is on the rim, or on the side when the centre is lower than the top.
-    let ux = b.x / far
-    let uz = b.z / far
-    let over = far - arena
-    let high = b.y.max(0.0)
+    let high = above.max(0.0)
     let gap = length(over, high)
-    if gap >= radius { return gap < radius + 0.002 }
+    if gap >= radius { return if gap < radius + TOUCH { high / gap } else { -1.0 } }
+    let ux = edge.ux
+    let uz = edge.uz
     let out = over / gap
     let up = high / gap
     let push = radius - gap
@@ -125,49 +133,50 @@ pub fn Ball.stand(mut b: Ball, radius: f32, arena: f32) -> bool {
         b.vz -= uz * out * into
         b.vy -= up * into
     }
-    true
+    up
 }
 
 /// Below this speed braking fades into normal pushing, so that the push never jumps.
 const SLOW: f32 = 0.15
 
-/// How much stronger the joystick pushes for its angle to the movement: 1 along it, BRAKE against it.
-fn Ball.grip(b: Ball, feel: [f32]) -> f32 {
+/// How much stronger the joystick pushes for its angle to the movement: 1 along it, `brake` against it.
+fn Body.grip(b: Body, feel: Feel) -> f32 {
     let speed = length(b.vx, b.vz)
     let size = length(b.sx, b.sz)
     if speed < 0.0001 || size < 0.0001 { return 1.0 }
     let cosine = (b.vx * b.sx + b.vz * b.sz) / (speed * size)
-    1.0 + (feel[BRAKE] - 1.0) * (1.0 - cosine) * 0.5 * (speed / SLOW).min(1.0)
+    1.0 + (feel.brake - 1.0) * (1.0 - cosine) * 0.5 * (speed / SLOW).min(1.0)
 }
 
 /// Joystick, fading and gravity for `dt` seconds, then the move itself and the rolling that belongs to it.
-pub fn Ball.move_on(mut b: Ball, feel: [f32], touching: bool, dt: f32, radius: f32) {
-    let fade = feel[DRAG] * dt
-    let push = feel[ACCEL] * dt * b.grip(feel)
+pub fn Body.move_on(mut b: Body, feel: Feel, touching: bool, dt: f32) {
+    let fade = feel.drag * dt
+    let push = feel.accel * dt * b.grip(feel)
     if !touching {
         // In the air speed only fades as far as the player steers, so jumping doesn't make anybody faster.
-        push *= feel[AIR_CONTROL]
-        fade *= feel[AIR_CONTROL] * length(b.sx, b.sz)
+        let control = if b.climbs { feel.climb } else { feel.air }
+        push *= control
+        fade *= control * length(b.sx, b.sz)
     }
     if b.dropping {
         push = 0.0
         fade = 0.0
     }
-    if b.dash == 0 && !(b.state is .Falling) {
+    if b.coast == 0 && !(b.being is .Falling) {
         let keep = 1.0 / (1.0 + fade)
         b.vx = (b.vx + b.sx * push) * keep
         b.vz = (b.vz + b.sz * push) * keep
     }
     b.limit()
-    b.vy -= feel[GRAVITY] * dt
+    b.vy -= feel.gravity * dt
     b.x += b.vx * dt
     b.y += b.vy * dt
     b.z += b.vz * dt
-    b.roll(b.vz * dt / radius, -(b.vx * dt / radius))
+    b.roll(b.vz * dt / feel.radius, -(b.vx * dt / feel.radius))
 }
 
 /// Turns the ball by a small angle around the level axis (`ax`, 0, `az`).
-fn Ball.roll(mut b: Ball, ax: f32, az: f32) {
+fn Body.roll(mut b: Body, ax: f32, az: f32) {
     let half = (ax * ax + az * az) * 0.25
     let s = 0.5 - half / 12.0
     let w = 1.0 - half * 0.5
@@ -187,20 +196,20 @@ fn Ball.roll(mut b: Ball, ax: f32, az: f32) {
 /// Slower contacts don't bounce, so that balls leaning on each other lie still.
 const SOFT: f32 = 0.12
 
-/// Keeps the ball's centre within `reach` of the middle, at every height. A bounce ends a dash.
-pub fn Ball.fence(mut b: Ball, reach: f32, bounce: f32) {
-    let far = length(b.x, b.z)
-    if far <= reach { return }
-    let ux = b.x / far
-    let uz = b.z / far
-    b.x = ux * reach
-    b.z = uz * reach
+/// Keeps the ball's centre inside the shape, at every height. A bounce ends coasting.
+pub fn Body.fence(mut b: Body, shape: Shape, bounce: f32) {
+    let edge = shape.edge(b.x, b.z)
+    if edge.out <= shape.hx { return }
+    let ux = edge.ux
+    let uz = edge.uz
+    b.x = edge.from_x + ux * shape.corner
+    b.z = edge.from_z + uz * shape.corner
     let out = b.vx * ux + b.vz * uz
     if out <= 0.0 { return }
     let back = if out > SOFT { bounce } else { 0.0 }
     b.vx -= ux * out * (1.0 + back)
     b.vz -= uz * out * (1.0 + back)
-    if out > SOFT { b.dash = 0 }
+    if out > SOFT { b.coast = 0 }
 }
 
 /// What a hit did: closing speed, and the share of it that the first ball brought.
@@ -215,16 +224,18 @@ const SLIDE: f32 = 0.7
 const FALL_SHARE: f32 = 0.6
 const NO_HIT: Hit = Hit { speed: 0.0, first: 0.0 }
 
-/// Weight of a ball that pushes, and of one that is pushed: a protected ball is hard to push but pushes like others.
-fn Ball.weight(b: Ball, feel: [f32]) -> f32 { if b.dash > 0 { feel[DASH_WEIGHT] } else { 1.0 } }
+/// Weight of a ball that pushes, and of one that is pushed: a heavy ball is hard to push but pushes like others.
+fn Body.weight(b: Body, feel: Feel) -> f32 { if b.coast > 0 { feel.coast_weight } else { 1.0 } }
 
-fn Ball.resistance(b: Ball, feel: [f32]) -> f32 {
-    if b.state is .Protected { feel[HEAVY].max(b.weight(feel)) } else { b.weight(feel) }
+fn Body.resistance(b: Body, feel: Feel) -> f32 {
+    if b.heavy { feel.heavy_weight.max(b.weight(feel)) } else { b.weight(feel) }
 }
 
 /// Resolves a contact of two balls: pushes them apart without speeding them up, and exchanges momentum. All pushes are
-/// level. A ball that lands on another stops falling and slides off.
-pub fn meet(mut a: Ball, mut b: Ball, radius: f32, feel: [f32]) -> Hit {
+/// level. A ball that lands on another stops falling and slides off, unless `slides` is false: when the upper one stands
+/// on something of its own.
+pub fn meet(mut a: Body, mut b: Body, feel: Feel, slides: bool) -> Hit {
+    let radius = feel.radius
     let dx = b.x - a.x
     let dz = b.z - a.z
     let gap = length(dx, dz)
@@ -256,7 +267,7 @@ pub fn meet(mut a: Ball, mut b: Ball, radius: f32, feel: [f32]) -> Hit {
     let from_a = a.vx * nx + a.vz * nz
     let from_b = b.vx * nx + b.vz * nz
     let closing = (from_a - from_b).max(0.0)
-    let bounce = if closing > SOFT { feel[BOUNCE] } else { 0.0 }
+    let bounce = if closing > SOFT { feel.bounce } else { 0.0 }
     // Each brings a part of the speed with its own weight, and meets the other's resistance.
     let part_a = from_a.max(0.0).min(closing)
     let part_b = closing - part_a
@@ -268,7 +279,7 @@ pub fn meet(mut a: Ball, mut b: Ball, radius: f32, feel: [f32]) -> Hit {
     let change_b = by_a / hard_b + by_b / light_b
     let hit = Hit { speed: closing, first: if closing > 0.0 { from_a / closing } else { 0.0 } }
 
-    if rise.abs() > radius {
+    if slides && rise.abs() > radius {
         let sink = (if rise > 0.0 { a.vy - b.vy } else { b.vy - a.vy }).max(0.0)
         let off = (from_b + change_b) - (from_a - change_a)
         let more = ((sink * FALL_SHARE).max(SLIDE) - off).max(0.0) / (hard_a + hard_b)

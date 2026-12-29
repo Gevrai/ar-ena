@@ -82,3 +82,29 @@ pub fn gm_tune(h: u64, what: u32, value: f32) -> u32 {
 }
 
 priv fn as_number(done: Option<bool>) -> u32 { if done ?? false { 1 } else { 0 } }
+
+@export("gm_shape")
+pub fn gm_shape(h: u64, long: f32, corner: f32) -> u32 {
+    as_number(std.hot.try_with_box_mut<game.Game, bool>(h) { g => g.shape(long, corner) })
+}
+
+@export("gm_mode")
+pub fn gm_mode(h: u64, mode: u32, option: u32) -> u32 {
+    as_number(std.hot.try_with_box_mut<game.Game, bool>(h) { g => g.choose(mode, option) })
+}
+
+@export("gm_things")
+pub fn gm_things(h: u64, mut out: [f32]) -> u32 {
+    let .Some(g) = std.hot.try_box_take<game.Game>(h) else { return 0 }
+    let n = g.things_of(mut out)
+    let _ = std.hot.try_box_put(h, move g)
+    n
+}
+
+@export("gm_scores")
+pub fn gm_scores(h: u64, mut out: [f32]) -> u32 {
+    let .Some(g) = std.hot.try_box_take<game.Game>(h) else { return 0 }
+    let n = g.scores(mut out)
+    let _ = std.hot.try_box_put(h, move g)
+    n
+}

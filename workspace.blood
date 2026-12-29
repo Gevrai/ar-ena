@@ -1,6 +1,6 @@
 // The server and what it is made of. game/ and track/ have workspaces of their own for their WebAssembly builds.
 Workspace {
-    members: ["game/core", "room", "server"]
+    members: ["game/sim", "game/core", "room", "server"]
     toolchain: "0.0.26"
     grants: [Grant { via: ["http", "schedule"], caps: [.Clock] }]
 }

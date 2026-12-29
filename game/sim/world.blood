@@ -1,0 +1,133 @@
+namespace sim
+
+// All balls together, half a step at a time.
+
+/// What the world has to tell after a move; the rules decide what it means.
+@derive(Copy)
+pub struct Report {
+    /// A hit of two balls, else a landing.
+    pub hit: bool
+    pub one: u64
+    pub other: u64 = 0
+    /// Closing speed, and the share of it that ball `one` brought; or the speed of the fall.
+    pub speed: f32
+    pub share: f32 = 1.0
+    /// Where ball `one` was.
+    pub x: f32
+    pub y: f32
+    pub z: f32
+}
+
+/// More reports than this in one half step are lost.
+pub const MOST_REPORTS: u64 = 256
+
+/// Closing speed of a hit that is worth telling.
+const HIT_LEAST: f32 = 0.2
+/// From the sky a ball bounces once: this share of its speed comes back, if it falls faster than this.
+const DROP_BOUNCE: f32 = 0.25
+const DROP_HARD: f32 = 2.0
+/// So much of a block's push must go up to stand on it.
+const CARRIES: f32 = 0.7
+
+/// Half a step: everybody moves, then contacts are resolved, a few rounds because pushing one ball away may push it
+/// into the next. The order turns around with every `turn`, so that no slot has an advantage. The first block is the
+/// ground. With a wall nobody gets out of that shape. `reports` needs room for `MOST_REPORTS`; it isn't cleared.
+pub fn travel(mut bodies: Vec<Body>, blocks: Vec<Block>, wall: Option<Shape>, feel: Feel, turn: u32, mut reports: Vec<Report>) {
+    let n = bodies.len()
+    for i in 0..n {
+        let b = bodies[i]
+        if b.being is .Gone { continue }
+        let touching = b.being is .Solid && b.stands(blocks, feel.radius)
+        b.climbs = b.flying && b.is_beside(blocks, feel.radius)
+        b.move_on(feel, touching, HALF_STEP)
+        bodies[i] = b
+    }
+    for round in 0u32..4 {
+        for k in 0..n {
+            let i = if (round + turn) % 2 == 0 { k } else { n - 1 - k }
+            if !(bodies[i].being is .Solid) { continue }
+            for j in 0..i {
+                if bodies[j].being is .Solid { touch(mut bodies, i, j, blocks, feel, mut reports) }
+            }
+        }
+        // Last, so that no crowd pushes anybody through something solid.
+        for i in 0..n {
+            if !(bodies[i].being is .Solid) { continue }
+            for k in 1..blocks.len() {
+                let _ = bodies[i].rest_on(blocks[k], feel.radius)
+            }
+            if wall is .Some(shape) { bodies[i].fence(shape, feel.wall_bounce) }
+        }
+    }
+    for i in 0..n {
+        let b = bodies[i]
+        if b.being is .Gone { continue }
+        let fall = -b.vy
+        let lands = b.stands(blocks, feel.radius) && b.flying && fall >= 0.0 && b.being is .Solid
+        if lands && b.dropping && fall > DROP_HARD {
+            b.vy = fall * DROP_BOUNCE
+        } else if lands {
+            b.flying = false
+            b.dropping = false
+        }
+        bodies[i] = b
+        if lands && reports.len() < MOST_REPORTS {
+            reports.push(Report { hit: false, one: i, speed: fall, x: b.x, y: b.y, z: b.z })
+        }
+    }
+}
+
+/// Keeps the ball out of all blocks; is it on one of them? At the ground's edge every touch counts.
+fn Body.stands(mut b: Body, blocks: Vec<Block>, radius: f32) -> bool {
+    let stands = false
+    for block in blocks {
+        let carried = b.rest_on(block, radius)
+        if carried >= if block.ground { 0.0 } else { CARRIES } { stands = true }
+    }
+    stands
+}
+
+fn Body.is_beside(b: Body, blocks: Vec<Block>, radius: f32) -> bool {
+    for k in 1..blocks.len() {
+        let it = blocks[k]
+        if it.shape.edge(b.x - it.x, b.z - it.z).out < it.shape.hx + radius * 2.0 { return true }
+    }
+    false
+}
+
+/// Height of what is right under a place: 0, or the top of a block.
+pub fn floor_at(blocks: Vec<Block>, x: f32, z: f32) -> f32 {
+    let top: f32 = 0.0
+    for k in 1..blocks.len() {
+        let it = blocks[k]
+        if it.shape.holds(x - it.x, z - it.z) { top = top.max(it.top) }
+    }
+    top
+}
+
+fn touch(mut bodies: Vec<Body>, i: u64, j: u64, blocks: Vec<Block>, feel: Feel, mut reports: Vec<Report>) {
+    let dx = bodies[i].x - bodies[j].x
+    let dz = bodies[i].z - bodies[j].z
+    if dx * dx + dz * dz >= feel.radius * feel.radius * 4.0 { return }
+    let a = bodies[i]
+    let b = bodies[j]
+    let slides = blocks.len() < 2 || {
+        let upper = if a.y > b.y { a } else { b }
+        let top = floor_at(blocks, upper.x, upper.z)
+        top == 0.0 || upper.y > top + feel.radius + TOUCH
+    }
+    let hit = meet(mut a, mut b, feel, slides)
+    let loud = hit.speed > HIT_LEAST
+    if loud {
+        a.coast = 0
+        b.coast = 0
+    }
+    bodies[i] = a
+    bodies[j] = b
+    if !loud || reports.len() >= MOST_REPORTS { return }
+    if hit.first >= 0.5 {
+        reports.push(Report { hit: true, one: i, other: j, speed: hit.speed, share: hit.first, x: a.x, y: a.y, z: a.z })
+    } else {
+        reports.push(Report { hit: true, one: j, other: i, speed: hit.speed, share: 1.0 - hit.first, x: b.x, y: b.y, z: b.z })
+    }
+}
