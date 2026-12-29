@@ -34,7 +34,7 @@ const BALL_FS = `in vec3 n, own, p; flat in vec4 c; flat in vec4 l; uniform vec3
   void main() {
     vec3 m = normalize(n);
     float d = marked(int(l.w + .5), normalize(own)), mark = clamp(.5 + d / max(fwidth(d), 1e-4), 0., 1.);
-    vec3 col = mix(c.rgb, mix(c.rgb * .22, vec3(1.), l.x), mark);
+    vec3 col = mix(c.rgb, mix(c.rgb * .28, vec3(1.), l.x), mark);
     if (l.z > .5) { // heavy: a steel shell; the ball's colour stays in the bands
       float shine = dot(reflect(normalize(p - eye), m), vec3(.36, .9, .27));
       col = mix(vec3(.5, .55, .62) + .5 * smoothstep(.1, .9, shine), c.rgb, mark * .85);

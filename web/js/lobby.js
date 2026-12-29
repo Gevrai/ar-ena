@@ -8,7 +8,7 @@ const LEVELS = ['easy', 'medium', 'hard'];
 const PICTURE = 76; // pixels of a picture
 
 export class Lobby {
-  // act: {wish(what), skin(color, pattern), pictures(color, size)}
+  // act: {wish(what), skin({color or pattern}), pictures(color, size)}
   constructor(act) {
     this.act = act;
     this.tab = '';
@@ -17,7 +17,7 @@ export class Lobby {
     const cells = (box, names, what, inside) => names.map((name, i) => {
       const b = document.createElement('button');
       b.append(inside(i));
-      b.onclick = () => act.skin(...(what === 'color' ? [i, this.pattern] : [this.color, i]));
+      b.onclick = () => act.skin({ [what]: i });
       box.append(b);
       return b;
     });
@@ -30,7 +30,7 @@ export class Lobby {
     [...$('roomLevels').children].forEach((b, i) => { text(b, LEVELS[i]); b.onclick = () => this.change({ bot_level: i + 1 }); });
     $('livesFewer').onclick = () => this.change({ lives: this.lives - 1 });
     $('livesMore').onclick = () => this.change({ lives: this.lives + 1 });
-    $('roomSize').oninput = () => act.wish({ diameter_cm: +$('roomSize').value });
+    $('roomSize').oninput = () => { act.wish({ diameter_cm: +$('roomSize').value }); this.numbers(); };
     $('copy').onclick = () => this.copy();
     $('share').hidden = !navigator.share;
     $('share').onclick = () => navigator.share({ title: 'ar-ena', text: `Join my game ${this.code}`, url: this.link() }).catch(() => {});
@@ -52,6 +52,9 @@ export class Lobby {
     clearTimeout(this.said);
     this.said = setTimeout(() => text($('copy'), 'Copy link'), 1500);
   }
+
+  // Another game: nothing of the last one stays.
+  fresh(code) { this.game = null; this.open(''); clearTimeout(this.gone); text($('lastResult'), ''); text($('startRound'), 'Start'); text($('roomCode'), code || '····'); text($('waiting'), ''); }
 
   open(tab) {
     this.tab = tab;
@@ -80,6 +83,15 @@ export class Lobby {
     $('startRound').disabled = room.players.length < 2;
     text($('waiting'), game.isHost ? (room.players.length < 2 ? 'Waiting for others. Or add bots.' : '') : host ? `Waiting for ${host.name}` : 'Waiting for the others');
     if (this.tab) this.draw();
+  }
+
+  // How the round ended. It stays for a while in the lobby, where it covers nothing.
+  result(title, color) {
+    text($('lastResult'), title);
+    $('lastResult').style.color = color;
+    text($('startRound'), 'Again');
+    clearTimeout(this.gone);
+    this.gone = setTimeout(() => { text($('lastResult'), ''); text($('startRound'), 'Start'); }, 17000);
   }
 
   draw() {

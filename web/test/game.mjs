@@ -120,6 +120,8 @@ const remember = (k, v) => `localStorage.getItem('ar-ena.${k}') || localStorage.
 const shot = async (p, name) => { const b = await p.shot(); if (shotDir) await writeFile(join(shotDir, name + '.png'), b); return readPng(b); };
 const quiet = (p, what) => assert.deepEqual(p.errors, [], what + ': errors in the console');
 const state = p => p.eval(`({ v: __gm.view, input: __gm.input, dashes: __gm.dashes, jumps: __gm.jumps, aims: __gm.aims, levels: __gm.levels, events: __gm.events, top: __gm.top })`);
+// The balls have dropped into the lobby and hardly move.
+const still = async p => { await until('everybody has landed', async () => { const { v } = await state(p); return v && v[7] === 0; }); return (await state(p)).v; };
 const phase = p => p.eval('__gm.view && __gm.view[1]');
 const box = (p, id) => p.eval(`(() => { const r = document.getElementById('${id}').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2, r.width]; })()`);
 
@@ -425,6 +427,7 @@ const flat2 = async (b, srv) => {
         const c = document.createElement('canvas'); c.width = 824; c.height = 1830;
         const gl = c.getContext('webgl2', { antialias: true }), a = new Arena(gl), g = await LocalGame.load(), ms = [];
         g.start(${n - 1});
+        for (let k = 0; k < 16; k++) a.look(k, 'Somebody ' + k, k, k);
         const host = { gl, canvas: c, size: () => 0.24, onFrame: f => { const t = performance.now(); a.draw(f.projection, f.view, f.strength, 0.12, v, g.me, i * 33); ms.push(performance.now() - t); } }, view = new FlatView(host);
         view.running = true; window.requestAnimationFrame = () => 0;
         let v, i = 0;
@@ -433,19 +436,27 @@ const flat2 = async (b, srv) => {
         return [ms[120], ms[228], a.calls, a.triangles, gl.getError()];
       })()`);
       console.log(`     ${n} balls: median ${r[0].toFixed(2)} ms, 95% ${r[1].toFixed(2)} ms of JavaScript for drawing, ${r[2]} calls, ${Math.round(r[3])} triangles`);
-      assert.equal(r[4], 0); assert.equal(r[2], 3); assert.ok(r[3] < 12000);
+      assert.equal(r[4], 0); assert.equal(r[2], 4, 'platform, balls, marks, names'); assert.ok(r[3] < 12000);
     }
   }, b);
 };
 
 // The platform covers the tracker, the rim is where the pose puts it. pose: true view; size in pixels of the shot.
 const cyan = ([r, g, b]) => g > 120 && b > 130 && r < 140;
-const checkPlatform = (png, view, k, toScreen, hidden, what) => {
+// Balls and names may cover it: v is the game's view, for the places behind a ball.
+const checkPlatform = (png, view, k, toScreen, hidden, what, v) => {
+  const balls = [];
+  for (let s = 16; s < 272; s += 16) if (v[s] && v[s + 3]) {
+    const p = [v[s + 4] * 0.12, (v[s + 5] + HIGH) * 0.12, v[s + 6] * 0.12], q = toScreen(pixel(view, k, p)), z = -(view[2] * p[0] + view[6] * p[1] + view[10] * p[2] + view[14]);
+    const one = toScreen(pixel(view, k, [0, 0, 0])), two = toScreen([pixel(view, k, [0, 0, 0])[0] + k.fx, pixel(view, k, [0, 0, 0])[1]]), r = (two[0] - one[0]) * v[5] * 0.12 / z;
+    balls.push([q, r * 1.1]);
+  }
+  const covered = q => balls.some(([[x, y], r]) => Math.hypot(q[0] - x, q[1] - y) < r || (Math.abs(q[0] - x) < 60 && q[1] < y && q[1] > y - r - 34));
   const R = 0.12, some = ([x, y]) => { for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) if (cyan(png.at(x + i, y + j))) return true; return false; };
   let n = 0, hit = 0;
   for (let a = 0; a < 360; a += 5) {
     const q = toScreen(pixel(view, k, [R * 0.99 * Math.cos(a * D), R * HIGH, R * 0.99 * Math.sin(a * D)]));
-    if (q[0] < 8 || q[1] < 8 || q[0] > png.w - 8 || q[1] > png.h - 8 || hidden(q)) continue;
+    if (q[0] < 8 || q[1] < 8 || q[0] > png.w - 8 || q[1] > png.h - 8 || hidden(q) || covered(q)) continue;
     n++; if (some(q)) hit++;
   }
   assert.ok(n > 14 && hit / n > 0.8, `${what}: rim at ${hit} of ${n} places`);
@@ -461,9 +472,10 @@ const camera = async (b, srv) => {
     const s = srv.site('c'), p = await b.page(BASE + 'c/', { inject: [...base, tuned({ COUNTDOWN: 1, LIVES: 9 })] });
     await begin(p);
     await sleep(500);
+    await still(p);
     const w = 412, h = 915, z = Math.max(w / W, h / H), at = ([u, v]) => [(u - W / 2) * z + w / 2, (v - H / 2) * z + h / 2];
     const card = await p.eval(`document.getElementById('card').getBoundingClientRect().top`);
-    checkPlatform(await shot(p, 'camera-before'), VIEW, KNOWN, at, q => q[1] > card - 4 || q[1] < 110, 'camera');
+    checkPlatform(await shot(p, 'camera-before'), VIEW, KNOWN, at, q => q[1] > card - 4 || q[1] < 110, 'camera', await still(p));
     await p.click('go');
     await until('play', async () => (await phase(p)) === 2);
     const f = new Fingers(p);
@@ -511,7 +523,8 @@ const xr = async (b, srv) => {
     await begin(p);
     const card = await p.eval(`document.getElementById('card').getBoundingClientRect().top`);
     await sleep(1200);
-    checkPlatform(await shot(p, 'xr-before'), M.mul(views[0], table), k, q => q, q => q[1] > card - 4, 'webxr');
+    await still(p);
+    checkPlatform(await shot(p, 'xr-before'), M.mul(views[0], table), k, q => q, q => q[1] > card - 4, 'webxr', await still(p));
     await p.click('go');
     await until('play', async () => (await phase(p)) === 2);
     const f = new Fingers(p), points = what => async want => until(what, async () => { const { input } = await state(p); return Math.hypot(input[0] - want[0], input[1] - want[1]) < 0.08; }).catch(async e => { throw new Error(e.message + ' ' + (await state(p)).input); });

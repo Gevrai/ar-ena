@@ -14,7 +14,7 @@ const VS = `layout(location=0) in vec2 corner; layout(location=1) in vec4 at; la
 const FS = 'uniform sampler2D tex; in vec2 uv; flat in float s; out vec4 o; void main() { o = texture(tex, uv) * s; }';
 
 // The signs a reader sees as one, so that no accent, flag or family is cut in two.
-const signs = name => (window.Intl && Intl.Segmenter ? Array.from(new Intl.Segmenter().segment(name), s => s.segment) : Array.from(name));
+const signs = name => (typeof Intl === 'object' && Intl.Segmenter ? Array.from(new Intl.Segmenter().segment(name), s => s.segment) : Array.from(name));
 export const cut = (name, fits) => {
   if (fits(name)) return name;
   const list = signs(name);

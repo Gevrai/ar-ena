@@ -25,6 +25,7 @@ export const TUNES = [
   [19, 'AIR_CONTROL', 'Steering in the air', 0.25, 0, 1, 0.05],
   [20, 'JUMP_REST', 'Rest after landing (s)', 0.15, 0.05, 1, 0.05],
   [21, 'HEAVY', 'Weight after coming back', 6, 1, 20, 0.5],
+  [22, 'WALL_BOUNCE', 'Bounce off the lobby’s wall', 0.5, 0, 1, 0.05],
 ];
 
 const short = v => String(Math.round(v * 1000) / 1000);

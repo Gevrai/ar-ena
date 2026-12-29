@@ -4,7 +4,7 @@ import { Controls, Heading } from './controls.js';
 import { Arena } from './arena.js';
 import { RemoteGame } from './remote.js';
 import { Lobby } from './lobby.js';
-import { css } from './skins.js';
+import { css, wordCss } from './skins.js';
 import { Tuning } from './tune.js';
 import { load, save, send } from './net.js';
 
@@ -55,7 +55,7 @@ export class GameScreen {
     $('toLobby').onclick = () => this.remote.wish({ lobby: true });
     this.skin = { color: Math.min(15, Math.max(0, load('color', 0) | 0)), pattern: Math.min(15, Math.max(0, load('pattern', 0) | 0)) };
     this.names = new Array(SLOTS).fill(''); this.colors = Array.from({ length: SLOTS }, (_, i) => i);
-    this.lobby = new Lobby({ wish: w => this.remote.wish(w), skin: (color, pattern) => this.dress(color, pattern), pictures: (c, size) => this.arena.pictures(c, size) });
+    this.lobby = new Lobby({ wish: w => this.remote.wish(w), skin: w => this.dress(w), pictures: (c, size) => this.arena.pictures(c, size) });
     document.addEventListener('visibilitychange', () => { if (this.remote) { if (document.hidden) this.remote.sleep(); else this.remote.wake(); } });
     $('left').onchange = () => { save('left', $('left').checked); this.hand($('left').checked); };
     $('tuneOpen').onclick = () => { text($('tuneText'), ''); $('panel').hidden = true; $('tune').hidden = false; };
@@ -79,13 +79,11 @@ export class GameScreen {
     this.leaveRoom();
     this.root.classList.toggle('together', !!seat);
     if (seat) {
+      this.lobby.fresh(seat.code);
       const r = await RemoteGame.load();
       this.end();
       this.reset();
       this.source = this.remote = r;
-      this.lobby.open('');
-      text($('roomCode'), seat.code || '····');
-      text($('waiting'), '');
       $('jumpButton').hidden = !r.knows(JUMP_SPEED, 2);
       let first = seat.code ? null : seat.first;
       r.onRoom = () => {
@@ -128,8 +126,8 @@ export class GameScreen {
   look(slot, name, color, pattern) {
     this.names[slot] = name; this.colors[slot] = color;
     this.arena.look(slot, name, color, pattern);
-    $('others').children[slot].style.color = css(color);
-    if (this.source && slot === this.source.me) $('mine').style.color = css(color);
+    $('others').children[slot].style.color = wordCss(color);
+    if (this.source && slot === this.source.me) $('mine').style.color = wordCss(color);
   }
 
   // Alone against bots: they take the other colours in turn.
@@ -148,7 +146,7 @@ export class GameScreen {
   }
 
   // Remembered as wished; if somebody else was faster, the list of players tells the colour it became.
-  dress(color, pattern) { this.skin = { color, pattern }; save('color', color); save('pattern', pattern); this.remote.wish({ color, pattern }); }
+  dress(what) { Object.assign(this.skin, what); for (const k in what) save(k, what[k]); this.remote.wish(what); }
 
   hand(left) { $('left').checked = this.controls.left = left; $('game').classList.toggle('left', left); }
 
@@ -157,7 +155,7 @@ export class GameScreen {
     this.level = level;
     save('bots', this.bots);
     save('level', level);
-    if (!this.result) { this.source.open(this.bots, level); this.dressBots(); } // the platform shows them already
+    if (!this.result) { this.source.crowd(this.bots, level); this.dressBots(); } // they drop in at once
     this.shown = '';
   }
 
@@ -211,7 +209,7 @@ export class GameScreen {
     if (e.kind === WON) this.won(e.slot, e.tick);
   }
 
-  began(tick, g) { this.from = tick; this.told = false; this.ended = 0; this.playing = this.used(g) - 1; }
+  began(tick, g) { this.from = tick; this.told = false; this.ended = 0; this.playing = this.used(g, true) - 1; }
 
   isOut(g) {
     this.result = { place: Math.max(1, this.used(g, true)) + 1, title: 'You are out' };
@@ -224,7 +222,7 @@ export class GameScreen {
     if (won) { this.result = { place: 1 }; buzz([60, 60, 60, 60, 200]); }
     if (!this.result) this.result = { place: this.watching ? 0 : 2 };
     this.result.title = won ? 'You win!' : slot < 0 ? 'Nobody wins' : `${this.names[slot]} wins`;
-    this.result.color = slot < 0 ? '' : css(this.colors[slot]);
+    this.result.color = slot < 0 ? '' : wordCss(this.colors[slot]);
     if (this.watching) this.told = true; // nothing to report of a round only watched
     this.end();
   }
@@ -242,7 +240,7 @@ export class GameScreen {
       if (playing) { this.began(tick, g); this.watching = !lives; }
     }
     if (playing) { if (lives) { this.alive = lives; this.watching = false; } else if (this.alive && !this.result) this.isOut(g); }
-    if (phase === OVER && before !== OVER) this.won(g[3], g[0]);
+    if (phase === OVER && before !== OVER) { this.won(g[3], g[0]); this.lobby.result(this.result.title, this.result.color); }
   }
 
   // How many take part, or still have lives.
@@ -339,7 +337,7 @@ export class GameScreen {
     this.root.classList.toggle('arena', this.there);
     $('pad').classList.toggle('off', !this.controls.enabled || (!!this.paused && !this.until));
     $('mine').hidden = $('others').hidden = !round;
-    $('mine').style.color = css(this.colors[me]);
+    $('mine').style.color = wordCss(this.colors[me]);
     this.root.classList.toggle('lobby', lobby);
     $('lobby').hidden = !lobby;
     text($('myLives'), String(Math.max(0, lives[me] || 0)));

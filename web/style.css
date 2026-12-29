@@ -86,7 +86,7 @@ h1 { margin: 0; font-size: 44px; line-height: 1.1; letter-spacing: 1px; color: #
 #botCount { flex: 1; font-size: 19px; }
 #card #levels button { width: 33.4%; min-height: 44px; padding: 4px; font-size: 17px; text-transform: capitalize; }
 #card #levels { margin-top: 0; }
-#levels button[aria-pressed=true] { background: #dffaff; color: #001016; }
+#levels button[aria-pressed=true], #sheet #roomLevels button[aria-pressed=true] { background: #dffaff; color: #001016; }
 #card #go { min-height: 60px; font-size: 21px; font-weight: 600; }
 /* Playing together. The panels keep to the top edge: the balls stay in sight and the thumbs free. */
 #ar:not(.together) .roomOnly, #ar.together .soloOnly { display: none; }
@@ -99,6 +99,7 @@ h1 { margin: 0; font-size: 44px; line-height: 1.1; letter-spacing: 1px; color: #
 #bar > * { margin: 0 8px 8px 0; pointer-events: auto; }
 #bar button { width: auto; min-height: 44px; padding: 6px 13px; font-size: 16px; background: rgba(9, 20, 40, .86); }
 #bar b { font-weight: 700; }
+#peopleCount { margin-left: 6px; }
 #room { display: flex; align-items: baseline; padding: 0 12px; border-radius: 12px; background: rgba(4, 6, 20, .8); line-height: 44px; }
 #room small { margin-right: 8px; color: #9fb3cc; }
 #roomCode { font: 700 30px/44px ui-monospace, Menlo, "Droid Sans Mono", monospace; letter-spacing: 4px; color: #ffe14d; }
@@ -107,7 +108,8 @@ h1 { margin: 0; font-size: 44px; line-height: 1.1; letter-spacing: 1px; color: #
 #bar button[aria-expanded=true] { background: #dffaff; color: #001016; }
 #bar #startRound { min-width: 120px; background: #0aa4bd; font-size: 19px; font-weight: 700; }
 #waiting { padding: 0 12px; border-radius: 12px; background: rgba(4, 6, 20, .8); font-size: 15px; line-height: 34px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#waiting:empty { display: none; }
+#lastResult { padding: 0 12px; border-radius: 12px; background: rgba(4, 6, 20, .8); line-height: 34px; }
+#waiting:empty, #lastResult:empty { display: none; }
 #sheet { width: min(100%, 408px); max-height: 44vh; padding: 10px 12px; overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; border-radius: 14px; background: rgba(7, 8, 24, .88); pointer-events: auto; }
 #sheet .row { align-items: center; margin-bottom: 8px; }
 #sheet .row > span { flex: 1; text-align: center; }

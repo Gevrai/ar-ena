@@ -37,8 +37,7 @@ export class RemoteGame extends CoreGame {
     this.canPause = false;
     this.dataPtr = x.blood_alloc(2048, 16) >>> 0;
     this.h = x.gm_open(1);
-    this.scratch = x.gm_open(1);
-    if (!this.dataPtr || !this.h || !this.scratch) throw new Error('Out of memory in the game part.');
+    if (!this.dataPtr || !this.h) throw new Error('Out of memory in the game part.');
     [this.truth, this.before] = [0, 0].map(() => new Float32Array(SIZE));
     this.off = new Float32Array(SLOTS * 3);
     this.turn = new Float32Array(SLOTS * 4);
@@ -85,7 +84,7 @@ export class RemoteGame extends CoreGame {
   }
 
   // Frees what the core holds; the game can't be used afterwards.
-  end() { this.close(); this.x.gm_close(this.h); this.x.gm_close(this.scratch); }
+  end() { this.close(); this.x.gm_close(this.h); }
 
   drop() {
     const { ws } = this;
@@ -153,7 +152,7 @@ export class RemoteGame extends CoreGame {
   wish(what) {
     for (const k of ['name', 'color', 'pattern']) if (k in what) this.hello[k] = what[k];
     if (!this.welcomed) return;
-    if ('lives' in what) this.lives = what.lives;
+    if ('lives' in what) { this.lives = what.lives; this.livedAt = now(); }
     if (!('diameter_cm' in what || 'tag_mm' in what) || !this.isHost) { this.tell(WISH, what); return; }
     // A moving slider: counts here at once, goes out at most every 100 ms, and always with its last value. The echo of
     // an earlier value doesn't move it back.
@@ -181,7 +180,6 @@ export class RemoteGame extends CoreGame {
     else if (kind === ROOM) {
       this.room = json();
       if (this.isHost && this.sizedAt > t - 600) Object.assign(this.room, this.sizes); else this.sizes = null;
-      this.probe = 3; // the state that waits may be older than this
       this.onRoom(this.room);
     } else if (kind === WELCOME) {
       const w = json();
@@ -250,8 +248,10 @@ export class RemoteGame extends CoreGame {
     if (bytes.length > 2048) return;
     new Uint8Array(x.memory.buffer, this.dataPtr, bytes.length).set(bytes);
     if (x.gm_load(this.h, this.dataPtr, bytes.length) !== 1) { if (this.wanted) { this.close(); this.onRefused('version'); } return; }
-    if (this.probe && --this.probe === 0) this.askLives(bytes.length);
     this.read(this.truth);
+    // In the lobby every ball shows with how many lives a round starts.
+    const lives = this.truth[HEAD + this.me * EACH + 2];
+    if (this.truth[1] === LOBBY && lives && lives !== this.lives && !(now() - this.livedAt < 600)) { this.lives = lives; if (this.room) this.onRoom(this.room); }
     let start = !this.known || tick - this.tick > 2 || this.tick - tick > AHEAD;
     if (start) {
       // Begun, or cut off for long: from this state on, as far ahead as it was right before, or as a guess.
@@ -313,23 +313,6 @@ export class RemoteGame extends CoreGame {
     }
   }
 
-  // How many lives a round would start with: the messages don't say, but the core does when it starts one.
-  askLives(length) {
-    const { x, scratch, before } = this;
-    if (x.gm_load(scratch, this.dataPtr, length) !== 1) return;
-    this.read(before, scratch);
-    if (before[1] === LOBBY) {
-      x.gm_join(scratch, 1);
-      if (x.gm_start(scratch) !== 1) return;
-      this.read(before, scratch);
-    }
-    let most = 0;
-    for (let s = HEAD; s < SIZE; s += EACH) if (before[s]) most = Math.max(most, before[s + 2]);
-    if (before[1] !== COUNTDOWN || !most || most === this.lives) return;
-    this.lives = most;
-    this.onRoom(this.room);
-  }
-
   // ---- What to draw
   // The next steps, each with a new input.
   go(passed) {
@@ -370,7 +353,7 @@ export class RemoteGame extends CoreGame {
       out[s + 11] = tw * y - tx * z + ty * w + tz * x;
       out[s + 12] = tw * z + tx * y - ty * x + tz * w;
       out[s + 13] = tw * w - tx * x - ty * y - tz * z;
-      out[s + 2] = truth[1] === LOBBY ? this.lives : truth[s] ? truth[s + 2] : out[s + 2];
+      out[s + 2] = truth[s] ? truth[s + 2] : out[s + 2];
     }
     // The end of a countdown may be foreseen, nothing else about the round.
     if (!(truth[1] === COUNTDOWN && out[1] === PLAY)) { out[1] = truth[1]; out[3] = truth[3]; if (out[1] !== COUNTDOWN) out[2] = truth[2]; }

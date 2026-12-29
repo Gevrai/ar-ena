@@ -39,7 +39,7 @@ export const blend = (a, b, k, out) => {
 // A copy of the core and the places in its memory where it writes.
 export class CoreGame {
   static async load() {
-    const r = await fetch(URL_WASM);
+    const r = await fetch(URL_WASM).catch(() => { throw new Error('The game could not be loaded. Is this phone still connected?'); });
     if (!r.ok) throw new Error('The game part (game.wasm) is missing on this server.');
     return new this((await WebAssembly.instantiate(await r.arrayBuffer(), {})).instance.exports);
   }
@@ -93,11 +93,20 @@ export class LocalGame extends CoreGame {
     if (!this.h) throw new Error('The game part could not start.');
     this.tunes.forEach((v, what) => x.gm_tune(this.h, what, v));
     this.me = x.gm_join(this.h, 0) - 1;
-    for (let i = 0; i < bots; i++) x.gm_join(this.h, level); // 1 easy, 2 medium, 3 hard
+    this.bots = []; // their slots
+    this.crowd(bots, level);
     this.rest = 0;
     this.paused = false;
     this.read(this.new);
     this.old.set(this.new);
+  }
+
+  // Changes the bots in the lobby; those who stay go on. level: 1 easy, 2 medium, 3 hard.
+  crowd(bots, level) {
+    if (level !== this.level) while (this.bots.length) this.x.gm_leave(this.h, this.bots.pop());
+    this.level = level;
+    while (this.bots.length > bots) this.x.gm_leave(this.h, this.bots.pop());
+    while (this.bots.length < bots) { const slot = this.x.gm_join(this.h, level) - 1; if (slot < 0) break; this.bots.push(slot); }
   }
 
   start(bots, level) { this.open(bots, level); return this.x.gm_start(this.h) === 1; }
