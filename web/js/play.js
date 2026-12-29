@@ -479,8 +479,10 @@ export class GameScreen {
 
     if (about.controls.includes('throw') && !about.controls.includes('stick')) {
       $('throwButton').style.setProperty('--k', ready * 360 + 'deg');
-      // Where throws are counted, only who has one now sees the button.
-      this.controls.give(2, phase === LOBBY || !(g[own + 8] > 0) || g[own + 7] > 0);
+      // Where throws are counted, only who has one now sees the button. A forecast that was wrong for a moment doesn't take it
+      // from under the thumb.
+      if (phase === LOBBY || !(g[own + 8] > 0) || g[own + 7] > 0) this.mayAt = now;
+      this.controls.give(2, now - (this.mayAt || 0) < 400);
       $('throwButton').classList.toggle('no', !!this.near || this.clear < 0);
     }
     const alike = !!this.remote && phase === LOBBY && this.remote.oneSided;

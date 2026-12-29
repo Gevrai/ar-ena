@@ -414,12 +414,14 @@ await test('theme', 'each minigame in its theme, another one picked by the host;
 
 for (const m of MODES) await test('round-' + m.key, `${m.name} in ${ownTheme(m)}: a whole round`, async () => {
   const [w, h, a] = m.mode % 2 ? [740, 360, 90] : [360, 640, 0];
-  const p = await open(FILES + 's/', { mode: m.mode, bots: Math.max(3, m.least - 1), level: 3, tune: { LIVES: 1, SHRINK_AFTER: 10, HILL_TIME: 25 } }, { inject: [faster(6)], width: w, height: h, angle: a, dpr: 1 });
+  const p = await open(FILES + 's/', { mode: m.mode, bots: m.key === 'petanque' ? 1 : Math.max(3, m.least - 1), level: 3, tune: { LIVES: 1, SHRINK_AFTER: 10, HILL_TIME: 25 } }, { inject: [faster(6)], width: w, height: h, angle: a, dpr: 1 });
   await p.click('flat');
   await until('the card', () => p.shown('card'), 15000);
   await dressed(p, ownTheme(m));
   await p.click('go');
   await is(p, 2);
+  // Who doesn't throw loses every turn's 15 s: here a thumb throws whenever it can.
+  if (m.key === 'petanque') await p.eval(`(() => { let held = false; setInterval(() => { const b = document.getElementById('throwButton'), r = b.getBoundingClientRect(); if (!held && b.hidden) return; document.getElementById('pad').dispatchEvent(new PointerEvent(held ? 'pointerup' : 'pointerdown', { clientX: r.x + r.width / 2, clientY: r.y + r.height / 2, pointerId: 41 })); held = !held; }, 350); })()`);
   for (let i = 0; i < 3; i++) { await sleep(500); await shot(p, `round-${m.key}-${i}`); }
   await until('the result', () => p.shown('card'), 90000); // it is short: the page may be back in the lobby already
   await shot(p, `round-${m.key}-end`);

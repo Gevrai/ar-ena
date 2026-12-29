@@ -105,7 +105,7 @@ for (const t of themes) {
 }
 
 if (!process.argv.includes('--models')) {
-  const { Browser, serve, until, sleep } = await import('./tools.mjs'), port = 20038;
+  const { Browser, serve, until, sleep } = await import('./tools.mjs'), port = +process.env.PORT || 20038;
   const site = await serve(here('../'), port), b = await Browser.open([]);
   try {
     const p = await b.page(`http://localhost:${port}/a/look.html#still=1&level=0&theme=${themes[0].key}`, { width: 200, height: 260 });
@@ -124,7 +124,7 @@ if (!process.argv.includes('--models')) {
     // Boards of the core are the wall: with `walls` and in the lobby they still stand once, where the core has them.
     await run('theme=garden&level=1&long=3&corner=0.1&size=0.06&things=boules&walls=1&shrink=0&strength=1&dark=0');
     const once = await p.eval('[look.standing.map(s => [s.kind, s.hy]), look.loose.length, look.balls.n]');
-    check('boards are drawn once, loose balls like the others', once[0].length === 1 && once[0][0][0] === 6 && Math.abs(once[0][0][1] - 0.045) < 1e-6 && once[1] === 10 && once[2] === 16, JSON.stringify(once));
+    check('boards are drawn once, a wall of state 1 as a line, loose balls like the others', once[0].length === 2 && once[0][0][0] === 81 && once[0][1][0] === 6 && Math.abs(once[0][1][1] - 0.045) < 1e-6 && once[1] === 10 && once[2] === 16, JSON.stringify(once));
     const rolled = await p.eval(`(() => { const q0 = [...look.roll(99, 0, 0, 0, 0.1)], q1 = [...look.roll(99, 0.1 * 2 * Math.PI, 0, 0, 0.1)], half = [...look.roll(99, 0.3 * Math.PI, 0, 0, 0.1)], dot = (a, b) => Math.abs(a.reduce((s, v, i) => s + v * b[i], 0)); return [dot(q0, q1), dot(q0, half)]; })()`);
     check('a loose ball is turned by its way: once around after its girth', rolled[0] > 0.9999 && rolled[1] < 0.5, JSON.stringify(rolled));
     await run('theme=wood&level=1&long=1&corner=1&size=0.1&things=crown&walls=0');
