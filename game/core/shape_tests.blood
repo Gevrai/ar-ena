@@ -140,7 +140,8 @@ test "rounds of every mode end on every arena, and loaded games go on the same" 
             for option in 0..options {
                 let a = Game.new(mode * 7 + option)
                 assert a.shape(long, corner) && a.choose(mode, option)
-                for i in 0u32..5 {
+                // As many as the mode takes, 5 at most.
+                for i in 0..std.num.min(5u32, (mode_of(mode) ?? plain(0)).most) {
                     let _ = a.join(1 + i % 3)
                 }
                 assert a.start()

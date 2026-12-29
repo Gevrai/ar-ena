@@ -16,7 +16,7 @@ test "every mode tells who it is: short, without signs that JSON would have to e
         assert a.help.len() <= 160 && a.options.len().to_u32() == mode.options - 1
         assert mode.least >= 1 && mode.least <= mode.most && mode.most <= 16 && mode.memo <= MEMO && mode.rounds < 100
         assert a.long >= 1.0 && a.long <= LONGEST && a.corner >= SHARPEST && a.corner <= 1.0
-        assert mode.controls > 0 && mode.controls < 16
+        assert mode.controls > 0 && mode.controls < 32
         for n in [2u32, 5, 16] {
             let ball = mode.ball
             assert ball(n) >= 0.2 && ball(n) <= 1.7 && ball(n) <= ball(2)

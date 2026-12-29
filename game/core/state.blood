@@ -106,7 +106,7 @@ pub fn Game.things_of(g: Game, mut out: [f32]) -> u32 {
         let t = g.things[i]
         let values: [f32; 12] = [
             t.kind.to_f32(), t.state.to_f32(), t.x, t.y + t.high * 0.5, t.z, t.shape.hx, t.high * 0.5, t.shape.hz,
-            number(t.owner).to_f32(), t.progress, t.shape.corner, 0.0,
+            number(t.owner).to_f32(), t.progress, t.shape.corner, t.turn,
         ]
         for k in 0..THING_SIZE {
             out[i * THING_SIZE + k] = values[k]
@@ -188,6 +188,8 @@ const HEAD: u64 = 27
 const SLOT: u64 = 32
 const BOT: u64 = 5
 const CHANGE: u64 = 5
+/// A stick without a ball.
+const STICK_SIZE: u64 = 2
 /// The mode's own block at the end is at most this long: its changed numbers, its memory and the scores.
 const MODE_BLOCK: u64 = 1 + MODE_NUMBERS * CHANGE + MEMO * 2 + SLOTS * 4
 /// Then come these, each only when there is something to say; a byte of the head has a bit for each.
@@ -209,6 +211,7 @@ pub fn Game.save(g: Game, mut out: [u8]) -> u32 {
         if g.balls[i].used {
             size += if g.balls[i].level > 0 { SLOT + BOT } else { SLOT }
             if !g.has_balls() { size -= sim.BODY_SIZE }
+            if g.steers() { size += STICK_SIZE }
             used = used | (1u32 << i.to_u32())
         }
     }
@@ -274,7 +277,7 @@ pub fn Game.save(g: Game, mut out: [u8]) -> u32 {
         }
     }
     for i in 0..SLOTS {
-        if g.balls[i].used { g.balls[i].save(g.bodies[i], g.has_balls(), mut out, mut at) }
+        if g.balls[i].used { g.balls[i].save(g.bodies[i], g.rules().keeps(), mut out, mut at) }
     }
     if g.rules().has_block() {
         sim.put(mut out, mut at, 1, own_changes)
@@ -325,16 +328,33 @@ pub fn Game.save(g: Game, mut out: [u8]) -> u32 {
 
 fn Game.has_turns(g: Game) -> bool { g.round > 0 || g.had != 0 || g.turn < NOBODY || g.turn_left > 0 }
 
+/// What a save holds of a slot's body: all, only the stick of who has no ball, or nothing.
+@derive(Copy)
+enum Keeps {
+    Body
+    Stick
+    Nothing
+}
+
+fn Mode.keeps(m: Mode) -> Keeps {
+    if !m.uses(USES_STICK) { return .Nothing }
+    if m.uses(NO_BALL) { .Stick } else { .Body }
+}
+
 /// A mode that keeps nothing of its own adds nothing to the save.
 fn Mode.has_block(m: Mode) -> bool { m.scores || m.memo > 0 || m.numbers[0].most > 0.0 }
 
-fn Ball.save(b: Ball, o: sim.Body, rolls: bool, mut out: [u8], mut at: u64) {
+fn Ball.save(b: Ball, o: sim.Body, keeps: Keeps, mut out: [u8], mut at: u64) {
     let marks = code(b.state) | (if b.level > 0 { 8u32 } else { 0 }) | (b.held << 4)
         | (if o.flying { 64u32 } else { 0 }) | (if o.dropping { 128u32 } else { 0 })
     sim.put(mut out, mut at, 1, marks)
     sim.put(mut out, mut at, 1, b.lives)
     sim.put(mut out, mut at, 2, b.left)
-    if rolls { o.save(mut out, mut at) }
+    if keeps is .Body { o.save(mut out, mut at) }
+    if keeps is .Stick {
+        sim.put_stick(mut out, mut at, o.sx)
+        sim.put_stick(mut out, mut at, o.sz)
+    }
     sim.put(mut out, mut at, 1, b.want | (b.want_jump << 4))
     sim.put(mut out, mut at, 1, o.coast)
     sim.put(mut out, mut at, 1, b.rest)
@@ -396,7 +416,7 @@ pub fn Game.load(mut g: Game, data: [u8]) -> bool {
     for i in 0..SLOTS {
         if (used >> i.to_u32()) & 1 == 1 {
             let o = sim.Body {}
-            let .Some(b) = Ball.load(data, mode.uses(USES_STICK), mut at, mut o) else { return false }
+            let .Some(b) = Ball.load(data, mode.keeps(), mut at, mut o) else { return false }
             // In the lobby everybody is inside the wall or waits for a place; only there balls drop in.
             let fits = if phase is .Lobby {
                 b.state is .Waiting || b.state is .Playing && arena.holds(o.x, o.z)
@@ -531,13 +551,17 @@ pub fn Game.load(mut g: Game, data: [u8]) -> bool {
     true
 }
 
-fn Ball.load(data: [u8], rolls: bool, mut at: u64, mut o: sim.Body) -> Option<Ball> {
+fn Ball.load(data: [u8], keeps: Keeps, mut at: u64, mut o: sim.Body) -> Option<Ball> {
     let marks = sim.get(data, mut at, 1)
     let .Some(state) = state_of(marks & 7) else { return .None }
     let b = Ball { used: true, held: (marks >> 4) & 3, state }
     b.lives = sim.get(data, mut at, 1)
     b.left = sim.get(data, mut at, 2)
-    if rolls { o = sim.Body.load(data, mut at) }
+    if keeps is .Body { o = sim.Body.load(data, mut at) }
+    if keeps is .Stick {
+        o.sx = sim.get_stick(data, mut at)
+        o.sz = sim.get_stick(data, mut at)
+    }
     o.flying = marks & 64 != 0
     o.dropping = marks & 128 != 0
     let wants = sim.get(data, mut at, 1)
@@ -565,7 +589,7 @@ fn Ball.load(data: [u8], rolls: bool, mut at: u64, mut o: sim.Body) -> Option<Ba
         && b.want <= REMEMBER && b.want_jump <= REMEMBER && b.tired <= 60 && o.coast <= 60 && b.rest <= 240 && b.by <= NOBODY && b.by_left <= BLAME
         && b.target <= NOBODY && (o.y > 0.0 || !(state is .Playing | .Protected))
     // Without a ball there is nothing to do but wait.
-    if !rolls && (!(state is .Waiting | .Out) || b.left > 0 || o.flying || o.dropping || o.coast > 0) { return .None }
+    if !(keeps is .Body) && (!(state is .Waiting | .Out) || b.left > 0 || o.flying || o.dropping || o.coast > 0) { return .None }
     if o.dropping && !(o.flying && state is .Playing) { return .None }
     if good { .Some(b) } else { .None }
 }

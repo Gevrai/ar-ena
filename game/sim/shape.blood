@@ -35,6 +35,8 @@ pub struct Block {
     pub bounce: f32 = 0.0
     /// The ground only: it curves up to this height in its middle, and balls run down from there.
     pub dome: f32 = 0.0
+    /// The dome runs across the width instead: balls run down towards the two ends of the length only.
+    pub ridge: bool = false
 }
 
 /// A level ring in the air: the middle of its tube, the radius of the circle in the tube's middle, and the tube's own.
@@ -51,6 +53,11 @@ pub struct Ring {
 fn Block.rise(b: Block, out: f32) -> f32 {
     let share = (out / b.shape.hx).max(0.0).min(1.0)
     b.dome * (1.0 - share * share)
+}
+
+/// The height at a place from the block's middle, whose `out` is known too.
+fn Block.rise_at(b: Block, z: f32, out: f32) -> f32 {
+    b.rise(if b.ridge { z.abs() * b.shape.hx / b.shape.hz } else { out })
 }
 
 fn Block.slope(b: Block, out: f32) -> f32 {

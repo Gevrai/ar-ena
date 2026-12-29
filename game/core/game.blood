@@ -309,13 +309,15 @@ fn Game.set_scene(mut g: Game) {
     let show = rules.show
     show(g, mut things)
     let platform = g.platform()
-    if rules.dome > 0.0 { things.push(Thing { kind: DOME, state: 0, shape: platform, x: 0.0, z: 0.0, high: rules.dome, solid: false }) }
+    if rules.dome > 0.0 {
+        things.push(Thing { kind: DOME, state: if rules.ridge { 1 } else { 0 }, shape: platform, x: 0.0, z: 0.0, high: rules.dome, solid: false })
+    }
     if rules.walled { things.push(Thing { kind: BOARDS, state: 0, shape: platform, x: 0.0, z: 0.0, high: g.radius() * 1.5, solid: false }) }
     if g.uses(USES_THROW) && g.throwing().clear > 0.0 {
         things.push(Thing { kind: LINE, state: 0, shape: platform.inset(-g.throwing().clear), x: 0.0, z: 0.0, high: 0.0, solid: false })
     }
     g.blocks.clear()
-    g.blocks.push(sim.Block { shape: platform, dome: rules.dome })
+    g.blocks.push(sim.Block { shape: platform, dome: rules.dome, ridge: rules.ridge })
     g.rings.clear()
     for t in things {
         if t.ring {
@@ -457,7 +459,7 @@ const SKY: f32 = 2.5
 
 /// Puts a ball into the sky over a free place of the lobby, `higher` than usual. Without a free place it waits for one.
 fn Game.drop_in(mut g: Game, i: u64, mut b: Ball, higher: f32) {
-    b.lives = g.feel[LIVES].to_u32()
+    b.lives = g.start_lives()
     b.left = 0
     if !g.has_balls() {
         b.state = .Waiting
@@ -539,14 +541,15 @@ fn Game.line_up(mut g: Game) {
             nature: b.nature,
             held: if person { b.held } else { 0 },
             state: if g.has_balls() { State.Playing } else { State.Waiting },
-            lives: g.feel[LIVES].to_u32(),
+            lives: g.start_lives(),
             score: if g.round > 1 { b.score } else { 0 },
             tie: if g.round > 1 { b.tie } else { 0 },
             team: b.team,
             charging: person && b.charging,
         }
         if !g.has_balls() {
-            g.bodies[i] = sim.Body {}
+            let old = g.bodies[i]
+            g.bodies[i] = sim.Body { sx: if person { old.sx } else { 0.0 }, sz: if person { old.sz } else { 0.0 } }
             continue
         }
         g.bodies[i] = sim.Body {
@@ -575,12 +578,14 @@ pub fn Game.input(mut g: Game, slot: u32, x: f32, z: f32, buttons: u32) {
     let size = sim.length(cx, cz).max(1.0)
     let b = g.balls[slot.to_u64()]
     b.charging = g.uses(USES_THROW) && buttons & CHARGE_BITS != 0
+    if g.uses(USES_STICK) {
+        g.bodies[slot.to_u64()].sx = sim.down(cx / size, sim.STICK_GRID)
+        g.bodies[slot.to_u64()].sz = sim.down(cz / size, sim.STICK_GRID)
+    }
     if !g.has_balls() {
         g.balls[slot.to_u64()] = b
         return
     }
-    g.bodies[slot.to_u64()].sx = sim.down(cx / size, sim.STICK_GRID)
-    g.bodies[slot.to_u64()].sz = sim.down(cz / size, sim.STICK_GRID)
     // During the countdown a press is over before it counts, also when the button stays down.
     let pressed = if g.phase is .Countdown { 0 } else { buttons & ~b.held }
     if pressed & 1 != 0 && g.uses(USES_DASH) { b.want = REMEMBER }
@@ -603,8 +608,9 @@ pub fn Game.tune(mut g: Game, what: u32, value: f32) -> bool {
     g.feel[what.to_u64()] = value
     if what.to_u64() == LIVES && g.phase is .Lobby {
         // The labels in the lobby show what everybody will start with.
+        let lives = g.start_lives()
         for i in 0..SLOTS {
-            if g.balls[i].used { g.balls[i].lives = value.to_u32() }
+            if g.balls[i].used { g.balls[i].lives = lives }
         }
     }
     g.set_scene()

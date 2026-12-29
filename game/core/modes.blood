@@ -48,6 +48,10 @@ pub struct Mode {
     pub walled: bool
     /// The platform curves up to this height in its middle, and balls run down to the edge.
     pub dome: f32
+    /// The dome runs across the width: balls run down towards the two ends only.
+    pub ridge: bool
+    /// The lives everybody starts with, 9 at most.
+    pub lives: fn(Game) -> u32
     /// Throwing, and how loose balls move.
     pub throw: fn(Game) -> Throw
     /// How many options the host can choose from, 0 included.
@@ -103,12 +107,15 @@ pub struct Thing {
     /// whose outer edge is `shape`, a disc.
     pub solid: bool = true
     pub ring: bool = false
+    /// Turned around the upright axis, in radians: its own x axis points along (cos, 0, sin).
+    pub turn: f32 = 0.0
     /// Share of the speed that comes back from its sides; a ring has the loose balls' own.
     pub bounce: f32 = 0.0
 }
 
 /// Kinds of things. A raised place; a loose ball; a ring in the air; something that a player's ball carries or is; the
-/// line nobody may cross to throw; the boards around the platform; the platform's dome; a wall or a paddle.
+/// line nobody may cross to throw; the boards around the platform; the platform's dome (state 1: across the width); a
+/// wall; a goal; a paddle.
 pub const HILL: u32 = 1
 pub const BALL_THING: u32 = 2
 pub const RING: u32 = 3
@@ -117,12 +124,16 @@ pub const LINE: u32 = 5
 pub const BOARDS: u32 = 6
 pub const DOME: u32 = 7
 pub const WALL: u32 = 8
+pub const GOAL: u32 = 9
+pub const PADDLE: u32 = 10
 
 /// Controls.
 pub const USES_STICK: u32 = 1
 pub const USES_DASH: u32 = 2
 pub const USES_JUMP: u32 = 4
 pub const USES_THROW: u32 = 8
+/// Added to `USES_STICK`: the stick steers something of the mode's, and nobody has a ball of their own.
+pub const NO_BALL: u32 = 16
 
 /// A mode's things and the core's own, without the loose balls; and with them.
 pub const MOST_THINGS: u64 = 24
@@ -151,6 +162,8 @@ fn plain(id: u32) -> Mode {
         enough: never,
         walled: false,
         dome: 0.0,
+        ridge: false,
+        lives: usual_lives,
         throw: no_throw,
         options: 1,
         numbers: [UNUSED; 8],
@@ -179,6 +192,8 @@ fn no_throw(_g: Game) -> Throw { Throw {} }
 
 /// Smaller with many players: 1 for 2, 0.84 for 4, 0.71 for 8, 0.59 for 16.
 fn usual_ball(players: u32) -> f32 { std.f32.sqrt(std.f32.sqrt(2.0 / std.num.max(players, 2).to_f32())) }
+
+fn usual_lives(g: Game) -> u32 { g.feel[LIVES].to_u32() }
 
 fn trusts_all(_memo: [u32]) -> bool { true }
 
@@ -222,10 +237,18 @@ pub fn Mode.uses(m: Mode, control: u32) -> bool { m.controls & control != 0 }
 fn Game.uses(g: Game, control: u32) -> bool { g.controls & control != 0 }
 
 /// Has every player a ball of their own on the arena?
-fn Game.has_balls(g: Game) -> bool { g.uses(USES_STICK) }
+fn Game.has_balls(g: Game) -> bool { g.uses(USES_STICK) && !g.uses(NO_BALL) }
+
+/// Is there a stick to keep for a player without a ball?
+fn Game.steers(g: Game) -> bool { g.uses(USES_STICK) && g.uses(NO_BALL) }
 
 /// Number `k` of the mode that is played.
 fn Game.own(g: Game, k: u64) -> f32 { g.tuned[g.mode.to_u64() * MODE_NUMBERS + k] }
+
+fn Game.start_lives(g: Game) -> u32 {
+    let lives = g.rules().lives
+    lives(g)
+}
 
 /// A thing that marks ball `i`: a bomb, a crown, "it". It floats over the ball and belongs to its player.
 fn Game.mark(g: Game, i: u64, state: u32, progress: f32) -> Thing {
