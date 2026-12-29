@@ -121,7 +121,9 @@ pub fn Mesh.sweep(mut m: Mesh, edge: Vec<Station>, profile: Vec<Step>, counts: b
     m.extra = extra
 }
 
-fn Mesh.on(mut m: Mesh, s: Station, p: Step, n: Flat) -> u16 {
+/// One corner of a shape along the edge: the station, the step there and the way out, x beyond the edge and y up. For
+/// what `sweep` can't do, a profile that changes along the way; its faces go as `sweep`'s do.
+pub fn Mesh.on(mut m: Mesh, s: Station, p: Step, n: Flat) -> u16 {
     let off = at(s.ux * p.out, p.y, s.uz * p.out)
     let old = m.material
     m.material = old | FOLLOWS
