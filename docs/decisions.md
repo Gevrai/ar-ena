@@ -117,3 +117,13 @@ decided. Never delete an entry; write a new one that replaces it.
   everybody out.
 - **A colour that is taken** becomes the next free one.
 - **TLS ends in our own front** (`server/front.blood`), since Blood's `http` can't open WebSockets over TLS.
+
+## 2026-12-29 — Playing together on the page (orchestrator, open to the user's veto)
+- **All balls are forecast alike**, the others with their last known joystick. Shown at their last known state instead,
+  they would be 5 to 18 mm away from where hits happen.
+- **Falls, lives and results come only from the server**; hits, dashes, jumps and landings from the forecast, so that
+  they are seen at once.
+- **After a round** everybody drops back into the lobby by itself after 5 s; the result stays readable for 17 s, and
+  the host's button says "Again" as long.
+- **New rooms start with no bots and 3 lives.** Playing against bots works without the server as before.
+- **Lobby walls are soft**: a ball bounces back with half its speed. Falling in the lobby is impossible.

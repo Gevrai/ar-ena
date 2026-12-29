@@ -2,7 +2,7 @@
 
 1. **Tracking demo** (works, being improved): a phone shows a neon arena fixed on the tracker; live metrics reach this server.
 2. **Game** (now): rules and physics in Blood, one phone, joystick, dash, bots, lives.
-3. **Multiplayer** (server side started): the same Blood game on the dedicated server, then inside a host phone (P2P),
+3. **Multiplayer** (through the server: done; phone to phone: next): the same Blood game on the dedicated server, then inside a host phone (P2P),
    lobby, QR.
 4. GitHub Pages and PWA.
 
@@ -163,3 +163,12 @@ arena trembles slightly more. The old up/down lag was real: the tilt ran about 5
 - Text frames and messages over 2 KB count as broken; too many close the connection.
 - Server metrics come as device `server`, mode `server`, once a second while a room is open.
 - `server/play-smoke.mjs` is the load test of games. Run `server/smoke.mjs` only while no game is open.
+
+### State of playing together, 2026-12-29
+Through the server: rooms by code or link, lobby with walls, names and lives over the balls, skins, sizes set by the
+host, forecast of all balls, coming back after a lost connection. Tests: `web/test/room.mjs` and `web/test/lag.mjs`
+(both need `server/run.sh 20032`; the second only measures and takes some minutes).
+Corrections at 24 cm, 95%: own ball under 0.1 mm at 5, 30 and 60 ms each way; with 5% of the data 150 ms late 2.2 mm.
+Weak spots: no message for leaving, so a ball stays 20 s; two tabs with the same place throw each other out; names get
+crowded with 16 balls. Saves of the core are version 4, so page and server go live together.
+Not proven: real wifi, iPhone (Safari may refuse the game connection with our own certificate), weak phones.

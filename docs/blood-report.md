@@ -12,7 +12,7 @@ libraries, what had to be written in another language and why.
 ## Totals
 | Measure | Value |
 |---|---|
-| Lines of Blood in the project (code / tests) | 6,548 / 2,964 (tests include a 404-line picture renderer) |
+| Lines of Blood in the project (code / tests) | 6,719 / 3,438 (tests include a 404-line picture renderer) |
 | Lines of other code (shell, HTML, JavaScript) | about 4,000, of which about 2,000 tests and measuring |
 | Compiler or library bugs met | 0 (13 small gaps, below) |
 
@@ -178,3 +178,16 @@ Gaps:
 
 Pleasant: ownership checks caught every path that left a connection open; messages mostly name the fix; low memory.
 Painful: passing owned connections through state machines, and finding library names.
+
+## 2026-12-29: lobby in the game core (Opus 5.6)
+
+| Measure | Value |
+|---|---|
+| Blood in `game/`, code / tests | 1,610 / 1,433 lines |
+| Worker's time and tokens | 19 min, 164,000 tokens |
+| Failed runs before green | 0 builds, 4 test runs (new checksums, wrong expectations, bots too passive) |
+| Step with 16 balls, before / now | 8.8 / 10.2 microseconds |
+| WebAssembly size | 76,320 bytes, 28,813 gzipped |
+
+No new gaps. The same core now runs in the page and in the server, so the page can forecast what the server will say:
+95% of its corrections of the own ball are under 0.1 mm.
