@@ -9,6 +9,7 @@ pub fn mode_of(id: u32) -> Option<Mode> {
         2 => .Some(bomb())
         3 => .Some(crown())
         6 => .Some(hoops())
+        7 => .Some(petanque())
         _ => .None
     }
 }

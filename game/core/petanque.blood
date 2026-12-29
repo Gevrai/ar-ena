@@ -1,0 +1,369 @@
+namespace game
+
+// Petanque: a small target ball lies in the far part of a long court. Everybody slings one ball from their phone, from
+// behind a line, then the side that is farther from the target throws next, until all balls are used up. The side with
+// the nearest ball gets a point for each of its balls that is nearer than the best of the others. Each round, an "end",
+// is thrown from the other end of the court.
+
+fn petanque() -> Mode {
+    let m = plain(7)
+    m.about = petanque_about
+    m.most = 8
+    m.controls = USES_THROW
+    m.teams = true
+    m.rounds = 6
+    m.ball = petanque_ball
+    m.loose_size = petanque_size
+    m.walled = true
+    m.throw = petanque_throw
+    m.may_stand = petanque_may_stand
+    m.numbers[PETANQUE_GOAL] = Tunable { start: 7.0, least: 1.0, most: 30.0 }
+    m.numbers[PETANQUE_TURN] = Tunable { start: 15.0, least: 5.0, most: 60.0 }
+    m.numbers[PETANQUE_SLOW] = Tunable { start: 1.0, least: 0.5, most: 4.0 }
+    m.numbers[PETANQUE_FAST] = Tunable { start: 7.0, least: 4.0, most: 7.8 }
+    m.numbers[PETANQUE_LIFT] = Tunable { start: 1.2, least: 0.0, most: 2.0 }
+    m.numbers[PETANQUE_DRAG] = Tunable { start: 5.0, least: 1.0, most: 12.0 }
+    m.numbers[PETANQUE_BOUNCE] = Tunable { start: 0.25, least: 0.0, most: 0.8 }
+    m.memo = 8
+    m.trusts = petanque_trusts
+    m.scores = true
+    m.goal = petanque_goal
+    m.begin = petanque_begin
+    m.play = petanque_play
+    m.won = petanque_won
+    m.enough = petanque_enough
+    // Every turn ends by itself.
+    m.longest = 0.0
+    m.left = petanque_left
+    m.show = petanque_show
+    m.wish = petanque_wish
+    m
+}
+
+const PETANQUE_GOAL: u64 = 0
+const PETANQUE_TURN: u64 = 1
+const PETANQUE_SLOW: u64 = 2
+const PETANQUE_FAST: u64 = 3
+const PETANQUE_LIFT: u64 = 4
+const PETANQUE_DRAG: u64 = 5
+const PETANQUE_BOUNCE: u64 = 6
+
+/// Event: who has the nearest ball now; the strength is its distance.
+const PETANQUE_CLOSEST: u32 = 10
+/// Event: an end is over; the slot's side scored, the strength is its points. `NOBODY` and 0 when nobody did.
+const PETANQUE_POINTS: u32 = 11
+/// Event: the target ball was hit, by a ball of this slot or of nobody.
+const PETANQUE_HIT: u32 = 12
+/// Event: this slot's time was up and the throw is lost.
+const PETANQUE_LOST: u32 = 13
+
+/// `memo`: where the target was put (two places on the grid), a number for who opens, the throws of the player whose turn
+/// it is when the turn began, steps of rolling since, whether the end is scored and by whom, and who was nearest (slot + 1).
+const PETANQUE_X: u64 = 0
+const PETANQUE_Z: u64 = 1
+const PETANQUE_OPENS: u64 = 2
+const PETANQUE_THROWS: u64 = 3
+const PETANQUE_ROLL: u64 = 4
+const PETANQUE_DONE: u64 = 5
+const PETANQUE_SCORER: u64 = 6
+const PETANQUE_NEAREST: u64 = 7
+
+/// The target ball's radius as a share of the others'.
+const PETANQUE_TARGET: f32 = 0.6
+/// The line behind which one throws, from the middle towards the thrower's end, in half lengths. The target is put
+/// between `PETANQUE_NEAR` and `PETANQUE_FAR` on the other side: 40 to 55 % of the court from the line.
+const PETANQUE_BACK: f32 = 0.4
+const PETANQUE_NEAR: f32 = 0.4
+const PETANQUE_FAR: f32 = 0.7
+/// Longest wait for balls to lie still, in steps.
+const PETANQUE_PATIENCE: u32 = 600
+/// Distance of a side without a ball in the court.
+const PETANQUE_NONE: f32 = 99.0
+
+fn petanque_about() -> About {
+    About { key: "petanque", name: "Petanque", help: "Sling your balls from behind the line, nearest to the small one. Who is farther away throws next.", long: 3.0, corner: 0.1, theme: "garden" }
+}
+
+fn petanque_ball(players: u32) -> f32 { 0.5 * usual_ball(players) }
+
+fn petanque_size(l: Loose) -> f32 { if l.owner == NOBODY { PETANQUE_TARGET } else { 1.0 } }
+
+/// 1 for the first end and every other one, -1 for those thrown from the other end.
+fn petanque_way(g: Game) -> f32 { if g.round > 0 && g.round % 2 == 0 { -1.0 } else { 1.0 } }
+
+fn petanque_may_stand(g: Game, i: u64) -> bool { g.phones[i].z * petanque_way(g) <= -PETANQUE_BACK * g.long }
+
+/// So many balls a side has in an end: 3 with two sides, 2 with three or four, 1 with more, for each member of the biggest
+/// side, but not more than 16 balls in all where that can be.
+fn petanque_quota(g: Game) -> u32 {
+    let sides: u32 = 0
+    let biggest: u32 = 1
+    let seen: u32 = 0
+    for i in 0..SLOTS {
+        if !g.balls[i].used { continue }
+        let mark = 1u32 << g.side(i)
+        if seen & mark != 0 { continue }
+        seen = seen | mark
+        sides += 1
+        let n: u32 = 0
+        for k in 0..SLOTS {
+            if g.balls[k].used && g.side(k) == g.side(i) { n += 1 }
+        }
+        biggest = std.num.max(biggest, n)
+    }
+    let each: u32 = if sides <= 2 { 3 } else if sides <= 4 { 2 } else { 1 }
+    each = std.num.min(each, std.num.max(16 / std.num.max(sides * biggest, 1), 1))
+    each * biggest
+}
+
+/// Only who has the turn and hasn't thrown yet holds a ball.
+fn petanque_throw(g: Game) -> Throw {
+    let quota = petanque_quota(g)
+    let waits = g.phase is .Play && (g.turn >= NOBODY || g.balls[g.turn.to_u64()].throws != g.memo[PETANQUE_THROWS])
+    Throw {
+        hands: if waits { 0 } else { quota },
+        throws: quota,
+        slow: g.own(PETANQUE_SLOW),
+        fast: g.own(PETANQUE_FAST),
+        charge: 1.0,
+        lift: g.own(PETANQUE_LIFT),
+        // No closed ring: the line is what counts, also over the court. Below 0 is how deep inside one may stand.
+        clear: -1.0,
+        bounce: g.own(PETANQUE_BOUNCE),
+        drag: g.own(PETANQUE_DRAG),
+    }
+}
+
+fn petanque_trusts(memo: [u32]) -> bool {
+    memo[PETANQUE_OPENS] < 16 && memo[PETANQUE_ROLL] <= PETANQUE_PATIENCE && memo[PETANQUE_DONE] <= 1
+        && memo[PETANQUE_SCORER] <= NOBODY && memo[PETANQUE_NEAREST] <= NOBODY
+}
+
+/// Where the target ball is in `loose`.
+fn petanque_target(g: Game) -> Option<u64> {
+    for k in 0..g.loose.len() {
+        if g.loose[k].owner == NOBODY { return .Some(k) }
+    }
+    .None
+}
+
+/// The target ball at rest where it was put at the start of the end.
+fn petanque_put(mut g: Game) {
+    let x = sim.of_word(g.memo[PETANQUE_X], sim.PLACE_GRID).max(-1.0).min(1.0)
+    let z = sim.of_word(g.memo[PETANQUE_Z], sim.PLACE_GRID).max(-LONGEST).min(LONGEST)
+    let high = g.radius() * PETANQUE_TARGET
+    let at: u64 = 0
+    if petanque_target(g) is .Some(k) {
+        at = k
+    } else {
+        let .Some(k) = g.add_ball(NOBODY, x, high, z, 0.0, 0.0, 0.0) else { return }
+        at = k
+    }
+    let o = sim.Body { being: .Solid, x, y: high, z, loose: true }
+    o.settle()
+    g.bodies[SLOTS + at] = o
+    g.loose[at].landed = true
+}
+
+fn petanque_begin(mut g: Game) {
+    let x: f32 = 0.0
+    let z: f32 = 0.5
+    if g.phase is .Countdown {
+        g.memo[PETANQUE_OPENS] = g.draw() >> 28
+        x = g.random() - 0.5
+        z = PETANQUE_NEAR + (PETANQUE_FAR - PETANQUE_NEAR) * g.random()
+    }
+    g.memo[PETANQUE_X] = sim.to_word(x, sim.PLACE_GRID)
+    g.memo[PETANQUE_Z] = sim.to_word(z * g.long * petanque_way(g), sim.PLACE_GRID)
+    petanque_put(mut g)
+}
+
+/// How far ball `k` of `loose` lies from the target.
+fn petanque_gap(g: Game, k: u64) -> f32 {
+    let .Some(t) = petanque_target(g) else { return PETANQUE_NONE }
+    let a = g.bodies[SLOTS + k]
+    let b = g.bodies[SLOTS + t]
+    if !g.platform().holds(a.x, a.z) { return PETANQUE_NONE }
+    sim.length(a.x - b.x, a.z - b.z)
+}
+
+/// The nearest ball of a side, as a place in `loose`; with `other`, of all sides but this one.
+fn petanque_best(g: Game, side: u32, other: bool) -> Option<u64> {
+    let best: Option<u64> = .None
+    let gap = PETANQUE_NONE
+    for k in 0..g.loose.len() {
+        let owner = g.loose[k].owner
+        if owner >= NOBODY || (g.side(owner.to_u64()) == side) == other { continue }
+        let d = petanque_gap(g, k)
+        if d < gap {
+            gap = d
+            best = .Some(k)
+        }
+    }
+    best
+}
+
+/// The nearest ball of all.
+fn petanque_nearest(g: Game) -> Option<u64> { petanque_best(g, NOBODY, true) }
+
+/// Who throws next, or `NOBODY` when all balls are used up. First everybody once, the sides taking turns; then the side
+/// that is farthest, and of it who has thrown least.
+fn petanque_next(g: Game) -> u32 {
+    let quota = petanque_quota(g)
+    let next = NOBODY
+    let least: f32 = 0.0
+    for i in 0..SLOTS {
+        let b = g.balls[i]
+        if !b.used || b.lives == 0 { continue }
+        let side = g.side(i)
+        let used: u32 = 0
+        for k in 0..SLOTS {
+            if g.balls[k].used && g.side(k) == side { used += g.balls[k].throws }
+        }
+        if used >= quota || b.throws >= quota { continue }
+        // The smallest goes: first throws before all others, then by distance, then by throws, then by turns.
+        let rank = (used * 4096 + b.throws * 64 + (i.to_u32() + g.memo[PETANQUE_OPENS]) % 16).to_f32()
+        if b.throws > 0 {
+            let gap = if petanque_best(g, side, false) is .Some(k) { petanque_gap(g, k) } else { PETANQUE_NONE }
+            rank += (100.0 - gap) * 1000000.0
+        }
+        if next == NOBODY || rank < least {
+            next = i.to_u32()
+            least = rank
+        }
+    }
+    next
+}
+
+/// Counts the end: the side of the nearest ball gets a point for each ball nearer than the best of the others.
+fn petanque_score(mut g: Game) {
+    g.memo[PETANQUE_DONE] = 1
+    g.memo[PETANQUE_SCORER] = NOBODY
+    g.turn = NOBODY
+    g.turn_left = 0
+    let points: u32 = 0
+    if petanque_nearest(g) is .Some(first) {
+        let i = g.loose[first].owner.to_u64()
+        let side = g.side(i)
+        let beat = if petanque_best(g, side, true) is .Some(k) { petanque_gap(g, k) } else { PETANQUE_NONE }
+        for k in 0..g.loose.len() {
+            let owner = g.loose[k].owner
+            if owner < NOBODY && g.side(owner.to_u64()) == side && petanque_gap(g, k) < beat { points += 1 }
+        }
+        if points > 0 {
+            g.memo[PETANQUE_SCORER] = i.to_u32()
+            g.award(i, points)
+        }
+    }
+    g.tell(PETANQUE_POINTS, g.memo[PETANQUE_SCORER], NOBODY, points.to_f32())
+}
+
+/// Bots stand behind the line, side by side, and look at the target.
+fn petanque_place(mut g: Game) {
+    let way = petanque_way(g)
+    for i in 0..SLOTS {
+        let b = g.balls[i]
+        if !b.used || b.level == 0 || b.charging || b.charge > 0 { continue }
+        if g.phones[i].age <= 20 && petanque_may_stand(g, i) { continue }
+        let across = i.to_f32() * 0.618
+        let x = (across - std.f32.floor(across)) * 2.0 - 1.0
+        let z = -way * (PETANQUE_BACK * g.long + 0.3 + (i % 3).to_f32() * 0.25)
+        let _ = g.set_phone(i, x, 1.6, z, -x, -1.6, way * g.long * 0.5 - z)
+    }
+}
+
+fn petanque_play(mut g: Game) {
+    // Boards keep in what has landed; a target that left in spite of them is put back.
+    if petanque_target(g) is .Some(k) {
+        let o = g.bodies[SLOTS + k]
+        if o.y < 0.0 && !g.platform().holds(o.x, o.z) { petanque_put(mut g) }
+    } else {
+        petanque_put(mut g)
+    }
+    petanque_place(mut g)
+    for t in g.touches {
+        if t.speed <= 0.1 || t.one < SLOTS || t.other < SLOTS { continue }
+        let one = g.loose[t.one - SLOTS].owner
+        let other = g.loose[t.other - SLOTS].owner
+        if one != NOBODY && other != NOBODY { continue }
+        g.tell(PETANQUE_HIT, if one == NOBODY { other } else { one }, NOBODY, (t.speed / 2.5).min(1.0))
+    }
+    if !(g.phase is .Play) || g.memo[PETANQUE_DONE] == 1 { return }
+    let turn = g.turn
+    if turn < NOBODY && g.balls[turn.to_u64()].throws == g.memo[PETANQUE_THROWS] {
+        if g.turn_left > 0 { return }
+        // Too late counts as a throw.
+        g.balls[turn.to_u64()].throws += 1
+        g.balls[turn.to_u64()].charge = 0
+        g.tell(PETANQUE_LOST, turn, NOBODY, 1.0)
+    }
+    if !g.is_still() && g.memo[PETANQUE_ROLL] < PETANQUE_PATIENCE {
+        g.memo[PETANQUE_ROLL] += 1
+        return
+    }
+    let nearest = if petanque_nearest(g) is .Some(k) { g.loose[k].owner + 1 } else { 0 }
+    if nearest != g.memo[PETANQUE_NEAREST] && nearest > 0 {
+        let gap = if petanque_nearest(g) is .Some(k) { petanque_gap(g, k) } else { 0.0 }
+        g.tell(PETANQUE_CLOSEST, nearest - 1, NOBODY, gap)
+    }
+    g.memo[PETANQUE_NEAREST] = nearest
+    let next = petanque_next(g)
+    if next == NOBODY {
+        petanque_score(mut g)
+        return
+    }
+    g.give_turn(next, g.own(PETANQUE_TURN))
+    g.memo[PETANQUE_THROWS] = g.balls[next.to_u64()].throws
+    g.memo[PETANQUE_ROLL] = 0
+}
+
+fn petanque_goal(g: Game) -> f32 { g.own(PETANQUE_GOAL) }
+
+fn petanque_enough(g: Game) -> bool {
+    let .Some(i) = g.leader() else { return false }
+    g.total(i.to_u64()).to_f32() >= g.own(PETANQUE_GOAL)
+}
+
+fn petanque_won(g: Game) -> Option<u32> {
+    if g.memo[PETANQUE_DONE] == 1 { .Some(g.memo[PETANQUE_SCORER]) } else { .None }
+}
+
+fn petanque_left(g: Game) -> f32 { g.turn_left.to_f32() / 60.0 }
+
+/// The line across the court, flat and no obstacle, and a mark over the nearest ball.
+fn petanque_show(g: Game, mut things: Vec<Thing>) {
+    let line = sim.Shape { hx: g.platform().hx, hz: 0.012, corner: 0.0 }
+    things.push(Thing { kind: WALL, state: 1, shape: line, x: 0.0, z: -petanque_way(g) * PETANQUE_BACK * g.long, high: 0.006, solid: false })
+    if petanque_nearest(g) is .Some(k) { things.push(g.mark(SLOTS + k, 0, 0.0)) }
+}
+
+/// By level: how far off a bot aims, and how often it shoots at the nearest ball of another side.
+const PETANQUE_MISS: [f32; 3] = [0.4, 0.2, 0.07]
+const PETANQUE_SHOOTS: [f32; 3] = [0.1, 0.2, 0.3]
+/// A ball rolls on for about this times the root of the distance, divided by the drag.
+const PETANQUE_RUNS: f32 = 3.5
+
+fn petanque_wish(mut g: Game, i: u64) {
+    // Not at once: a bot takes its time.
+    if !g.may_throw(i) || g.random() >= 0.15 { return }
+    let .Some(t) = petanque_target(g) else { return }
+    let level = (g.balls[i].level - 1).to_u64()
+    let aim = g.bodies[SLOTS + t]
+    let short: f32 = 1.0
+    if petanque_nearest(g) is .Some(k) {
+        if g.side(g.loose[k].owner.to_u64()) != g.side(i) && g.random() < PETANQUE_SHOOTS[level] {
+            aim = g.bodies[SLOTS + k]
+            short = 0.0
+        }
+    }
+    let p = g.phones[i]
+    let dx = aim.x - p.x
+    let dz = aim.z - p.z
+    let far = sim.length(dx, dz).max(0.1)
+    // Landing short of the target, for the rolling; a shot at a ball goes straight there.
+    let back = (short * PETANQUE_RUNS * std.f32.sqrt(far) / g.own(PETANQUE_DRAG)).min(far * 0.6)
+    let off = PETANQUE_MISS[level]
+    let x = aim.x - dx / far * back + (g.random() * 2.0 - 1.0) * off
+    let z = aim.z - dz / far * back + (g.random() * 2.0 - 1.0) * off
+    let _ = g.throw_at(i, x, aim.y, z)
+}
