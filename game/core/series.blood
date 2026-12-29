@@ -27,24 +27,38 @@ pub fn Game.total(g: Game, i: u64) -> u32 {
     sum
 }
 
-/// The best player of the side with the most points; nobody when two sides have the same.
+/// What breaks a tie, of the player's side together.
+fn Game.total_tie(g: Game, i: u64) -> u32 {
+    let sum: u32 = 0
+    for k in 0..SLOTS {
+        if g.balls[k].used && g.side(k) == g.side(i) { sum += g.balls[k].tie }
+    }
+    sum
+}
+
+/// The best player of the side with the most points, between equal ones by `tie`; nobody when two sides have the same of
+/// both.
 pub fn Game.leader(g: Game) -> Option<u32> {
     let best = NOBODY
     let most: u32 = 0
-    let tie = true
+    let most_tie: u32 = 0
+    let even = true
     for i in 0..SLOTS {
         if !g.balls[i].used { continue }
         let total = g.total(i)
         if best < NOBODY && g.side(best.to_u64()) == g.side(i) {
-            if g.balls[i].score > g.balls[best.to_u64()].score { best = i.to_u32() }
+            let b = g.balls[best.to_u64()]
+            if g.balls[i].score > b.score || g.balls[i].score == b.score && g.balls[i].tie > b.tie { best = i.to_u32() }
             continue
         }
-        if total < most { continue }
-        tie = total == most && best < NOBODY || total == 0
+        let second = g.total_tie(i)
+        if total < most || total == most && second < most_tie { continue }
+        even = total == most && second == most_tie && best < NOBODY || total == 0 && second == 0
         most = total
+        most_tie = second
         best = i.to_u32()
     }
-    if tie { .None } else { .Some(best) }
+    if even { .None } else { .Some(best) }
 }
 
 /// How many sides are still in the round.

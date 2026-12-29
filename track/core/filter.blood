@@ -24,6 +24,10 @@ pub struct Smooth {
     /// Focal length as a share of the picture's long side: as estimated, and as the page gives it (0 at first).
     focal: f64
     given: f64
+    /// The last estimate that held for a while, 0 before there is one; and the value on trial since `trial_t`.
+    steady: f64
+    trial: f64
+    trial_t: f64
     doubt: Doubt
     seen: f64
     /// The last time the whole tracker was measured, not only its direction.
@@ -56,6 +60,9 @@ pub fn Smooth.new() -> Smooth {
         delay: DELAY_START,
         focal: 0.0,
         given: 0.0,
+        steady: 0.0,
+        trial: 0.0,
+        trial_t: 0.0,
         doubt: Doubt.new(),
         seen: LONG_AGO,
         clear: LONG_AGO,
@@ -102,10 +109,15 @@ const ODD: f64 = 4.0
 /// How fast delay (s) and lens may change, per root of a second.
 const DELAY_DRIFT: f64 = 0.001
 const LENS_DRIFT: f64 = 0.002
+/// A lens estimate is believed for good when it has stayed within this share for this long (ms) of seeing.
+const HOLD_WITHIN: f64 = 0.03
+const HOLD_TIME: f64 = 1500.0
 /// Longest time to carry the place on without sensors, ms.
 const BLIND_CARRY: f64 = 40.0
 /// The tracker counts as seen for this long, ms.
 const FRESH: f64 = 150.0
+/// For this long after the last clear sight the tracker is also looked for where the sensors expect it, ms.
+const RELOCK: f64 = 2000.0
 /// After this long without the tracker nothing is known about the place any more, ms.
 const LOST: f64 = 500.0
 
@@ -203,6 +215,11 @@ fn Smooth.restart(mut s: Smooth, t: f64, p: Pose, source: Source) {
     s.speed = math.DVec3.ZERO
     s.strange = 0
     s.odd = 0
+    // Back to the lens that held, rather than whatever the last moments made of it.
+    if s.steady > 0.0 {
+        s.focal = s.steady
+        s.doubt.set(LENS, 0.03)
+    }
     for i in 0u64..3 {
         s.doubt.set(i, 0.3)
         s.doubt.set(3 + i, 0.5)
@@ -238,6 +255,9 @@ pub fn Smooth.lens(mut s: Smooth, l: Lens, long: f64) -> Lens {
 
 /// True while the turn and the distance are known well enough to look for a smeared tracker.
 pub fn Smooth.may_follow(s: Smooth, t: f64) -> bool { s.source is .Seen && t - s.seen < 350.0 && t - s.clear < 1500.0 }
+
+/// True while the sensors' guess is still near enough to look around it.
+pub fn Smooth.may_relock(s: Smooth, t: f64) -> bool { s.source is .Seen && t - s.clear < RELOCK }
 
 /// How fast the tracker moves in the picture of time `t`, pixels per ms.
 fn Smooth.sweep(s: Smooth, m: Motions, t: f64, l: Lens) -> math.DVec2 {
@@ -314,10 +334,22 @@ pub fn Smooth.measure(mut s: Smooth, m: Motions, t: f64, sight: Sight, n: u64, e
     let sigma = error.max(MARK_LEAST)
     let weight = 1.0 / (sigma * sigma * (n.to_f64() / MARKS_WORTH).max(1.0))
     s.learn(m, (if clear { sight.humbled(OWN_LENS, OWN_DEPTH) } else { sight }).scaled(weight))
+    if clear { s.try_lens(t) }
     s.seen = t
     if clear { s.clear = t }
     if nothing { return }
     if fresh || gap > FRESH { s.fade_from(m, t, old) }
+}
+
+/// After a clear sight at time `t`: has the lens held long enough to be believed?
+fn Smooth.try_lens(mut s: Smooth, t: f64) {
+    let moved = !(s.trial > 0.0) || (s.focal / s.trial - 1.0).abs() > HOLD_WITHIN || t - s.clear > LOST
+    if moved || !(s.doubt.sigma(LENS) < 0.03) {
+        s.trial = s.focal
+        s.trial_t = t
+    } else if t - s.trial_t >= HOLD_TIME {
+        s.steady = s.focal
+    }
 }
 
 /// The delay known from an earlier time, ms.
@@ -326,9 +358,9 @@ pub fn Smooth.know_delay(mut s: Smooth, delay: f64) {
     s.doubt.set(DELAY, 0.006)
 }
 
-/// The focal length as a share of the picture's long side, or 0 while it isn't known to about 3%.
+/// The focal length as a share of the picture's long side, or 0 while none has held: what a page may keep.
 pub fn Smooth.known_lens(s: Smooth) -> f64 {
-    if s.source is .Seen && s.doubt.sigma(LENS) < 0.03 { s.focal } else { 0.0 }
+    if s.source is .Seen { s.steady } else { 0.0 }
 }
 
 fn Smooth.learn(mut s: Smooth, m: Motions, weighed: Sight) {

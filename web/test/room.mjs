@@ -145,7 +145,7 @@ await test('round', 'start, round, winner on both, back to the lobby, again, som
   await is(a, 2);
   await until('told', async () => /You watch this round/.test(await d.text('small')));
   await shot(d, 'watching');
-  assert.ok(await d.eval(`document.getElementById('pad').classList.contains('off')`));
+  await until('no controls', () => d.eval(`document.getElementById('pad').classList.contains('off')`), 5000);
   // Bo rolls off.
   const off = async p => { const o = await own(p), l = Math.hypot(o[4], o[6]); await press(p, 'down', 100, 700); await press(p, 'move', 100 + 50 * o[4] / l, 700 + 50 * o[6] / l); };
   await off(b);

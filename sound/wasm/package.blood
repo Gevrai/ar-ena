@@ -1,0 +1,6 @@
+Package {
+    name: "sound_wasm"
+    caps: []
+    deps: [Dep { name: "synth" }, Dep { name: "themes" }]
+    ffi: Ffi { symbols: ["snd_*"] }
+}

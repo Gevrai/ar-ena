@@ -1,0 +1,62 @@
+namespace themes
+
+// Stadium: a dull ball, a referee's whistle, a crowd that is filtered noise.
+
+fn stadium() -> Theme {
+    Theme {
+        key: "stadium",
+        ball: synth.Body { tone: [1.0, 1.59, 2.14, 2.92], gain: [1.0, 0.65, 0.35, 0.2], ring: [0.09, 0.06, 0.04, 0.025] },
+        pitch: 330.0,
+        click: 1300.0,
+        snap: 0.8,
+        bell: synth.Body { tone: [1.0, 2.0, 3.0, 4.0], gain: [1.0, 0.6, 0.35, 0.2], ring: [0.2, 0.16, 0.12, 0.08] },
+        tune: 523.0,
+        wave: synth.TRIANGLE,
+        ground: 210.0,
+        roll: 500.0,
+        narrow: 0.6,
+        grains: 250.0,
+        own: stadium_own,
+    }
+}
+
+/// A whistle with a pea in it: the trill comes from the pea.
+fn stadium_whistle(mut s: Vec<synth.Layer>, at: f32, long: f32) {
+    s.push(synth.Layer { at, freq: 2350.0, gain: 0.8, attack: 0.003, hold: long, decay: 0.08, rate: 32.0, wobble: 0.45, bend: 0.025 })
+    s.push(synth.Layer { at, freq: 2680.0, gain: 0.35, attack: 0.004, hold: long, decay: 0.08, rate: 32.0, wobble: 0.6, bend: 0.02 })
+    s.push(synth.Layer { wave: synth.NOISE, at, freq: 2500.0, q: 4.0, gain: 0.15, attack: 0.002, hold: long, decay: 0.08 })
+}
+
+/// Many voices: noise where voices sing, each part swelling at its own pace.
+fn stadium_crowd(mut s: Vec<synth.Layer>, at: f32, rise: f32, long: f32, to: f32) {
+    s.push(synth.Layer { wave: synth.NOISE, at, freq: 520.0, to: 520.0 * to, glide: 0.4, q: 2.0, attack: rise, hold: long * 0.4, decay: long, rate: 5.0, wobble: 0.35 })
+    s.push(synth.Layer { wave: synth.NOISE, at, freq: 1100.0, to: 1100.0 * to, glide: 0.4, q: 2.5, gain: 0.8, attack: rise, hold: long * 0.4, decay: long, rate: 7.3, wobble: 0.4 })
+    s.push(synth.Layer { wave: synth.NOISE, at, freq: 2600.0, q: 1.0, gain: 0.3, attack: rise, hold: long * 0.3, decay: long * 0.8, rate: 11.0, wobble: 0.5 })
+}
+
+fn stadium_own(sound: u32, mut s: Vec<synth.Layer>) -> bool {
+    match sound {
+        8 => { stadium_whistle(mut s, 0.0, 0.45) }
+        9 => {
+            stadium_crowd(mut s, 0.0, 0.15, 1.2, 1.25)
+            stadium_whistle(mut s, 0.0, 0.14)
+            stadium_whistle(mut s, 0.28, 0.14)
+            stadium_whistle(mut s, 0.56, 0.45)
+        }
+        // A long "oooh", going down.
+        10 => {
+            synth.puff(mut s, 0.0, 0.2, 900.0, 1.0, 0.03)
+            stadium_crowd(mut s, 0.0, 0.004, 1.1, 0.65)
+        }
+        20 => {
+            synth.strike(mut s, stadium().ball, 250.0, 0.0, 0.8)
+            stadium_crowd(mut s, 0.0, 0.2, 1.5, 1.3)
+        }
+        22 => {
+            stadium_whistle(mut s, 0.0, 0.06)
+            stadium_whistle(mut s, 0.13, 0.12)
+        }
+        _ => return false,
+    }
+    true
+}

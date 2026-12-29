@@ -501,7 +501,7 @@ const flat2 = async (b, srv) => {
         ms.length = 0;
         for (; i < 60; i++) { v = g.view(i * 66); g.events().forEach(e => a.event(e, i * 66)); view.frame(i * 66); gl.finish(); await new Promise(r => setTimeout(r)); }
         gl.finish(); ms.sort((x, y) => x - y);
-        window.__drawn = [ms[30], ms[57], a.calls, a.triangles, gl.getError()];
+        const r = [ms[30], ms[57], a.calls, a.triangles, gl.getError()]; gl.getExtension('WEBGL_lose_context').loseContext(); window.__drawn = r;
       })().catch(e => { window.__drawn = [String(e)]; })`.replace('LEVEL', level));
       const r = await until('60 pictures', () => p.eval('__drawn'), 60000);
       console.log(`     ${n} balls, level ${level}: median ${r[0].toFixed(2)} ms, 95% ${r[1].toFixed(2)} ms of JavaScript for drawing, ${r[2]} calls, ${Math.round(r[3])} triangles`);

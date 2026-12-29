@@ -1,0 +1,39 @@
+namespace themes
+
+// Neon: soft electronic tones.
+
+fn neon() -> Theme {
+    Theme {
+        key: "neon",
+        ball: synth.Body { tone: [1.0, 2.0, 3.0, 5.0], gain: [1.0, 0.3, 0.14, 0.06], ring: [0.16, 0.1, 0.06, 0.03] },
+        pitch: 520.0,
+        click: 3000.0,
+        snap: 0.15,
+        bell: synth.Body { tone: [1.0, 1.005, 2.0, 4.0], gain: [1.0, 0.7, 0.25, 0.08], ring: [0.3, 0.3, 0.16, 0.07] },
+        tune: 622.0,
+        wave: synth.TRIANGLE,
+        air: 2200.0,
+        roll: 1300.0,
+        narrow: 4.0,
+        hum: 196.0,
+        own: neon_own,
+    }
+}
+
+fn neon_own(sound: u32, mut s: Vec<synth.Layer>) -> bool {
+    match sound {
+        1 => {
+            s.push(synth.Layer { freq: 660.0, to: 330.0, glide: 0.04, fm: 3.0, ratio: 1.5, decay: 0.16 })
+            synth.note(mut s, synth.TRIANGLE, 0.0, 1320.0, 0.35, 0.08)
+        }
+        2 => {
+            s.push(synth.Layer { freq: 440.0, to: 180.0, glide: 0.05, fm: 1.5, ratio: 0.5, decay: 0.18 })
+        }
+        4 => {
+            synth.slide(mut s, synth.BUZZ, 0.0, 220.0, 880.0, 0.35, 0.2)
+            s.push(synth.Layer { wave: synth.NOISE, freq: 800.0, to: 4000.0, glide: 0.1, q: 3.0, gain: 0.6, attack: 0.004, decay: 0.24 })
+        }
+        _ => return false,
+    }
+    true
+}
