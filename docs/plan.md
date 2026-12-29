@@ -313,7 +313,7 @@ Three parts are built side by side. What stands here is fixed; whoever needs it 
 `gm_about(mode: u32, out: [u8]) -> u32`: length of a JSON text (0: no such mode, or no room):
 `{"mode":1,"key":"hill","name":"King of the hill","help":"one or two short sentences","least":2,"most":16,
 "options":["The hill moves"],"controls":["stick","dash","jump"],"score":"lives|seconds|points","teams":false,
-"rounds":1,"long":1.0,"corner":1.0,"theme":"volcano","trial":false}`. `long` and `corner` are the shape it likes best, and
+"rounds":1,"long":1.0,"corner":1.0,"theme":"neon","trial":false}`. `long` and `corner` are the shape it likes best, and
 `rounds` is 0 where every player has a turn. The page and the room show and allow what stands there and name no minigame
 themselves, except in the one page module that a minigame may have.
 - **Ball size** belongs to the minigame, as a share of `BALL`, smaller with many players. The page takes it from `gm_view` 5.
