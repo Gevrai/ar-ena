@@ -85,6 +85,10 @@ pub struct Room {
     priv y_cm: f64
     priv scale: f64
     priv corners: f64
+    /// Degrees clockwise by which the pages turn the arena on the table; the core knows nothing of it.
+    priv rotation: f64
+    /// How the marker lies to magnetic north, told once, for the phones that placed the arena by hand.
+    priv north: Option<f64>
     /// The size and the corners follow the minigame until the host sets them.
     priv own_size: bool
     priv own_corners: bool
@@ -120,6 +124,8 @@ pub fn Room.new(code: str, seed: u32) -> Room {
         y_cm: USUAL_WIDTH,
         scale: 1.0,
         corners: 1.0,
+        rotation: 0.0,
+        north: .None,
         own_size: true,
         own_corners: true,
         reshaped: true,
@@ -399,6 +405,7 @@ priv fn hear_wish(mut r: Room, slot: u64, wish: Wish) {
     }
     if whole(wish.pattern, 0, 15) is .Some(p) { r.seats[slot].pattern = p }
     if whole(wish.team, 0, 2) is .Some(team) { hear_team(mut r, slot, wish, team) }
+    if r.north is .None { r.north = within(wish.north, 0.0, 360.0) }
     r.news = true
     if r.host != slot.to_i32() { return }
     // During a minigame of a night this would give it up: that is what `skip` is for.
@@ -416,9 +423,11 @@ priv fn hear_wish(mut r: Room, slot: u64, wish: Wish) {
     if wish.own_size is .Some(true) {
         r.own_size = true
         r.own_corners = true
+        r.rotation = 0.0
         fit_size(mut r)
     }
     set_size(mut r, wish)
+    if within(wish.rotation, 0.0, 360.0) is .Some(v) { r.rotation = v }
     if within(wish.tag_mm, 20.0, 200.0) is .Some(v) { r.tag_mm = v }
     if whole(wish.bots, 0, 15) is .Some(n) { r.bots = n }
     if whole(wish.bot_level, 1, 3) is .Some(n) { r.bot_level = n }
@@ -510,6 +519,8 @@ priv fn listing(r: Room) -> Vec<u8> {
         y_cm: r.y_cm,
         scale: r.scale,
         corners: r.corners,
+        rotation: r.rotation,
+        north: r.north,
         own_size: r.own_size,
         own_corners: r.own_corners,
         tag_mm: r.tag_mm,

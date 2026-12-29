@@ -1,0 +1,155 @@
+namespace track
+
+/// A phone over a table. Its camera looks to `heading` and `down` (degrees), and is rolled by `roll` in the hand.
+@derive(Copy)
+struct Held {
+    heading: f64
+    down: f64
+    roll: f64 = 0.0
+    /// The screen's angle.
+    angle: f64 = 0.0
+}
+
+/// From camera axes to the Earth's.
+priv fn Held.camera(h: Held) -> math.DQuat {
+    let up = quat_of(math.DVec3 { x: 0.0, y: 0.0, z: 0.0 - h.heading * DEGREE })
+    let tilt = quat_of(math.DVec3 { x: (90.0 - h.down) * DEGREE, y: 0.0, z: 0.0 })
+    up.mul(tilt).mul(quat_of(math.DVec3 { x: 0.0, y: 0.0, z: h.roll * DEGREE }))
+}
+
+priv fn Held.phone(h: Held) -> math.DQuat { h.camera().mul(quat_of(math.DVec3 { x: 0.0, y: 0.0, z: h.angle * DEGREE })) }
+
+/// alpha, beta, gamma of an attitude, as in the W3C's text.
+priv fn angles_of(q: math.DQuat) -> (f32, f32, f32) {
+    let y = q.mul_vec3(math.DVec3.Y)
+    let x = q.mul_vec3(math.DVec3.X)
+    let z = q.mul_vec3(math.DVec3.Z)
+    let beta = std.f64.atan2(y.z, (y.x * y.x + y.y * y.y).sqrt())
+    if x.z * x.z + z.z * z.z < 1e-12 {
+        return ((std.f64.atan2(x.y, x.x) / DEGREE).to_f32(), (beta / DEGREE).to_f32(), 0.0)
+    }
+    let gamma = std.f64.atan2(0.0 - x.z, z.z)
+    let alpha = std.f64.atan2(0.0 - y.x, y.y)
+    ((alpha / DEGREE).to_f32(), (beta / DEGREE).to_f32(), (gamma / DEGREE).to_f32())
+}
+
+/// The table's axes in the camera, its far side to `heading`.
+priv fn table_at(h: Held, heading: f64) -> Vec<f32> {
+    let back = h.camera().conjugate()
+    let a = heading * DEGREE
+    let far = back.mul_vec3(math.DVec3 { x: a.sin(), y: a.cos(), z: 0.0 })
+    let up = back.mul_vec3(math.DVec3 { x: 0.0, y: 0.0, z: 1.0 })
+    let view = Vec.filled<f32>(16, 0.0)
+    view[4] = up.x.to_f32()
+    view[5] = up.y.to_f32()
+    view[6] = up.z.to_f32()
+    view[8] = 0.0 - far.x.to_f32()
+    view[9] = 0.0 - far.y.to_f32()
+    view[10] = 0.0 - far.z.to_f32()
+    view
+}
+
+/// What makes a reading: 0 Android, 1 Android without the second opinion, 2 iPhone.
+priv fn read_in(mut list: Vec<f32>, h: Held, kind: u32, wrong: f64) {
+    let q = h.phone()
+    let (a, b, c) = angles_of(quat_of(math.DVec3 { x: 0.0, y: 0.0, z: wrong * DEGREE }).mul(q))
+    // The fixed direction of the second opinion is any.
+    let (d, e, f) = angles_of(quat_of(math.DVec3 { x: 0.0, y: 0.0, z: 1.234 }).mul(q))
+    let top = q.mul_vec3(math.DVec3.Y)
+    let heading = std.f64.atan2(top.x, top.y) / DEGREE - wrong
+    for v in if kind == 2 { [NAN, NAN, NAN, (heading + 720.0).rem_euclid(360.0).to_f32()] } else { [a, b, c, NAN] } {
+        list.push(v)
+    }
+    for v in if kind == 1 { [NAN, NAN, NAN] } else { [d, e, f] } {
+        list.push(v)
+    }
+}
+
+priv fn apart(a: f64, b: f64) -> f64 { wrapped((a - b) * DEGREE).abs() / DEGREE }
+
+test "the heading of the table is found however the phone is held, also across 360" {
+    let out: [f32; 3] = [0.0; 3]
+    for kind in [0u32, 1, 2] {
+        for heading in [0.0f64, 1.0, 90.0, 179.5, 200.0, 359.0] {
+            // Upright, at a slant, steep, flat; rolled in the hand; the screen turned to every side.
+            for down in [10.0f64, 45.0, 80.0, 89.9] {
+                for (roll, angle) in [(0.0f64, 0.0f64), (25.0, 0.0), (0.0, 90.0), (0.0, 270.0), (-20.0, 90.0), (0.0, 180.0)] {
+                    let list: Vec<f32> = []
+                    // The hand turns a little meanwhile, where that can be told from the compass.
+                    for i in 0u64..12 {
+                        let sway = if kind == 1 { 0.0 } else { 11.0 - i.to_f64() }
+                        read_in(mut list, Held { heading: heading + sway, down, roll, angle }, kind, 0.0)
+                    }
+                    let h = Held { heading, down, roll, angle }
+                    for far in [heading, 33.0f64] {
+                        assert bearing(list, table_at(h, far), angle, mut out)
+                        assert apart(out[0].to_f64(), far) < 0.1
+                        assert out[1] < 0.1 && out[2] == 12.0
+                        // A browser that says the screen's angle the wrong way round.
+                        if down < 50.0 {
+                            assert bearing(list, table_at(h, far), angle + 180.0, mut out)
+                            assert apart(out[0].to_f64(), far) < 0.1
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "trembling readings are averaged; a compass that doesn't turn with the phone isn't believed" {
+    let out: [f32; 3] = [0.0; 3]
+    let h = Held { heading: 359.0, down: 50.0 }
+    for kind in [0u32, 1, 2] {
+        let list: Vec<f32> = []
+        for i in 0u64..20 {
+            read_in(mut list, h, kind, if i % 2 == 0 { 4.0 } else { -4.0 })
+        }
+        assert bearing(list, table_at(h, 2.0), 0.0, mut out)
+        assert apart(out[0].to_f64(), 2.0) < 0.1 && (out[1] - 4.0).abs() < 0.1
+    }
+    for kind in [0u32, 2] {
+        // Turned by 80 degrees, and the compass followed by half of it.
+        let list: Vec<f32> = []
+        for i in 0u64..20 {
+            let turned = i.to_f64() * 4.0
+            read_in(mut list, Held { heading: turned, down: 50.0 }, kind, turned * 0.5)
+        }
+        assert !bearing(list, table_at(Held { heading: 76.0, down: 50.0 }, 0.0), 0.0, mut out)
+        assert out[1] > 9.0
+    }
+}
+
+test "a compass that is missing or talks nonsense says so" {
+    let out: [f32; 3] = [0.0; 3]
+    let h = Held { heading: 40.0, down: 50.0 }
+    let view = table_at(h, 40.0)
+    let good: Vec<f32> = []
+    for _ in 0u64..12 {
+        read_in(mut good, h, 0, 0.0)
+    }
+    assert bearing(good, view, 0.0, mut out)
+    let none: Vec<f32> = []
+    assert !bearing(none, view, 0.0, mut out)
+    assert !bearing(good[..21], view, 0.0, mut out)
+    assert !bearing(good, good[..15], 0.0, mut out)
+    assert trk_bearing(good, view, NAN, mut out) == 0
+    let short: [f32; 2] = [0.0; 2]
+    assert trk_bearing(good, view, 0.0, mut short) == 0
+    // A table that leans, or stands on nothing.
+    assert !bearing(good, Vec.filled<f32>(16, NAN), 0.0, mut out)
+    assert !bearing(good, Vec.filled<f32>(16, 0.0), 0.0, mut out)
+    for x in [NAN, std.f32.INFINITY, 1e30, -1.0] {
+        let bad = Vec.filled<f32>(84, x)
+        let _ = bearing(bad, view, 0.0, mut out)
+        assert std.f32.is_finite(out[0]) && std.f32.is_finite(out[1])
+        // No compass, only the turning.
+        let deaf = good.clone()
+        for i in 0u64..12 {
+            for k in 0u64..4 {
+                deaf[i * READING + k] = NAN
+            }
+        }
+        assert !bearing(deaf, view, 0.0, mut out) && out[2] == 0.0
+    }
+}

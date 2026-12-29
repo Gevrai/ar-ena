@@ -10,7 +10,7 @@ const fail = (why) => { console.error(`${file}: ${why}`); process.exit(1) }
 
 if (WebAssembly.Module.imports(module).length) fail('has imports')
 const names = WebAssembly.Module.exports(module).map((e) => e.name)
-for (const name of ['trk_open', 'trk_close', 'trk_tag_bits', 'trk_imu', 'trk_frame', 'trk_pose', 'trk_place',
+for (const name of ['trk_open', 'trk_close', 'trk_tag_bits', 'trk_imu', 'trk_frame', 'trk_pose', 'trk_place', 'trk_bearing',
   'blood_alloc', 'blood_free', 'memory']) {
   if (!names.includes(name)) fail(`lacks the export ${name}`)
 }

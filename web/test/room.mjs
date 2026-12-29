@@ -241,7 +241,7 @@ await test('refused', 'no such game, full, other version, no server: plain words
   for (let i = 0; i < 15; i++) {
     const w = new WebSocket(`wss://localhost:${PORT}/api/play?room=${c}`);
     others.push(w);
-    await new Promise((ok, no) => { w.onopen = () => { w.send(Buffer.concat([Buffer.of(1), Buffer.from(JSON.stringify({ v: 3, name: ['Ω' + i, 'محمد', '名前が長い人ですよ', 'WWWWWWWWWWWWWWWW'][i % 4], color: i, pattern: i, token: '' }))])); ok(); }; w.onerror = no; });
+    await new Promise((ok, no) => { w.onopen = () => { w.send(Buffer.concat([Buffer.of(1), Buffer.from(JSON.stringify({ v: 4, name: ['Ω' + i, 'محمد', '名前が長い人ですよ', 'WWWWWWWWWWWWWWWW'][i % 4], color: i, pattern: i, token: '' }))])); ok(); }; w.onerror = no; });
   }
   await until('16', async () => (await count(a)) === '16');
   await sleep(1500);

@@ -62,3 +62,8 @@ pub fn trk_value(h: u64, what: u32) -> f32 {
     let _ = std.hot.try_box_put(h, move k)
     v
 }
+
+@export("trk_bearing")
+pub fn trk_bearing(readings: [f32], view: [f32], angle: f32, mut out: [f32]) -> u32 {
+    if bearing(readings, view, angle.to_f64(), mut out) { 1 } else { 0 }
+}

@@ -1,0 +1,100 @@
+namespace track
+
+// Which way an arena points, from the phone's compass. Only turns, no places: used once, when the arena is placed.
+
+/// Values of one reading: alpha, beta, gamma against the Earth; the heading of the phone's upper edge; alpha, beta, gamma
+/// against any fixed direction. All in degrees as browsers give them, NaN where missing.
+pub const READING: u64 = 7
+/// Fewer readings than this say nothing.
+const FEWEST: u64 = 5
+/// Readings that differ more than this (degrees, root mean square) aren't believed.
+const MOST_SPREAD: f64 = 8.0
+/// The table's up and the sensors' up must agree at least this well (cosine).
+const LEVEL: f64 = 0.8
+const DEGREE: f64 = std.f64.PI / 180.0
+
+/// Turns the phone's axes (x right, y to its upper edge, z out of the screen) into the Earth's: x east, y north, z up.
+/// The order of the turns is the one of the browsers' deviceorientation.
+fn attitude(alpha: f64, beta: f64, gamma: f64) -> math.DQuat {
+    let z = quat_of(math.DVec3 { x: 0.0, y: 0.0, z: alpha * DEGREE })
+    let x = quat_of(math.DVec3 { x: beta * DEGREE, y: 0.0, z: 0.0 })
+    let y = quat_of(math.DVec3 { x: 0.0, y: gamma * DEGREE, z: 0.0 })
+    z.mul(x).mul(y).normalize_or_identity()
+}
+
+fn attitude_at(readings: [f32], at: u64) -> Option<math.DQuat> {
+    let (a, b, c) = (readings[at].to_f64(), readings[at + 1].to_f64(), readings[at + 2].to_f64())
+    if !(a.abs() <= 720.0 && b.abs() <= 720.0 && c.abs() <= 720.0) { return .None }
+    .Some(attitude(a, b, c))
+}
+
+/// An angle as the nearest one to 0, in radians.
+fn wrapped(a: f64) -> f64 { std.f64.atan2(a.sin(), a.cos()) }
+
+/// How far the Earth's north is turned (counter-clockwise from above) from the fixed direction of `still`, by reading `i`.
+fn offset_of(readings: [f32], i: u64, still: math.DQuat) -> Option<f64> {
+    let at = i * READING
+    if attitude_at(readings, at) is .Some(true_one) {
+        let q = true_one.mul(still.conjugate())
+        // What remains must be a turn around the vertical.
+        if q.z * q.z + q.w * q.w < 0.9 { return .None }
+        return .Some(2.0 * std.f64.atan2(q.z, q.w))
+    }
+    let heading = readings[at + 3].to_f64()
+    if !(heading >= 0.0 && heading <= 360.0) { return .None }
+    // The upper edge has no heading while it points to the sky or the ground.
+    let top = still.mul_vec3(math.DVec3.Y)
+    if top.x * top.x + top.y * top.y < 0.02 { return .None }
+    .Some(0.0 - heading * DEGREE - std.f64.atan2(0.0 - top.x, top.y))
+}
+
+/// The heading of the table's far side (its -z), clockwise from magnetic north. `readings`: the last moments, oldest first;
+/// `view`: the table as the camera sees it now; `angle`: how far the screen is turned from the upright phone, degrees.
+/// `out`: the heading, how much the readings disagree (degrees), how many were used. False where it isn't to be believed.
+pub fn bearing(readings: [f32], view: [f32], angle: f64, mut out: [f32]) -> bool {
+    let n = readings.len() / READING
+    if n == 0 || view.len() < 16 || out.len() < 3 || !(angle.abs() <= 720.0) { return false }
+    out[0] = 0.0
+    out[1] = 0.0
+    out[2] = 0.0
+    let last = (n - 1) * READING
+    // Without a second opinion on the turning, the phone counts as held still.
+    let own = attitude_at(readings, last + 4)
+    let best = if own is .Some(_) { own } else { attitude_at(readings, last) }
+    let .Some(now) = best else { return false }
+    let (s, c, used) = (0.0f64, 0.0f64, 0u64)
+    let list: Vec<f64> = []
+    for i in 0..n {
+        let still: Option<math.DQuat> = if own is .Some(_) { attitude_at(readings, i * READING + 4) } else { .Some(now) }
+        let .Some(q) = still else { continue }
+        let .Some(o) = offset_of(readings, i, q) else { continue }
+        s += o.sin()
+        c += o.cos()
+        used += 1
+        list.push(o)
+    }
+    if used == 0 { return false }
+    let mean = std.f64.atan2(s, c)
+    let sum = 0.0f64
+    for o in list {
+        let d = wrapped(o - mean)
+        sum += d * d
+    }
+    let spread = (sum / used.to_f64()).sqrt() / DEGREE
+    out[1] = spread.to_f32()
+    out[2] = used.to_f32()
+    let earth = quat_of(math.DVec3 { x: 0.0, y: 0.0, z: mean }).mul(now)
+    let up = math.DVec3 { x: view[4].to_f64(), y: view[5].to_f64(), z: view[6].to_f64() }
+    let far = math.DVec3 { x: view[8].to_f64(), y: view[9].to_f64(), z: view[10].to_f64() }.neg()
+    if !up.is_finite() || !far.is_finite() { return false }
+    // The camera's axes are the screen's. A few browsers say its angle the wrong way round (web/js/motion.js).
+    for turn in [angle, angle + 180.0] {
+        let to_earth = earth.mul(quat_of(math.DVec3 { x: 0.0, y: 0.0, z: 0.0 - turn * DEGREE }))
+        if to_earth.mul_vec3(up).z < LEVEL { continue }
+        let f = to_earth.mul_vec3(far)
+        let heading = std.f64.atan2(f.x, f.y) / DEGREE
+        out[0] = (if heading < 0.0 { heading + 360.0 } else { heading }).to_f32()
+        return used >= FEWEST && spread <= MOST_SPREAD
+    }
+    false
+}
