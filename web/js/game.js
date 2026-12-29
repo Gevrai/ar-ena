@@ -4,7 +4,7 @@
 // What the screen (play.js) needs from any source of the game, be it this one, a server or a host phone:
 //   me                  own slot
 //   canPause            false where others play on
-//   input(x, z, bits)   what the player wants, in table axes, length up to 1; bits: DASH_BIT, JUMP_BIT, on the press, and
+//   input(x, z, bits)   what the player wants, in table axes, length up to 1; bits: DASH_BIT (or hit), JUMP_BIT, on the press, and
 //                       CHARGE_BIT as long as the button is held
 //   place(p)            where this phone is and looks, six numbers in the arena's unit; not called while that isn't sure. For
 //                       who throws four more: how the phone is held (gm_hold)
@@ -24,8 +24,8 @@ export const PLACE = 6, HELD = 10; // numbers for a phone, and with how it is he
 export const HILL = 1, LOOSE = 2, RING = 3, MARK = 4, LINE = 5, BOARDS = 6, DOME = 7, WALL = 8; // kinds of things
 export const LOBBY = 0, COUNTDOWN = 1, PLAY = 2, OVER = 3;
 export const OUT = 0, PLAYING = 1, FALLING = 2, WAITING = 3, PROTECTED = 4;
-export const HIT = 1, DASH = 2, FALL = 3, BACK = 4, GONE = 5, WON = 6, START = 7, JUMP = 8, LAND = 9, THROWN = 30, TURN = 31, ROUND = 32, MISS = 33;
-export const DASH_BIT = 1, JUMP_BIT = 2, CHARGE_BIT = 4, PRESSES = DASH_BIT | JUMP_BIT, JUMP_SPEED = 18; // the last one is a number for gm_tune
+export const HIT = 1, DASH = 2, FALL = 3, BACK = 4, GONE = 5, WON = 6, START = 7, JUMP = 8, LAND = 9, THROWN = 30, TURN = 31, ROUND = 32, STRIKE = 33, MISS = 34;
+export const DASH_BIT = 1 /* the hit button, too */, JUMP_BIT = 2, CHARGE_BIT = 4, PRESSES = DASH_BIT | JUMP_BIT, JUMP_SPEED = 18; // the last one is a number for gm_tune
 
 const URL_WASM = new URL('../wasm/game.wasm', import.meta.url);
 export const STEP = 1 / 60;
