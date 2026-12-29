@@ -315,21 +315,28 @@ const flat2 = async (b, srv) => {
     // Small circles of the thumb keep the ball on the platform: towards the middle.
     const inwards = async () => { const { v } = await state(p), l = Math.hypot(v[20], v[22]) || 1; await f.move(1, 100 - 50 * v[20] / l, 700 - 50 * v[22] / l); };
     await f.down(1, 100, 700);
-    await can(); await inwards();
-    await poke('dashButton');
-    await gets('dash', [3, 2]);
     const at = share => p.eval(`new Promise(done => { const go = () => { if (__gm.view[30] >= ${share} && __gm.view[30] < 1) { const r = document.getElementById('dashButton').getBoundingClientRect(), o = { clientX: r.x + 50, clientY: r.y + 50, pointerId: 78 }, d = document.getElementById('pad');
       d.dispatchEvent(new PointerEvent('pointerdown', o)); d.dispatchEvent(new PointerEvent('pointerup', o)); done(__gm.view[30]); } else requestAnimationFrame(go); }; go(); })`);
     const seen = async () => (await state(p)).v[30];
-    await until('it rests', async () => (await seen()) < 0.5);
-    await inwards();
-    const press = await at(0.95);
-    await gets(`the early press at ${press}`, [3, 3]);
-    await until('it rests', async () => (await seen()) < 0.4);
-    await at(0.4);
-    await until('ready', async () => (await seen()) >= 1);
-    await sleep(300);
-    await gets('a press far too early is forgotten', [3, 3]);
+    // A fall or the bot can spoil a try (coming back makes the dash ready at once), so there are a few.
+    for (let tries = 1; ; tries++) {
+      try {
+        await can(); await inwards();
+        const [j, n] = await count();
+        await poke('dashButton');
+        await gets('dash', [j, n + 1]);
+        await until('it rests', async () => (await seen()) < 0.5, 1500);
+        await inwards();
+        const press = await at(0.95);
+        await gets(`the early press at ${press}`, [j, n + 2]);
+        await until('it rests', async () => (await seen()) < 0.4, 1500);
+        await at(0.4);
+        await until('ready', async () => (await seen()) >= 1);
+        await sleep(300);
+        await gets('a press far too early is forgotten', [j, n + 2]);
+        break;
+      } catch (e) { if (tries === 4) throw e; }
+    }
     // Heavy after coming back: the clock runs. Then left-handed and landscape.
     await f.move(1, 100, 500);
     await until('coming back', async () => (await state(p)).v[19] === 4, 20000);
