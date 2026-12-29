@@ -26,7 +26,7 @@ const FADE = 90;        // ms in which a difference fades to 37 %
 const SAME = 20;        // steps apart that two reports of the same event can be
 const SAMPLES = 6;      // states that settle how far ahead to run
 const PACE = 100;       // ms between two sizes while a slider moves
-const SIZES = ['x_cm', 'y_cm', 'scale', 'corners', 'tag_mm'];
+const SIZES = ['x_cm', 'y_cm', 'scale', 'corners', 'rotation', 'tag_mm'];
 const FORESEEN = [HIT, DASH, BACK, JUMP, LAND, STRIKE, MISS];
 const now = () => performance.now();
 const middle = a => a.sort((x, y) => x - y)[a.length >> 1];

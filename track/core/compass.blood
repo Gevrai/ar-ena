@@ -6,7 +6,7 @@ namespace track
 /// against any fixed direction. All in degrees as browsers give them, NaN where missing.
 pub const READING: u64 = 7
 /// Fewer readings than this say nothing.
-const FEWEST: u64 = 5
+const FEWEST: u64 = 3
 /// Readings that differ more than this (degrees, root mean square) aren't believed.
 const MOST_SPREAD: f64 = 8.0
 /// The table's up and the sensors' up must agree at least this well (cosine).

@@ -277,7 +277,8 @@ const together = async (a, b, name) => {
   await until('sumo', async () => (await b.text('gameName')) === 'Sumo');
   assert.ok((await facts(b)).startsWith('Arena 24 x 60 cm'));
   // Wider than long, over the server: both phones turn it, and the scale arrives too.
-  await tab(a, 'arena'); await set(a, 'arenaX', 90); await set(a, 'arenaScale', 125);
+  await tab(a, 'arena'); await set(a, 'arenaX', 90); await set(a, 'arenaScale', 125); await set(a, 'arenaTurn', 88);
+  await until('turned at the guest', async () => (await facts(b)).startsWith('Arena 90 x 60 cm, scale 125%, turned by 90°'));
   await until('90 x 60 at the guest', async () => (await facts(b)).startsWith('Arena 90 x 60 cm, scale 125%') && Math.abs((await view(b))[8] - 3) < 0.01 && Math.abs((await view(b))[4] - 2) < 0.01);
   await sleep(500); await shot(a, name + '-turned'); await shot(b, name + '-turned-guest');
   await tab(a, 'arena'); await a.click('arenaOwn');

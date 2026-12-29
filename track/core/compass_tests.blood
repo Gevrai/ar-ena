@@ -131,7 +131,7 @@ test "a compass that is missing or talks nonsense says so" {
     assert bearing(good, view, 0.0, mut out)
     let none: Vec<f32> = []
     assert !bearing(none, view, 0.0, mut out)
-    assert !bearing(good[..21], view, 0.0, mut out)
+    assert !bearing(good[..14], view, 0.0, mut out)
     assert !bearing(good, good[..15], 0.0, mut out)
     assert trk_bearing(good, view, NAN, mut out) == 0
     let short: [f32; 2] = [0.0; 2]

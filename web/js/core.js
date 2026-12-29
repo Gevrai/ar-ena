@@ -5,6 +5,7 @@ const URL_WASM = new URL('../wasm/track.wasm', import.meta.url);
 // Numbers for trk_hint and trk_value. SMEARED as a hint: 1 to follow a tracker blurred by fast moves.
 export const DELAY = 0, SMEARED = 1;
 const DELAY_ERROR = 1;
+const READINGS = 7 * 40; // values of the compass that go in at once
 
 export class Core {
   static async load() {
@@ -19,6 +20,7 @@ export class Core {
     if (x.__wasm_call_ctors) x.__wasm_call_ctors();
     this.outPtr = this.alloc(32 * 4);
     this.viewPtr = this.alloc(16 * 4);
+    this.readingsPtr = this.alloc(READINGS * 4);
     this.grayPtr = 0;
     this.graySize = 0;
     this.hints = {};
@@ -86,6 +88,15 @@ export class Core {
   place(view, t) {
     this.floats(this.viewPtr, 16).set(view);
     this.x.trk_place(this.h, this.viewPtr, 16, t);
+  }
+
+  // The heading of the table's far side. readings: 7 values each, oldest first (compass.js); angle: of the screen.
+  bearing(readings, view, angle) {
+    const list = readings.slice(-READINGS);
+    this.floats(this.readingsPtr, list.length).set(list);
+    this.floats(this.viewPtr, 16).set(view);
+    const sure = !!this.x.trk_bearing && this.x.trk_bearing(this.readingsPtr, list.length, this.viewPtr, 16, angle, this.outPtr, 3) === 1, [heading, spread, used] = this.floats(this.outPtr, 3);
+    return { sure, heading, spread, used };
   }
 
   tagBits(id) { return this.x.trk_tag_bits(id) >>> 0; }

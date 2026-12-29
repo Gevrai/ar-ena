@@ -330,3 +330,9 @@ About 200 lines of Blood rewritten in the core, 190 of tests, a dozen lines in t
 build went through at the first try, and native and wasm gave the same numbers. All checksums but those of Hoops, and of the room's
 round that plays it, stayed the same. Rounds of 16 bots and 5,040 throws from all sides of 7 arenas run within the usual test time, so numbers
 could be tuned with `std.test.fail_msg` as the only output: `println` in tests is still missed.
+
+## 2026-12-29: headings from the compass, a rotation in the room (Opus 5.6)
+125 lines of Blood and 165 of tests in `track/`, a dozen lines and two tests in the room; track.wasm grew by 9 kB (2.6 kB packed).
+- Refused four times, all for missing types: float literals in tuples and lists, `.Some(..)` in one branch of an `if`, `??` between two
+  options. Each message named the fix. Tests then failed on one wrong expectation.
+- Found in passing: `room/check.mjs` and the native test share one checksum, so a new field in the listing changes it once, by hand.

@@ -57,3 +57,18 @@ Still mixed, to be sorted when the files move:
 - `game/`: `game/sim` has no rules, and `game/core` has one file for each minigame (`game/README.md`). Slots, phases, events
   and the frame of a save are still in `core`, since `room/` reaches into `game.Game`; sumo's numbers for shrinking are in
   the shared table; `game/bench.mjs` names the hill.
+
+## Frames: how the arena lies on the table
+A view (camera, WebXR, flat) gives a matrix from the table to the camera. The table's frame there is the marker's, or, placed by hand,
+one with its front edge to the player. `web/js/frame.js` is the only place that turns it into the arena's frame:
+1. `onTable`: by the host's `rotation`, clockwise from above; and for an arena placed by hand in a room, so that its far side
+   points where everybody's does (below).
+2. `inGame`: by a right angle when X is longer than Y, since the core's length is always z.
+
+All else (drawing, thumbs, phones' places, names, throws, the ruler) uses the result. The core knows of neither.
+
+**The compass** is read once, when the arena is placed (`compass.js`, `track/core/compass.blood`): readings of the last second against the
+phone's gyroscope, for the heading of the placed far side. That number stays with the placement (`bearing` in a view's picture), so
+nothing drifts, and twisting with two fingers stays one's own. The far side points to magnetic north for all; once a phone that sees the marker
+and has a compass has told the room how the marker lies (`north`), it points as the marker's. Who had placed before that is turned once,
+never during a round. Alone, or without a compass to believe, the front edge stays with the player.

@@ -7,6 +7,7 @@ import { GameScreen } from './play.js';
 import { FlatView } from './flat.js';
 import { Stats, Recorder } from './stats.js';
 import { askMotion, isIOS, listenMotion, screenAngle } from './motion.js';
+import { Compass } from './compass.js';
 import { Sizer } from './sizer.js';
 import { median } from './mat.js';
 import { HOLD, server } from './link.js';
@@ -176,6 +177,7 @@ const together = {
     }
     parted(before ? `The connection was gone for ${HOLD / 1000} seconds, so your place is free again. The game may still be running.` : 'The game server can’t be reached. Playing together needs it; playing against bots does not.', code => [['Try again', () => playWith(code, what)]]);
   },
+  bearing: view => heading(view, 'marker_north'),
   room() { sized(); if ($('panel').hidden) showSettings(); else showRules(); },
 };
 // The tracker's size counts for the tracking: when it changes, the view is told.
@@ -230,6 +232,14 @@ const resize = () => {
   if (w && h && (canvas.width !== w || canvas.height !== h)) { canvas.width = w; canvas.height = h; }
 };
 
+// The heading of the table's far side by the compass, or null. what: the name of its line in the telemetry.
+const compass = new Compass();
+const heading = (table, what) => {
+  const c = compass.read(core, table);
+  net.send(what, { compass_source: c.source, compass_accuracy: c.accuracy, compass_spread: c.spread, compass_readings: c.readings, compass_used: c.heading === null ? 0 : 1, webxr: view && view.mode === 'webxr' ? 1 : 0 });
+  return c.heading;
+};
+
 const host = {
   root: $('ar'), canvas, video: $('video'),
   get gl() { return gl; },
@@ -239,6 +249,8 @@ const host = {
   sizer: new Sizer(),
   half: () => (game ? game.half : [set.size / 200, set.size / 200]), // the arena's half sides in metres
   heading: () => (game ? game.side : 0),
+  turn: () => (game ? game.turn : 0),
+  bearing: view => heading(view, 'placed'),
   covered: () => (game ? game.covered : [0, 0]),
 
   // camera: its pose in XR space, only with WebXR.
@@ -321,6 +333,7 @@ const begin = async (xr, asked) => {
       if (stats) stats.imu(s);
       if (recorder) recorder.imu(t, s);
     }, () => { if (view && view.sensorsTurned) view.sensorsTurned(); });
+    if (what === 'game') compass.start();
     if (navigator.wakeLock) navigator.wakeLock.request('screen').then(l => { lock = l; }).catch(() => {});
     say('');
     stats.clear();
@@ -349,6 +362,7 @@ const closeView = () => {
   game = null;
   if (stopMotion) stopMotion();
   stopMotion = null;
+  compass.stop();
   if (lock) lock.release().catch(() => {});
   lock = null;
   clearInterval(timer);
@@ -409,7 +423,7 @@ distance ${show(m.distance_m && m.distance_m * 100, 0, ' cm')}, sensors ${show(m
   if (view.mode === 'webxr') {
     if (!hint && !m.pose_state) {
       hint = stats.preview ? 'Look at the tracker, or tap to place the arena here.' : 'Look at the tracker, and move the phone slowly over the table.';
-    } else if (!hint && view.byHand && !(game && game.running)) hint = 'Drag to turn the arena.';
+    } else if (!hint && view.byHand && !(game && game.running)) hint = room() ? 'Two fingers turn it, only for you.' : 'Drag to turn the arena.';
   } else if (view.mode === 'camera') {
     const lost = performance.now() - stats.lastFound > 3000;
     offer = lost && !handMode && !view.placed;
@@ -430,7 +444,7 @@ $('byHand').onclick = () => {
   $('hand').hidden = false;
   view.tap(0, 0);
   view.distance(+$('far').value);
-  say('Tap where the arena should stand. Drag to turn it.');
+  say(`Tap where the arena should stand. ${room() ? 'Two fingers turn it, only for you.' : 'Drag to turn it.'}`);
   $('hint').textContent = said;
 };
 $('handDone').onclick = () => { handMode = false; $('hand').hidden = true; say(''); $('hint').textContent = ''; };
@@ -438,7 +452,8 @@ $('far').oninput = () => { $('farText').textContent = Math.round($('far').value 
 $('far').oninput();
 
 let drag = null;
-$('ar').addEventListener('pointerdown', e => { if (e.target === $('ar')) drag = { id: e.pointerId, x: e.clientX, y: e.clientY, last: e.clientX, moved: false }; });
+const fingers = new Map(); // on the picture or the thumbs' surface
+$('ar').addEventListener('pointerdown', e => { if (e.target === $('ar') && fingers.size < 2) drag = { id: e.pointerId, x: e.clientX, y: e.clientY, last: e.clientX, moved: false }; });
 $('ar').addEventListener('pointermove', e => {
   if (!drag || e.pointerId !== drag.id || !view) return;
   if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 12) return;
@@ -453,6 +468,31 @@ $('ar').addEventListener('pointerup', e => {
   if (tap && view && (view.mode === 'webxr' || handMode)) view.tap(2 * e.clientX / innerWidth - 1, 1 - 2 * e.clientY / innerHeight);
 });
 $('ar').addEventListener('pointercancel', () => { drag = null; });
+
+// Two fingers twist an arena placed by hand, for this player only. Heard before the thumbs' surface, which covers the picture
+// in the lobby; a thumb on a button isn't part of it.
+let twist = null;
+const slant = () => { const [a, b] = [...fingers.values()]; return Math.atan2(b.y - a.y, b.x - a.x); };
+const mayTwist = () => !!view && view.byHand && !(game && (game.running || [...game.controls.thumbs.values()].some(b => b >= 0)));
+$('ar').addEventListener('pointerdown', e => {
+  if (e.target !== $('ar') && e.target !== $('pad')) return;
+  fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  twist = fingers.size === 2 ? { last: slant(), sum: 0 } : null;
+  if (twist) drag = null;
+}, true);
+$('ar').addEventListener('pointermove', e => {
+  if (!fingers.has(e.pointerId)) return;
+  fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (!twist || !mayTwist()) return;
+  const now = slant(), by = Math.atan2(Math.sin(now - twist.last), Math.cos(now - twist.last));
+  twist.last = now;
+  twist.sum += by;
+  if (!twist.on && Math.abs(twist.sum) < 0.12) return;
+  if (!twist.on) { twist.on = true; if (game) game.controls.reset(); }
+  view.turn(-by);
+  e.stopPropagation();
+}, true);
+for (const n of ['pointerup', 'pointercancel']) window.addEventListener(n, e => { if (fingers.delete(e.pointerId)) twist = null; }, true);
 
 // ---- Settings
 const angleOf = f => 2 * Math.atan(0.5 / f) * 180 / Math.PI;
