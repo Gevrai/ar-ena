@@ -26,6 +26,13 @@ export const TUNES = [
   [20, 'JUMP_REST', 'Rest after landing (s)', 0.15, 0.05, 1, 0.05],
   [21, 'HEAVY', 'Weight after coming back', 6, 1, 20, 0.5],
   [22, 'WALL_BOUNCE', 'Bounce off the lobby’s wall', 0.5, 0, 1, 0.05],
+  [100, 'HILL_SIZE', 'Hill: half its width (ball radii)', 1.6, 1.2, 4, 0.05],
+  [101, 'HILL_HEIGHT', 'Hill: its height (ball radii)', 1.3, 1.1, 2, 0.05],
+  [102, 'HILL_GOAL', 'Hill: time alone on it to win (s)', 20, 1, 120, 1],
+  [103, 'HILL_TIME', 'Hill: longest time wins (s)', 90, 5, 280, 5],
+  [104, 'HILL_STAY', 'Hill: time in one place before it moves (s)', 15, 5, 60, 0.5],
+  [105, 'HILL_WARN', 'Hill: warning before the next place shows (s)', 3, 0.5, 4, 0.5],
+  [106, 'HILL_RISE', 'Hill: time to sink, and to rise again (s)', 0.5, 0.2, 2, 0.05],
 ];
 
 const short = v => String(Math.round(v * 1000) / 1000);
