@@ -9,6 +9,7 @@ pub fn mode_of(id: u32) -> Option<Mode> {
         2 => .Some(bomb())
         3 => .Some(crown())
         4 => .Some(tag())
+        5 => .Some(zombies())
         6 => .Some(hoops())
         _ => .None
     }
@@ -51,6 +52,8 @@ pub struct Mode {
     pub scores: bool
     pub goal: fn(Game) -> f32
     pub score_unit: f32
+    /// Does it count `tie` in the balls, which decides between equal scores? It is saved then.
+    pub ties: bool
     /// Before a round and in the lobby; `memo` is empty then.
     pub begin: fn(mut Game) -> ()
     /// The line on which everybody starts.
@@ -143,6 +146,7 @@ fn plain(id: u32) -> Mode {
         scores: false,
         goal: no_time,
         score_unit: 1.0,
+        ties: false,
         begin: nothing,
         starts: along_the_edge,
         play: nothing,
