@@ -147,7 +147,7 @@ What happens in several phases at once, or a round that never ends, is the usual
 | Out of the round | `g.put_out(i)`: no lives, off the arena, event `OUT`. The last side left wins by itself |
 | Move a ball | change `g.bodies[i]` (`x y z vx vy vz`; `sx sz` is the joystick), **then `settle()`** it, or saves differ |
 | Remember | `g.memo`: 24 numbers of 16 bits, 0 before every round; `m.memo` says how many, `m.trusts` checks foreign ones. `sim.to_word`, `sim.of_word` for places |
-| Points | `g.award(i, n)`, `g.balls[i].score`, `g.total(i)` for a side, `g.leader()`; `m.scores`, `m.goal`, `m.score_unit` (60: seconds) |
+| Points | `g.award(i, n)`, `g.balls[i].score`, `g.total(i)` for a side, `g.leader()`; `m.scores`, `m.goal`, `m.score_unit` (60: seconds). Between equal scores: `m.ties`, and count in `g.balls[i].tie`, kept like the score |
 | Numbers for tuning | `m.numbers`, read with `g.own(k)` |
 | Size | `m.ball`: share of today's radius for so many players, `usual_ball(n)` times something (chasing needs about 0.65, a pitch for boules 0.5); `about` has the arena's `long` and `corner` |
 | Who touched whom, how hard | `for t in g.touches` in `play`: `one`, `other`, `speed` (0: softly; 0.8 is a good push, 2 a dash), each pair once a step. Two that stay together touch in every step: count a pause in `memo` |
