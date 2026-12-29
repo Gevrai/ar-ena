@@ -180,7 +180,7 @@ look.draw(proj, view, strength, metres, g, me, now, aim, { things, n, walls, dar
   for a menu.
 - **Kinds** (`KINDS`, `LOOKS` in `look.js`) are the core's: 1 hill, 2 loose ball (its owner's skin, rolls by its movement; ivory
   without an owner), 3 ring, 4 mark, 5 throwing line (on the table), 6 boards, 7 dome (the floor itself, curved), 8 wall,
-  9 goal (open towards -z before its turn), 10 paddle. Value 11 of 8 to 10 is a turn about the upright axis.
+  9 goal (open towards -z before its turn), 10 paddle, 11 clutter (`PIECE`; `stump` in `plain.blood` makes one of two colours). Value 11 of 8 to 10 is a turn about the upright axis.
   State 1 of a wall is a line on the ground (`CHALK`, 81), of a dome one that falls to its two short sides only (`RIDGE`, 82).
   A mark's look is its state: 0 a coin, 1 bomb, 2 crown, 3 "it", 4 zombie; on its owner's nearest ball, or lying at its place.
   Unknown kinds get a plain block, unknown looks a coin. In Blood a mark's number is 64 + its state, the hill's next place is 80.

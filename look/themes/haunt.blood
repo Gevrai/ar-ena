@@ -313,6 +313,11 @@ fn haunt_thing(kind: u32, mut m: shape.Mesh) -> bool {
             haunt_zombie(mut m)
             true
         }
+        // An old stone, paler on top.
+        PIECE => {
+            stump(mut m, (shape.color(0x6d7078), HAUNT_STONE), (shape.color(0xa8acb0), HAUNT_STONE), shape.color(0x8fae5a), 0.024)
+            true
+        }
         _ => false
     }
 }

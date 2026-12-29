@@ -305,7 +305,7 @@ fn yard_thing(kind: u32, mut m: shape.Mesh) -> bool {
             hill_rim(mut m)
             true
         }
-        WALL => {
+        WALL | PIECE => {
             let edge = m.edge()
             m.ink(YARD_BRICK, YARD_STONE, 1.0)
             m.sweep(edge, [shape.high_step(0.0, 0.0, -1.0), shape.high_step(0.0, -0.01, 1.0), shape.high_step(-0.01, 0.0, 1.0)], false)

@@ -340,6 +340,10 @@ h1 { margin: 0; font-size: 44px; line-height: 1.1; letter-spacing: 1px; color: #
 .nightDraft .name small { display: block; color: #ffe14d; font-size: 12px; }
 #sheet .nightDraft button { flex: none; width: 40px; min-height: 40px; margin-left: 4px; padding: 0; font-size: 20px; }
 #sheet .nightDraft button.option { width: auto; max-width: 92px; padding: 2px 6px; font-size: 12px; line-height: 1.15; }
+.nightDraft li { flex-wrap: wrap; }
+.nightDraft .extras { display: flex; order: 9; flex: 0 0 100%; padding: 4px 0 4px 18px; }
+#sheet .nightDraft .extras button { min-height: 36px; padding: 2px 12px; font-size: 13px; }
+#sheet .nightDraft button[aria-pressed=true] { background: #dffaff; color: #001016; }
 .nightKind, .nightCount, .nightButtons { display: flex; align-items: center; }
 .nightKind { margin-bottom: 8px; }
 .nightKind > * + *, .nightCount > * + *, .nightButtons > * + * { margin-left: 8px; }

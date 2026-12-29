@@ -24,11 +24,13 @@
 export const HEAD = 16, EACH = 16, SLOTS = 16, VIEW = HEAD + SLOTS * EACH;
 export const THINGS = VIEW, THING = 12, MOST_THINGS = 48, SIZE = VIEW + 1 + MOST_THINGS * THING;
 export const PLACE = 6, HELD = 10; // numbers for a phone, and with how it is held
-export const HILL = 1, LOOSE = 2, RING = 3, MARK = 4, LINE = 5, BOARDS = 6, DOME = 7, WALL = 8; // kinds of things
+export const HILL = 1, LOOSE = 2, RING = 3, MARK = 4, LINE = 5, BOARDS = 6, DOME = 7, WALL = 8, PIECE = 11; // kinds of things
 export const LOBBY = 0, COUNTDOWN = 1, PLAY = 2, OVER = 3;
 export const OUT = 0, PLAYING = 1, FALLING = 2, WAITING = 3, PROTECTED = 4;
 export const HIT = 1, DASH = 2, FALL = 3, BACK = 4, GONE = 5, WON = 6, START = 7, JUMP = 8, LAND = 9, THROWN = 30, TURN = 31, ROUND = 32, STRIKE = 33, MISS = 34;
 export const DASH_BIT = 1 /* the hit button, too */, JUMP_BIT = 2, CHARGE_BIT = 4, PRESSES = DASH_BIT | JUMP_BIT, JUMP_SPEED = 18; // the last one is a number for gm_tune
+
+import { bitsOf } from './extras.js';
 
 const URL_WASM = new URL('../wasm/game.wasm', import.meta.url);
 export const STEP = 1 / 60;
@@ -70,7 +72,7 @@ export const inside = (x, z, hx, hz, corner) => {
 export const floorAt = (g, x, z) => {
   let y = 0;
   for (let s = THINGS + 1, n = g[THINGS]; n > 0; n--, s += THING) {
-    if (g[s] !== HILL && g[s] !== DOME && g[s] !== WALL || !(g[s + 6] > 0)) continue;
+    if (g[s] !== HILL && g[s] !== DOME && g[s] !== WALL && g[s] !== PIECE || !(g[s + 6] > 0)) continue;
     const deep = inside(x - g[s + 2], z - g[s + 4], g[s + 5], g[s + 7], g[s + 10]);
     if (deep > 0) y = Math.max(y, g[s] === DOME ? 2 * g[s + 6] * (1 - (g[s + 1] === 1 ? z / g[s + 7] : 1 - deep / g[s + 5]) ** 2) : g[s + 3] + g[s + 6]);
   }
@@ -194,7 +196,7 @@ export class LocalGame extends CoreGame {
     this.canPause = true;
     this.tunes = new Map();
     this.team = 0; // the own one, 1 or 2; a new game forgets it, so it is set again
-    this.chosen = { mode: this.modes[0].mode, option: 0, size: [24, 24, 1, 1] };
+    this.chosen = { mode: this.modes[0].mode, option: 0, size: [24, 24, 1, 1], extras: {} };
     this.open(0);
   }
 
@@ -217,12 +219,13 @@ export class LocalGame extends CoreGame {
 
   // The minigame, its option and the arena, as far as the core takes them now: in the lobby.
   set() {
-    const { mode, option, size } = this.chosen;
+    const { mode, option, size, extras } = this.chosen;
     this.x.gm_mode(this.h, mode, option);
     this.x.gm_size(this.h, ...size);
+    this.x.gm_extras(this.h, bitsOf(extras));
   }
 
-  // Counts at once in the lobby, otherwise from the next start on. what: any of {mode, option, size: as gm_size takes it}.
+  // Counts at once in the lobby, otherwise from the next start on. what: any of {mode, option, size: as gm_size takes it, extras (extras.js)}.
   choose(what) {
     Object.assign(this.chosen, what);
     if (this.new[1] !== LOBBY) return;

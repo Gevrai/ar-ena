@@ -12,7 +12,7 @@ import { Builder, CORNER, EFFECT } from './look-build.js';
 import * as glsl from './look-shaders.js';
 
 // Kinds of things and looks of a mark, as the core numbers them ("Things, settled" in docs/plan.md).
-export const KINDS = { hill: 1, loose: 2, ring: 3, mark: 4, line: 5, boards: 6, dome: 7, wall: 8, goal: 9, paddle: 10 };
+export const KINDS = { hill: 1, loose: 2, ring: 3, mark: 4, line: 5, boards: 6, dome: 7, wall: 8, goal: 9, paddle: 10, piece: 11 };
 export const LOOKS = { plain: 0, bomb: 1, crown: 2, it: 3, zombie: 4 };
 export const THING = 12; // numbers of one, as gm_things gives them; the last one of a goal, wall or paddle is its turn about the upright axis
 const USUAL = 'neon'; // the theme for a minigame that names none, or one that isn't there
@@ -415,7 +415,7 @@ export class Look {
         top = Math.max(top, t.dome * (1 - out * out));
       }
       if (t.kind === RIDGE && beyond(x, z, t.hx, t.hz, t.corner) < 0) top = Math.max(top, t.dome * (1 - (z / t.hz) ** 2));
-      if (t.kind !== KINDS.hill && t.kind !== KINDS.wall && t.kind !== KINDS.paddle) continue;
+      if (t.kind !== KINDS.hill && t.kind !== KINDS.wall && t.kind !== KINDS.paddle && t.kind !== KINDS.piece) continue;
       const c = Math.cos(t.turn), s = Math.sin(t.turn), dx = x - t.x, dz = z - t.z, h = t.y + t.hy;
       if (h > top && h < y + 0.02 && beyond(dx * c - dz * s, dx * s + dz * c, t.hx, t.hz, t.corner) < 0) top = h;
     }
@@ -478,6 +478,8 @@ export class Look {
     if (more.hand) this.hold(more.hand, me, now);
     this.figures();
     for (const t of this.standing) if (t.kind === KINDS.ring) this.mark(t.x, this.ground(t.x, t.z, t.y) + 0.005, t.z, t.hx, INK, 0.5, 1, 1 - 2 * t.hy / t.hx); // its shadow from above: where to aim
+    // Clutter stands on the floor: dark at its foot, so that it doesn't seem to float where there is no shadow map.
+    for (const t of this.standing) if (t.kind === KINDS.piece) { const round = Math.min(t.hx, t.hz), long = Math.max(t.hx, t.hz) - round, n = long > round * 0.3 ? 1 : 0; for (let k = -n; k <= n; k++) this.mark(t.x + (t.hx > t.hz ? k * long : 0), 0.004, t.z + (t.hz >= t.hx ? k * long : 0), round * 1.45, INK, n ? 0.5 : 0.7, 0); }
     if (scene.page && scene.page.marks) scene.page.marks(scene, this.mark);
     this.left = this.left.filter(l => now - l.now < l.ms);
     for (const l of this.left) l.draw(Math.max(0, now - l.now) / l.ms, this.mark, scene);

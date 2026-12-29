@@ -56,10 +56,10 @@ fn neon_arena(a: shape.Arena, mut m: shape.Mesh) {
 
 fn neon_thing(kind: u32, mut m: shape.Mesh) -> bool {
     let edge = m.edge()
-    if kind == WALL {
+    if kind == WALL || kind == PIECE {
         // Black on black would be lost: a line of light around its top.
         block(neon(), mut m)
-        m.ink(shape.color(0x28e8ff), shape.GLOW, 0.0)
+        m.ink(shape.color(if kind == PIECE { 0xffb02e } else { 0x28e8ff }), shape.GLOW, 0.0)
         m.bar(edge, shape.high_step(-0.006, 0.0, 1.0), 0.007, m.pick(4, 5, 7), false)
         return true
     }

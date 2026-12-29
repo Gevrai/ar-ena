@@ -4,6 +4,7 @@
 import { pageOf, optionOf } from './modes/list.js';
 import { wordCss } from './skins.js';
 import { load, save } from './net.js';
+import { allowed, extrasOf, named } from './extras.js';
 
 const $ = id => document.getElementById(id);
 const make = (tag, box, className, text) => { const e = document.createElement(tag); if (className) e.className = className; if (text !== undefined) e.textContent = text; box.append(e); return e; };
@@ -66,10 +67,10 @@ export class Night {
   }
 
   about(mode) { return this.game.modes.find(m => m.mode === mode) || { mode, key: '', name: 'Unknown', help: '', least: 1, most: 16 }; }
-  // The name of a minigame with its option.
-  title({ mode, option }) {
-    const a = this.about(mode), o = option ? (a.options || [])[option - 1] : '';
-    return o ? `${a.name} (${o})` : a.name;
+  // The name of a minigame with its option, walls and clutter.
+  title(e) {
+    const a = this.about(e.mode), more = [e.option ? (a.options || [])[e.option - 1] : '', ...named(e)].filter(Boolean).join(', ');
+    return more ? `${a.name} (${more})` : a.name;
   }
   get balls() { return this.game.room.players.length; }
 
@@ -155,6 +156,13 @@ export class Night {
           o.disabled = !!only && only(still) !== undefined;
           o.setAttribute('aria-label', `Variant of ${a.name}: ${o.textContent}. Tap to change.`);
         }
+        const extras = allowed(a), more = extras.length ? make('div', li, 'extras') : null; // a line of their own, below
+        for (const [k, word] of extras) {
+          const b = button(more, word, () => { e[k] = !e[k]; this.keep(); }, 'option');
+          b.dataset.extra = k;
+          b.setAttribute('aria-pressed', String(!!e[k]));
+          b.setAttribute('aria-label', `${word} in ${a.name}`);
+        }
         const move = (to, sign, word) => {
           const b = button(li, sign, () => { draft.splice(i, 1); if (to >= 0) draft.splice(to, 0, e); this.keep(); }, 'move');
           b.setAttribute('aria-label', `${word} ${a.name}`);
@@ -167,7 +175,7 @@ export class Night {
       make('p', box, 'quiet', draft.length < MOST ? 'Tap to add:' : 'The list is full.');
       const add = make('div', box, 'nightAdd');
       for (const m of modes) {
-        const b = button(add, m.name + (m.trial ? ' (trial)' : ''), () => { draft.push({ mode: m.mode, option: optionOf(m.key, 0, still) }); this.keep(); });
+        const b = button(add, m.name + (m.trial ? ' (trial)' : ''), () => { draft.push({ mode: m.mode, option: optionOf(m.key, 0, still), ...extrasOf(m, load('extras', {})) }); this.keep(); });
         b.dataset.mode = m.mode;
         b.disabled = draft.length >= MOST;
         if (unfit(m, balls)) b.classList.add('unfit');

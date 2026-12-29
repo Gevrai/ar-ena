@@ -135,6 +135,10 @@ fn wood_thing(kind: u32, mut m: shape.Mesh) -> bool {
             m.sweep(edge, [shape.high_step(0.012, 0.0, -1.0), shape.high_step(0.012, -0.02, 1.0)], false)
             true
         }
+        PIECE => {
+            stump(mut m, (shape.color(0x3c7d4a), shape.GLOSS), (shape.color(0xe8c48c), RAW), CREAM, 0.03)
+            true
+        }
         HILL => {
             m.ink(shape.color(0x2f8492), shape.GLOSS, 0.0)
             m.sweep(edge, [shape.high_step(0.0, 0.0, -1.0), shape.high_step(0.0, -0.012, 1.0), shape.high_step(-0.012, 0.0, 1.0)], false)

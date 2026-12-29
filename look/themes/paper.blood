@@ -328,6 +328,11 @@ fn paper_thing(kind: u32, mut m: shape.Mesh) -> bool {
             paper_crown(mut m)
             true
         }
+        // A box folded out of card.
+        PIECE => {
+            stump(mut m, (shape.color(0x2f7f8f), shape.MATT), (shape.color(0xf2b13c), shape.MATT), shape.WHITE, 0.02)
+            true
+        }
         // The plain bomb with a red ring at the foot of the ball, as on the cake: a glow alone is lost on pale paper.
         BOMB => {
             bomb(mut m)

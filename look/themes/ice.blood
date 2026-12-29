@@ -181,6 +181,11 @@ fn ice_thing(kind: u32, mut m: shape.Mesh) -> bool {
             m.sweep(edge, [shape.high_step(0.022, -0.004, 1.0), shape.high_step(0.022, 0.004, 1.0), shape.high_step(0.014, 0.004, 1.0)], false)
             true
         }
+        // A pad like those behind the boards.
+        PIECE => {
+            stump(mut m, (shape.color(0x2468c8), shape.GLOSS), (shape.color(0xd8402c), shape.MATT), shape.WHITE, 0.028)
+            true
+        }
         GOAL => {
             goal(ice(), mut m)
             // The space before it, in the owner's colour, up to the red line of the goal.

@@ -8,6 +8,7 @@ import { follow, change, kept, remembered, pick, sizeOf, wordsOf } from './sides
 import { Ruler } from './ruler.js';
 import { mul } from './mat.js';
 import { pageOf, optionOf } from './modes/list.js';
+import { EXTRAS, extrasOf } from './extras.js';
 import { RemoteGame } from './remote.js';
 import { Lobby } from './lobby.js';
 import { Picker, Pictures } from './picker.js';
@@ -91,6 +92,7 @@ export class GameScreen {
     this.skin = { color: Math.min(15, Math.max(0, load('color', 0) | 0)), pattern: Math.min(15, Math.max(0, load('pattern', 0) | 0)) };
     this.names = new Array(SLOTS).fill(''); this.colors = Array.from({ length: SLOTS }, (_, i) => i);
     // What this player chose last, alone or as the host: the start of the next game.
+    this.extras = load('extras', {}); // walls and clutter, for each minigame by its key
     this.choice = { mode: load('mode', 0), option: load('option', 0), theme: load('theme', ''), ...remembered(load('arena', undefined), load('size', 0)) };
     const set = w => this.set(w);
     this.soloGames = new Minigames($('soloGames'), 'solo', set); 
@@ -166,7 +168,7 @@ export class GameScreen {
   begin(r, w) {
     const { choice: c } = this;
     this.known(r);
-    r.wish({ mode: c.mode, option: this.option, theme: c.theme });
+    r.wish({ mode: c.mode, option: this.option, theme: c.theme, ...this.added(r) });
     const size = kept(c);
     if (size) r.wish(size);
     r.wish({ tag_mm: w.tag_mm });
@@ -180,7 +182,10 @@ export class GameScreen {
     Object.assign(c, follow(c, about));
   }
 
-  ofChoice() { return { mode: this.choice.mode, option: this.option, size: sizeOf(this.choice) }; }
+  ofChoice() { return { mode: this.choice.mode, option: this.option, size: sizeOf(this.choice), extras: this.added(this.local) }; }
+
+  // Walls and clutter for the chosen minigame.
+  added(source) { return extrasOf(source.modes.find(m => m.mode === this.choice.mode), this.extras); }
 
   // The chosen option as it can be played here. Without AR (flat) some play only one; the choice itself stays remembered.
   get still() { return this.root.dataset.what === 'flat'; }
@@ -191,9 +196,15 @@ export class GameScreen {
     const { choice: c, remote } = this;
     if (remote && !remote.isHost) return;
     if (remote) { Object.assign(c, { mode: remote.room.mode, option: remote.room.option, theme: remote.room.theme || '', ...pick(remote.room) }); }
-    Object.assign(c, change(what));
-    this.known(remote || this.local);
-    if (remote) remote.wish('mode' in what || 'option' in what ? { ...what, option: this.option } : what);
+    const add = EXTRAS.filter(([k]) => k in what), source = remote || this.local;
+    if (!add.length) Object.assign(c, change(what));
+    this.known(source);
+    if (add.length) {
+      const { key } = source.modes.find(m => m.mode === c.mode);
+      this.extras[key] = { ...this.extras[key], ...Object.fromEntries(add.map(([k]) => [k, what[k]])) };
+      save('extras', this.extras);
+    }
+    if (remote) remote.wish('mode' in what || 'option' in what ? { ...what, option: this.option, ...('mode' in what ? this.added(remote) : {}) } : what);
     save('mode', c.mode); save('option', c.option); save('theme', c.theme);
     save('arena', kept(c));
     if (remote) { this.lobby.show(remote); this.on.room(); } else { this.local.choose(this.ofChoice()); this.choose(this.bots); }
@@ -218,7 +229,7 @@ export class GameScreen {
     $('menuArena').hidden = !this.maySize;
     text($('menuSize'), `The arena is ${wordsOf({ ...this.sides, scale: this.source.fits(this.sides) || 1 })}.`);
     if (remote || !local) return;
-    this.soloGames.show(local.modes, choice);
+    this.soloGames.show(local.modes, { ...choice, ...this.added(local) });
   }
 
   // The size can be set while no round is running, with others only by the host.

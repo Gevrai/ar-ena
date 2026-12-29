@@ -16,6 +16,9 @@ pub const WALL: u32 = 8
 /// The box is the goal's mouth and depth. Open towards -z before it is turned.
 pub const GOAL: u32 = 9
 pub const PADDLE: u32 = 10
+/// Clutter: something solid and low in the way, a disc, a long one with round ends, or a crate. Its top has another colour than
+/// its sides, so that nobody takes it for a ball.
+pub const PIECE: u32 = 11
 /// Marks (4 in the core) have a number for each state. From BOMB on they are built around a ball, whose radius is every
 /// half size; COIN fills its box.
 pub const MARK: u32 = 64
@@ -59,6 +62,17 @@ fn block(t: Theme, mut m: shape.Mesh) {
     let rim = 0.012
     m.sweep(edge, [shape.high_step(0.0, 0.0, -1.0), shape.high_step(0.0, -rim, 1.0), shape.high_step(-rim, 0.0, 1.0)], false)
     m.color = t.trim
+    m.cap(edge, shape.high_step(-rim, 0.0, 1.0))
+}
+
+/// A piece of clutter in two colours, with a band around its upper edge, `rim` wide.
+fn stump(mut m: shape.Mesh, side: (shape.Color, u32), top: (shape.Color, u32), band: shape.Color, rim: f32) {
+    let edge = m.edge()
+    m.ink(side.0, side.1, 0.0)
+    m.sweep(edge, [shape.high_step(0.0, 0.0, -1.0), shape.high_step(0.0, -0.01, 1.0)], false)
+    m.ink(band, shape.GLOSS, 0.0)
+    m.sweep(edge, [shape.high_step(0.0, -0.01, 1.0), shape.high_step(-0.01, 0.0, 1.0), shape.high_step(-rim, 0.0, 1.0)], false)
+    m.ink(top.0, top.1, 0.0)
     m.cap(edge, shape.high_step(-rim, 0.0, 1.0))
 }
 

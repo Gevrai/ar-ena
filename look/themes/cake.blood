@@ -247,6 +247,11 @@ fn cake_thing(kind: u32, mut m: shape.Mesh) -> bool {
             m.sweep(edge, [shape.high_step(0.014, 0.0, -1.0), shape.high_step(0.014, -0.013, 1.0)], false)
             true
         }
+        // A little chocolate cake.
+        PIECE => {
+            stump(mut m, (shape.color(0x6a3a24), shape.GLOSS), (FROSTING, shape.GLOSS), CHERRY, 0.022)
+            true
+        }
         // The plain bomb, and a red ring at the foot of the ball: on pale icing a glow alone is hardly seen.
         BOMB => {
             bomb(mut m)

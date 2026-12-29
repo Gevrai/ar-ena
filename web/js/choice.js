@@ -1,8 +1,9 @@
 // The panels where a minigame and the arena are chosen: in the lobby by the host, and alone before a round. Everything about the minigames comes from the core (gm_about), and about the themes from the looks. act(what)
-// gets the same words as the room's wishes: {mode}, {option}, {theme}, {x_cm}, {y_cm}, {scale}, {corners}, {own_size: true}.
+// gets the same words as the room's wishes: {mode}, {option}, {walls}, {clutter}, {theme}, {x_cm}, {y_cm}, {scale}, {corners}, {own_size: true}.
 import { LEAST, MOST, LEAST_SCALE, MOST_SCALE } from './sides.js';
 import { swatch } from './dress.js';
 import { pageOf } from './modes/list.js';
+import { EXTRAS } from './extras.js';
 
 const still = () => document.getElementById('ar').dataset.what === 'flat'; // no AR here
 
@@ -23,6 +24,7 @@ export class Minigames {
     this.options = group(box, 'modes small', 'Variant');
     this.theme = make('button', this.options, { id: id + 'Theme', className: 'themeOpen', onclick: () => this.open(this.looks.hidden) });
     this.looks = group(box, 'modes cards looks', 'Theme');
+    this.extras = EXTRAS.map(([key, name]) => { const b = make('button', this.options, { textContent: name, className: 'extra', onclick: () => this.act({ [key]: b.getAttribute('aria-pressed') !== 'true' }) }); b.dataset.extra = key; return b; });
     this.looks.hidden = true;
     this.built = null; this.of = null; this.themes = [];
     this.open(false);
@@ -49,7 +51,7 @@ export class Minigames {
   // The theme of a minigame: its own, or Neon for one that names none (as in look.js).
   themeOf(m) { return this.themes.find(t => t.key === m.theme) || this.themes.find(t => t.key === 'neon'); }
 
-  // now: {mode, option, theme}; modes: from the core.
+  // now: {mode, option, walls, clutter, theme}; modes: from the core. A room of an older version doesn't tell walls and clutter.
   show(modes, now) {
     if (this.built !== modes) {
       this.built = modes;
@@ -66,14 +68,15 @@ export class Minigames {
     text(this.help, about ? about.help : '');
     if (this.of !== about) {
       this.of = about;
-      while (this.options.firstChild !== this.theme) this.options.firstChild.remove();
+      this.options.querySelectorAll('[data-option]').forEach(b => b.remove());
       // Tapped again it is off. Where the game without an option has a name of its own, that is one of them.
       const { first } = about ? pageOf(about.key) : {};
       for (const [i, name] of [first, ...(about ? about.options || [] : [])].entries()) if (name) { const b = Object.assign(document.createElement('button'), { textContent: name, onclick: () => { const { only } = pageOf(about.key); if (only && only(still())) return; this.act({ option: this.option === i ? 0 : i }); } }); b.dataset.option = i; this.theme.before(b); }
     }
     // Some play only one of them here.
     const { only } = about ? pageOf(about.key) : {}, one = only && only(still());
-    for (const b of this.options.children) if (b !== this.theme) { const i = +b.dataset.option; b.hidden = one !== undefined && i !== one; b.setAttribute('aria-pressed', String((one ?? now.option) === i)); }
+    for (const b of this.options.querySelectorAll('[data-option]')) { const i = +b.dataset.option; b.hidden = one !== undefined && i !== one; b.setAttribute('aria-pressed', String((one ?? now.option) === i)); }
+    for (const b of this.extras) { const k = b.dataset.extra; b.hidden = !(k in now) || !about || !(about.extras || []).includes(k); b.setAttribute('aria-pressed', String(!!now[k])); }
     const t = chosen || (about && this.themeOf(about));
     text(this.theme, `Theme: ${t ? t.name : '…'}`);
     if (this.lookButtons) this.lookButtons.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.theme === this.chosen)));

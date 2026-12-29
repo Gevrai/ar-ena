@@ -232,6 +232,16 @@ fn garden_thing(kind: u32, mut m: shape.Mesh) -> bool {
             if kind == HILL { hill_rim(mut m) }
             true
         }
+        // A planter with a clipped hedge.
+        PIECE => {
+            let edge = m.edge()
+            m.ink(BOARD, PLANK, 0.0)
+            m.sweep(edge, [shape.high_step(0.0, 0.0, -1.0), shape.high_step(0.0, 0.0, 0.1), shape.high_step(-0.014, 0.0, 0.1)], false)
+            m.ink(shape.color(0x6f9a3c), LEAF, 0.0)
+            m.sweep(edge, [shape.high_step(-0.014, 0.0, 0.1), shape.high_step(-0.004, -0.02, 1.0), shape.high_step(-0.024, 0.0, 1.0)], false)
+            m.cap(edge, shape.high_step(-0.024, 0.0, 1.0))
+            true
+        }
         _ => false
     }
 }
