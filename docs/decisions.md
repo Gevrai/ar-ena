@@ -270,3 +270,11 @@ decided. Never delete an entry; write a new one that replaces it.
   dark it "looks out of place". For all arenas: they "should feel part of the world (AR) the clutter around migth help, but
   right now its too organized and sterille". So less of it, scattered as by chance, and lying truly on the table.
 - Throwing and Goals: they will say after playing.
+
+## 2026-12-29 — Testing (user)
+- "why are you testing the minigames and gameplay like this, feels way too much? this part should be me testing, you test the
+  base of the game, blood is made to be tested fast".
+- So: rules, bots, scores and physics are tested in Blood, in seconds. Before a release `web/test/base.sh`: server and rooms,
+  phone to phone, every minigame opens in its theme. The user judges how minigames play and feel. No whole rounds in the
+  browser as a routine; a browser suite only for work on the very thing it covers.
+- Marbles, sizes, decoration and Ringer go live as each is ready, not all at once.
