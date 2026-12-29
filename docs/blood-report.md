@@ -12,9 +12,9 @@ libraries, what had to be written in another language and why.
 ## Totals
 | Measure | Value |
 |---|---|
-| Lines of Blood in the project (code / tests) | 2,225 / 1,074 (tests include a 404-line picture renderer) |
-| Lines of other code (shell, HTML, JavaScript) | about 3,400, of which about 1,400 tests and measuring |
-| Compiler or library bugs met | 0 (6 gaps, below) |
+| Lines of Blood in the project (code / tests) | 3,447 / 1,779 (tests include a 404-line picture renderer) |
+| Lines of other code (shell, HTML, JavaScript) | about 4,000, of which about 2,000 tests and measuring |
+| Compiler or library bugs met | 0 (8 small gaps, below) |
 
 ## 2026-12-28: setup and feasibility test (Opus 5.6)
 Throwaway test: a 40-line ball collision step with one test, compiled to WebAssembly and called from Node.
@@ -104,3 +104,22 @@ seconds of metrics. The detector is Blood; reading the picture from the graphics
 | Trembling of the arena, median | 0.8 mm, 0.1 degrees |
 
 - Blood's TLS 1.3 server works with real phones, after the certificate warning.
+
+## 2026-12-29: game rules and physics (Opus 5.6)
+
+| Measure | Value |
+|---|---|
+| Blood code / tests | 1,222 / 705 lines |
+| Worker's time and tokens, start to finish | 14 min, 175,000 tokens |
+| Failed runs before green | 3 checks, 0 builds, about 7 tests (mostly wrong expectations in one test) |
+| WebAssembly build: empty cache / one constant changed / unchanged | 16.0 s / 1.8 s / 0.4 s |
+| WebAssembly size, as built / gzip | 71,903 / 27,574 bytes |
+| One step with 2 / 8 / 16 balls in Node, median | 1.8 / 4.3 / 7.9 µs (a step is due every 16,667 µs) |
+| Native and WebAssembly results over 4 plays of 4,000 steps | bit for bit the same |
+| Random calls without a trap | 60,000 |
+
+- Gap: a fixed array has no `.view_of()`, unlike `Vec`; `x[..]` works.
+- Gap: `std.f32.min` exists, `std.u32.min` doesn't; `std.num.min` works.
+- Good (worker's opinion): 1,200 lines passed the check after two small fixes; the same decimals natively and in
+  WebAssembly without effort, which matters for playing over a network. Painful: a test stops at its first failed
+  assert, so a table of cases shows one error per run.

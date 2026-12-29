@@ -85,3 +85,17 @@ phone and server run the same code. Built to `web/wasm/game.wasm` (no imports, n
 - `gm_save(h, mut out: [u8]) -> u32` and `gm_load(h, data: [u8]) -> u32`: the whole state, compact, with a version
   byte, for the network. `gm_load` takes data from other phones: check everything.
 - `gm_tune(h, what: u32, value: f32) -> u32`: change a constant while playing, to find what feels good.
+
+## Findings from recordings: camera mode, 2026-12-29
+Moto, camera mode, landscape, 640x360, measured from the user's recordings (kept outside the repository; scripts
+`lag.mjs`, `axes.mjs`, `hide.mjs` lie beside them in `~/.local/ar-ena-data`).
+
+- Axes are right: gravity agrees with the tracker's up within 2 to 5 degrees; turning matches the gyroscope at 0.99.
+- **A picture shows the world about 35 ms before the time given with it** (35 in the turning recording, 50 to 55 in two
+  others). The gyroscope part is therefore ahead of the picture while the phone turns.
+- **The guessed lens is too long**: 0.92 of it fits better. The detector's own estimate never settled.
+- With the tracker hidden for 6 pictures while turning, the arena was off by 2.8 px left/right (95%: 26) and 1.9 px
+  up/down (95%: 19). With both corrections: 1.8 (95%: 10) and 1.2 (95%: 13).
+- While moving sideways instead of turning, these corrections change little: the position is what is missing (95% off
+  by 90 to 150 px). That needs the accelerometer for short losses and details on the table for long ones.
+- The other phones will have other delays and lenses: both should be found while playing, not written in.
