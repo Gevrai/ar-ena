@@ -296,3 +296,6 @@ decided. Never delete an entry; write a new one that replaces it.
   each still places it by hand. "It's fun that everyone sees their own pov but it all syncs up."
 - Goals is "boring": the floor must slope towards the goals in its width too, not only its length, since balls too often just
   bounce around slowly. A paddle should be able to come out of its goal: balls are "often just out of reach barely".
+- Compass, agreed: used once, when the arena is placed by hand, and never after, so nothing drifts. Everybody puts the arena on
+  about the same spot; with each phone's place relative to it that gives everybody's place, roughly, which is enough. Two fingers
+  twist the arena for oneself, the rotation in the size panel turns it for everyone. A marker in view takes over.
