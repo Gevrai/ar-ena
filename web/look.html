@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Looks</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #b98a5e; font: 15px/1.3 system-ui, sans-serif; color: #fff; -webkit-user-select: none; user-select: none; }
+  body.dark { background: #2a1d15; } body.white { background: #dcd9d3; } body.white.dark { background: #2b2a2c; }
+  canvas { position: fixed; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%; touch-action: none; }
+  #facts { position: fixed; left: 10px; top: calc(8px + env(safe-area-inset-top, 0px)); padding: 4px 8px; border-radius: 8px; background: rgba(0, 0, 0, .55); font-variant-numeric: tabular-nums; pointer-events: none; }
+  details { position: fixed; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); width: 260px; max-height: 70%; overflow: auto; border-radius: 12px; background: rgba(10, 14, 26, .82); }
+  summary { padding: 12px; } form { padding: 0 12px 12px; }
+  label { display: flex; align-items: center; gap: 8px; min-height: 36px; } label span { width: 78px; }
+  select, input[type=range] { flex: 1; min-width: 0; font: inherit; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="facts"></div>
+<details id="panel"><summary>Look</summary><form id="f">
+  <label><span>Theme</span><select name="theme"></select></label>
+  <label><span>Level</span><select name="level"><option value="">measured</option><option>0</option><option>1</option><option>2</option></select></label>
+  <label><span>Length</span><input type="range" name="long" min="1" max="3" step="0.05" value="1"></label>
+  <label><span>Corners</span><input type="range" name="corner" min="0.1" max="1" step="0.05" value="1"></label>
+  <label><span>Width, cm</span><input type="range" name="width" min="15" max="120" step="1" value="30"></label>
+  <label><span>Shrinks</span><input type="range" name="shrink" min="0" max="0.85" step="0.01" value="0"></label>
+  <label><span>Balls</span><input type="range" name="balls" min="1" max="16" step="1" value="6"></label>
+  <label><span>Ball size</span><input type="range" name="size" min="0.03" max="0.15" step="0.005" value="0.1"></label>
+  <label><span>Things</span><select name="things"><option value="">none</option><option>hill</option><option>hill held</option><option>hill contested</option><option>hill moves</option><option>rings</option><option>goals</option><option>dome</option><option>walls</option><option>place</option><option>unknown</option><option>bomb</option><option>crown</option><option>it</option><option>zombie</option></select></label>
+  <label><span>Wall</span><input type="checkbox" name="walls"></label>
+  <label><span>Dark room</span><input type="range" name="dark" min="0" max="1" step="0.05" value="0"></label>
+  <label><span>See-through</span><input type="range" name="strength" min="0.2" max="1" step="0.05" value="1"></label>
+</form></details>
+<script type="module" src="js/look-try.js"></script>
+</body>
+</html>

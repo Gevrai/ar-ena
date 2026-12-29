@@ -1,0 +1,130 @@
+// The looks: the models from Blood against the shape of the core, and every theme drawn in several shapes without an
+// error of the graphics chip. `node web/test/look.mjs`; with --models only the first part, without a browser.
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { Models, CORNER } from '../js/look-build.js';
+
+const here = p => fileURLToPath(new URL(p, import.meta.url));
+let failed = 0;
+const check = (what, ok, more = '') => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${ok ? '' : ' ' + more}`); };
+const models = await Models.load(await readFile(here('../wasm/look.wasm'))), themes = models.themes();
+const SHAPES = [[1, 1], [1, 0.1], [1.6, 0.5], [3, 0.1], [3, 1]], LOW = 0.05, HELD = 32, STANDS = 64;
+const beyond = (x, z, { hx, hz, c }) => { const a = Math.abs(x) - hx + c, b = Math.abs(z) - hz + c; return (a > 0 && b > 0 ? Math.hypot(a, b) : Math.max(a, b)) - c; };
+
+// The corners as the shader places them.
+const place = (m, box) => {
+  const v = new DataView(m.corners.buffer, m.corners.byteOffset, m.corners.byteLength), list = [];
+  for (let o = 0; o < v.byteLength; o += CORNER) {
+    const f = i => v.getInt16(o + i * 2, true) / 32767, mat = v.getUint8(o + 19);
+    list.push({ x: f(0) * 2 * (box.hx - box.c) + f(2) * box.c + f(4) * 4, y: f(5) * 4 + f(7) * box.hy, z: f(1) * 2 * (box.hz - box.c) + f(3) * box.c + f(6) * 4, n: [16, 17, 18].map(i => v.getInt8(o + i) / 127), mat, free: !f(0) && !f(1) && !f(2) && !f(3) });
+  }
+  return list;
+};
+const triangles = (m, part) => { const from = m.parts.slice(0, part).reduce((a, b) => a + b, 0), out = []; for (let i = from; i < from + m.parts[part]; i += 3) out.push([m.indices[i], m.indices[i + 1], m.indices[i + 2]]); return out; };
+// Triangles that face another way than their corners say, or that point nowhere. `folds`: in a bend that is tighter than
+// a bevel is wide, the bevel laps over itself; that can't be seen, as it stays in its own plane.
+const wrong = (m, at, folds) => {
+  let bad = 0;
+  for (const part of [0, 1]) for (const t of triangles(m, part)) {
+    if (folds && !t.every(i => at[i].free)) continue;
+    const [a, b, c] = t.map(i => at[i]);
+    if (!c) { bad++; continue; }
+    const u = [b.x - a.x, b.y - a.y, b.z - a.z], w = [c.x - a.x, c.y - a.y, c.z - a.z], n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+    if (Math.hypot(...n) > 1e-6 && n.reduce((s, v, i) => s + v * (a.n[i] + b.n[i] + c.n[i]), 0) <= 0) bad++;
+  }
+  return bad;
+};
+
+// Sizes of the platform out of the core itself, at full size and while it shrinks.
+const core = async () => {
+  const x = (await WebAssembly.instantiate(await readFile(here('../wasm/game.wasm')), {})).instance.exports, p = x.blood_alloc(272 * 4, 16) >>> 0, out = [];
+  if (x.__wasm_call_ctors) x.__wasm_call_ctors();
+  for (const [long, corner] of SHAPES) {
+    const h = x.gm_open(1), read = () => { x.gm_view(h, p, 272); const g = new Float32Array(x.memory.buffer, p, 272); return { hx: g[4], hy: 0, hz: g[8], c: g[9] }; };
+    x.gm_join(h, 1); x.gm_join(h, 1); x.gm_shape(h, long, corner);
+    const boxes = [read()];
+    x.gm_tune(h, 14, 0); x.gm_tune(h, 15, 0.05); x.gm_start(h);
+    for (let i = 0; i < 3; i++) { x.gm_step(h, 240); boxes.push(read()); }
+    out.push({ long, corner, boxes });
+    x.gm_close(h);
+  }
+  return out;
+};
+
+const shapes = await core();
+check('the core shrinks its platform here', shapes.every(s => s.boxes[3].hx < s.boxes[0].hx), JSON.stringify(shapes[0]));
+for (const t of themes) {
+  let off = 0, holes = 0, bad = 0, high = 0, wide = 0, corners = 0, all = 0, room = 0;
+  for (const detail of [0, 1, 2]) for (const { long, corner, boxes } of shapes) for (const free of [0.08, 0.27]) {
+    const m = models.arena(t.number, long, corner, detail, free);
+    corners = Math.max(corners, m.corners.length / CORNER); all = Math.max(all, m.parts.reduce((a, b) => a + b, 0) / 3);
+    for (const box of boxes) {
+      const at = place(m, box), top = triangles(m, 1).map(i => i.map(k => at[k])).filter(q => q.every(p => p.y > -0.03));
+      bad += wrong(m, at, box.c < 0.2);
+      // What is seen of the platform's top ends at the core's edge: the farthest point in every direction, chords included.
+      const N = 48;
+      for (let k = 0; k < N; k++) {
+        const a = (k + 0.5) / N * 2 * Math.PI, dx = Math.cos(a), dz = Math.sin(a) * box.hz / box.hx;
+        let far = -9;
+        for (const q of top) if (q.every(p => beyond(p.x, p.z, box) < 0.02)) for (let i = 0; i < 3; i++) {
+          const p = q[i], r = q[(i + 1) % 3], sp = p.x * dz - p.z * dx, sr = r.x * dz - r.z * dx;
+          if (sp * sr <= 0 && sp !== sr) { const s = sp / (sp - sr), x = p.x + (r.x - p.x) * s, z = p.z + (r.z - p.z) * s; if (x * dx + z * dz > 0) far = Math.max(far, beyond(x, z, box)); }
+        }
+        off = Math.max(off, Math.abs(far));
+      }
+      // Seen from above there is something solid everywhere inside.
+      for (let k = 0; k < 60; k++) {
+        const x = Math.sin(k * 7.3) * box.hx * 0.98, z = Math.cos(k * 3.1) * box.hz * 0.98;
+        if (beyond(x, z, box) > -0.02) continue;
+        const side = (a, b) => (b.x - a.x) * (z - a.z) - (b.z - a.z) * (x - a.x);
+        if (!top.some(([a, b, c]) => { const s = [side(a, b), side(b, c), side(c, a)]; return s.every(v => v <= 1e-7) || s.every(v => v >= -1e-7); })) holes++;
+      }
+    }
+    // Around the arena at full size: low, and within the free table.
+    const at = place(m, boxes[0]);
+    for (const part of [1, 2]) for (const p of triangles(m, part).flat().map(i => at[i])) {
+      room = Math.max(room, Math.abs(p.x) - 1 - Math.max(free, 0.095), Math.abs(p.z) - long - Math.max(free, 0.095));
+      if (part === 1 && beyond(p.x, p.z, boxes[0]) > 0.01) high = Math.max(high, p.y);
+    }
+  }
+  check(`${t.key}: the edge is the core's, within a millimetre at 30 cm (${(off * 150).toFixed(2)} mm)`, off < 1 / 150);
+  check(`${t.key}: no holes, no triangle turned around`, !holes && !bad, `${holes} holes, ${bad} wrong`);
+  check(`${t.key}: decoration is low (${high.toFixed(3)}) and inside the free table`, high <= LOW && room < 1e-3, `${high} ${room}`);
+  check(`${t.key}: at most ${corners} corners, ${all} triangles`, corners < 30000 && all < 30000);
+  let things = 0;
+  for (let kind = 0; kind < 16; kind++) for (const detail of [0, 1, 2]) for (const box of [{ hx: 0.3, hy: 0.1, hz: 0.3, c: 0.3 }, { hx: 0.5, hy: 0.05, hz: 0.1, c: 0.02 }]) { const m = models.thing(t.number, kind, detail); things += wrong(m, place(m, box), box.c < 0.2); }
+  check(`${t.key}: every kind of thing, known or not`, things === 0, `${things} wrong`);
+}
+{
+  const x = models.x, no = [[99, 1, 1, 1], [1, 0.5, 1, 1], [1, 4, 1, 1], [1, NaN, 1, 1], [1, 1, NaN, 1], [1, 1, 0, 1], [1, 1, Infinity, 1]].every(a => !x.lk_build(...a));
+  const p = x.blood_alloc(64, 16) >>> 0, junk = [0n, 1n, 12345678901234567890n].every(h => !x.lk_sizes(h, p, 5) && !x.lk_corners(h, p, 8) && !x.lk_indices(h, p, 8) && !x.lk_effects(h, p, 8) && (x.lk_close(h), true));
+  const h = x.lk_build(1, 1, 1, 77), small = h && !x.lk_corners(h, p, 8) && !x.lk_indices(h, p, 8) && !x.lk_sizes(h, p, 1);
+  x.lk_close(h);
+  check('junk gives nothing and no trap', no && junk && small && !x.lk_sizes(h, p, 5) && !x.lk_text(99, 0, p, 9) && !x.lk_numbers(1, p, 3) && !x.lk_picture(1, 5000, 0, p, 64) && !x.lk_picture(1, 4, 9, p, 64) && models.arena(1, 1, 1, 1, NaN) === null);
+}
+
+if (!process.argv.includes('--models')) {
+  const { Browser, serve, until, sleep } = await import('./tools.mjs'), port = 20038;
+  const site = await serve(here('../'), port), b = await Browser.open([]);
+  try {
+    const p = await b.page(`http://localhost:${port}/a/look.html#still=1&level=0&theme=${themes[0].key}`, { width: 200, height: 260 });
+    const run = async hash => { // the same page, other settings
+      await p.eval(`(() => { const f = document.getElementById('f').elements; for (const [k, v] of new URLSearchParams(${JSON.stringify(hash)})) { if (f[k].type === 'checkbox') f[k].checked = v === '1'; else f[k].value = v; } window.again(); })()`);
+      await until(hash, () => p.eval('window.done === true'), 40000);
+      return p.eval(`(() => { const gl = look.gl, w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, px = new Uint8Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px); let n = 0; for (let i = 3; i < px.length; i += 4) if (px[i] > 200) n++; return { error: gl.getError(), seen: n / (w * h) }; })()`);
+    };
+    for (const t of themes) {
+      const seen = [];
+      let errors = 0;
+      const jobs = ['level=0&long=1&corner=1&things=hill held&walls=1', 'level=1&long=3&corner=0.1&things=goals&shrink=0.3&walls=0', 'level=2&long=1.6&corner=0.5&things=rings&dark=1&shrink=0', 'level=2&long=1&corner=1&things=crown&strength=0.6&dark=0'];
+      for (const j of jobs) { const r = await run(`theme=${t.key}&strength=1&${j}`); errors += r.error ? 1 : 0; seen.push(r.seen); }
+      check(`${t.key}: drawn at every level without errors`, !errors && seen.slice(0, 3).every(s => s > 0.05), JSON.stringify({ errors, seen }));
+    }
+    const strip = await p.eval('(() => { const i = look.pictures(3, 32); let n = 0; for (let k = 3; k < i.data.length; k += 4) n += i.data[k] > 0; return [i.width, i.height, n / (i.width * i.height), look.gl.getError()]; })()');
+    check('pictures of the skins', strip[0] === 512 && strip[1] === 32 && strip[2] > 0.5 && strip[2] < 0.75 && !strip[3], JSON.stringify(strip));
+    check('nothing in the browser\'s log', !p.errors.length, p.errors.join('\n').slice(0, 800));
+    await sleep(10);
+  } finally { await b.close(); site.close(); }
+}
+console.log(failed ? `${failed} failed` : 'all passed');
+process.exitCode = failed ? 1 : 0;

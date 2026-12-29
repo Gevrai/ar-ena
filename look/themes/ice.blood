@@ -1,0 +1,182 @@
+namespace themes
+
+// Ice stadium: a rink with lines, boards with glass on top, a band of lights around the stand.
+
+fn ice() -> Theme {
+    Theme {
+        number: 3,
+        key: "ice",
+        name: "Ice stadium",
+        high: 0.2,
+        sun: shape.at(-0.55, 1.2, -0.3),
+        bright: Light {
+            sun: shape.Color { r: 0.78, g: 0.8, b: 0.84 },
+            sky: shape.Color { r: 0.56, g: 0.6, b: 0.68 },
+            ground: shape.Color { r: 0.42, g: 0.48, b: 0.56 },
+        },
+        dark: Light {
+            sun: shape.Color { r: 0.72, g: 0.76, b: 0.85 },
+            sky: shape.Color { r: 0.34, g: 0.4, b: 0.54 },
+            ground: shape.Color { r: 0.22, g: 0.28, b: 0.4 },
+        },
+        main: shape.color(0xfbfdff),
+        trim: shape.color(0x2468c8),
+        glow: shape.color(0x4a9bff),
+        mirror: 0.34,
+        bounce: shape.Color { r: 0.14, g: 0.17, b: 0.2 },
+        wall: 0.26,
+        shader: ICE_SHADER,
+        tile: scratches,
+        arena: ice_arena,
+        thing: ice_thing,
+    }
+}
+
+const ICE: u32 = shape.OWN
+const BAND: u32 = shape.OWN + 1
+const BOARDS: u32 = shape.OWN + 2
+
+/// What skates left behind: thin arcs, stronger here and there. Then clouds in the ice.
+fn scratches(u: f32, v: f32) -> shape.Dot {
+    let c = shape.Chance { state: 9 }
+    let sum: f32 = 0.0
+    for _ in 0u32..14 {
+        let x = c.next()
+        let y = c.next()
+        let radius = 0.15 + 0.33 * c.next()
+        // The nearest copy, so that the picture repeats without a seam.
+        let dx = std.f32.fract(u - x + 0.5) - 0.5
+        let dy = std.f32.fract(v - y + 0.5) - 0.5
+        let far = std.f32.sqrt(dx * dx + dy * dy)
+        let off = (far - radius).abs()
+        let lean = c.next() * 2.0 - 1.0
+        if off < 0.003 && far > 0.0 { sum += (1.0 - off / 0.003) * std.f32.smoothstep(0.1, 0.5, (dx * lean + dy * (1.0 - lean.abs())) / far) }
+    }
+    shape.Dot {
+        r: sum,
+        g: shape.Grain { across: 3, down: 3, layers: 4, seed: 13 }.value(u, v),
+        b: shape.Grain { across: 40, down: 40, layers: 2, seed: 17 }.value(u, v),
+    }
+}
+
+const WHITE_BOARD: shape.Color = shape.Color { r: 0.984, g: 0.992, b: 1.0 }
+
+fn ice_arena(a: shape.Arena, mut m: shape.Mesh) {
+    let edge = a.edge(m)
+    m.ink(shape.WHITE, ICE, 0.0)
+    m.cap(edge, shape.step(0.0, 0.0))
+    m.ink(shape.color(0xa9d4f2), shape.GLOSS, 0.0)
+    m.sweep(edge, [shape.step(0.0, -0.17), shape.step(0.0, 0.0)], false)
+    // The stand stays where the ice gets smaller.
+    let steps = m.pick(6, 9, 14)
+    let out = a.room
+    m.ink(shape.color(0xdfe8f2), shape.MATT, 0.0)
+    m.prism(shape.rounded(1.0 + out - 0.015, a.long + out - 0.015, a.corner + out - 0.015, steps), 0.0, 0.0,
+        shape.Block { low: -0.19, high: -0.035, bevel: 0.008, side: shape.color(0x12306a) })
+    // The band is a shell around it.
+    let outline = shape.rounded(1.0 + out - 0.012, a.long + out - 0.012, a.corner + out - 0.012, steps)
+    m.ink(shape.WHITE, BAND, 0.0)
+    m.prism(outline, 0.0, 0.0, shape.Block { low: -0.17, high: -0.07, side: shape.WHITE })
+    m.ink(shape.color(0x0f2349), shape.MATT, 0.0)
+    m.prism(shape.rounded(1.0 + out, a.long + out, a.corner + out, steps), 0.0, 0.0,
+        shape.Block { low: -0.2, high: -0.165, bevel: 0.006, side: m.color })
+    lamps(a, mut m)
+}
+
+/// Low lamps on the stand, in the four bends.
+fn lamps(a: shape.Arena, mut m: shape.Mesh) {
+    if a.room < 0.11 { return }
+    let far = a.corner + a.room * 0.55
+    for q in 0u32..4 {
+        let sx: f32 = if q == 0 || q == 3 { 1.0 } else { -1.0 }
+        let sz: f32 = if q < 2 { 1.0 } else { -1.0 }
+        let x = sx * (1.0 - a.corner + far * 0.7071)
+        let z = sz * (a.long - a.corner + far * 0.7071)
+        // Facing the middle.
+        let turn = std.f32.atan2(-sx, -sz)
+        m.place(shape.Frame { move_by: shape.at(x, -0.035, z), turn })
+        m.ink(shape.color(0x31405e), shape.GLOSS, 0.0)
+        m.lathe([shape.ring(0.014, 0.0), shape.ring(0.006, 0.006), shape.ring(0.005, 0.04)], m.pick(5, 6, 8), 0.0)
+        m.box(shape.at(0.0, 0.032, 0.0), shape.at(0.1, 0.046, 0.012), 0.003)
+        m.ink(shape.color(0xfffbe6), shape.GLOW, 0.0)
+        for i in 0u32..3 {
+            m.ball(shape.at((i.to_f32() - 1.0) * 0.03, 0.055, 0.008), 0.011, m.pick(6, 6, 8), 0.0)
+        }
+        m.effects.push(shape.Effect {
+            kind: shape.SHINE, place: shape.at(x, 0.02, z), color: shape.color(0xdfeaff), size: 0.13, strength: 0.5,
+        })
+    }
+    m.place_back()
+}
+
+/// A place on half a circle in front of the goal's mouth.
+fn before_goal(share: f32, wide: f32) -> shape.Spot {
+    let (s, c) = std.f32.sin_cos(share * std.f32.PI)
+    shape.Spot { fz: -1.0, uz: -1.0, off: shape.at(c * wide, 0.004, -s * wide) }
+}
+
+fn ice_thing(kind: u32, mut m: shape.Mesh) -> bool {
+    match kind {
+        // White boards with a yellow foot and a blue top, then glass.
+        FENCE => {
+            let edge = m.edge()
+            m.ink(WHITE_BOARD, BOARDS, 0.0)
+            m.sweep(edge, [
+                shape.high_step(0.035, 0.0, -1.0), shape.high_step(0.035, 0.0, -0.3), shape.high_step(0.0, 0.0, -0.3),
+                shape.high_step(0.0, 0.0, -1.0),
+            ], false)
+            m.ink(shape.color(0x2468c8), shape.GLOSS, 0.0)
+            m.bar(edge, shape.high_step(0.018, 0.0, -0.3), 0.02, m.pick(4, 5, 7), false)
+            m.part = shape.CLEAR_PART
+            m.ink(shape.color(0xe6f4ff), shape.CLEAR, 0.12)
+            m.sweep(edge, [shape.high_step(0.018, 0.0, -0.2), shape.high_step(0.018, 0.0, 1.0)], false)
+            m.extra = 0.6
+            m.sweep(edge, [shape.high_step(0.022, -0.004, 1.0), shape.high_step(0.022, 0.004, 1.0), shape.high_step(0.014, 0.004, 1.0)], false)
+            true
+        }
+        GOAL => {
+            goal(ice(), mut m)
+            // The space before it, in the owner's colour, up to the red line of the goal.
+            m.part = shape.CLEAR_PART
+            let n = m.pick(10, 16, 24)
+            let up = shape.at(0.0, 1.0, 0.0)
+            for k in 0..n {
+                m.ink(shape.WHITE, shape.OWNER + shape.STANDS, 0.35)
+                let hub = m.spot(before_goal(0.0, 0.0), up)
+                let a = m.spot(before_goal(k.to_f32() / n.to_f32(), 0.4), up)
+                let b = m.spot(before_goal((k + 1).to_f32() / n.to_f32(), 0.4), up)
+                m.face(hub, a, b)
+                m.extra = 1.0
+                let c = m.spot(before_goal(k.to_f32() / n.to_f32(), 0.4), up)
+                let d = m.spot(before_goal((k + 1).to_f32() / n.to_f32(), 0.4), up)
+                let e = m.spot(before_goal((k + 1).to_f32() / n.to_f32(), 0.42), up)
+                let f = m.spot(before_goal(k.to_f32() / n.to_f32(), 0.42), up)
+                m.face4(c, f, e, d)
+            }
+            true
+        }
+        _ => false
+    }
+}
+
+const ICE_SHADER: str = r#"
+float mark(float d, float w) { float f = fwidth(d) + .001; return smoothstep(w + f, w, abs(d)); }
+vec3 surface(int m, vec3 N, vec3 v) {
+  float s = sun(p, N), a = open(p); vec3 q = reflect(-v, N);
+  if (m == 8) {
+    vec4 t = tile(p.xz * .5); float r = length(p.xz), d = edge(p.xz), far = arena.y - arena.x; vec3 k = mix(S(.60, .77, .90), S(.84, .93, .98), clamp(.1 + 1.1 * t.g, 0., 1.));
+    // lines: around the edge, across the middle, and in long rinks one before each end
+    k = mix(k, S(.86, .16, .22), max(mark(d + .07, .010), mark(p.z, .008) * step(.3, r) * step(d, -.07)));
+    k = mix(k, S(.12, .38, .78), max(mark(r - .3, .011), step(r, .033)));
+    if (far > .3) k = mix(k, S(.12, .38, .78), mark(abs(p.z) - far * .5 - .1, .018) * step(d, -.07));
+    k += min(t.r, 1.) * .13;
+    return lit(k, N, mix(.35, 1., s), a) + (window(normalize(q + vec3(t.b - .5, 0., t.g - .5) * .06)) * .25 + fres(N, v) * .3) * mix(1., .5, dark);
+  }
+  if (m == 9) { // the band of lights, running around
+    float x = (abs(N.x) > abs(N.z) ? p.z * sign(N.x) : -p.x * sign(N.z)) * 7. - time * .55, w = fract(x); vec3 k = mix(S(.05, .12, .27), S(.13, .36, .82), step(.5, w));
+    k = mix(k, S(1., .85, .3), smoothstep(.08, .05, abs(w - .25)) * smoothstep(.02, .015, abs(p.y + .12))); return k * (.6 + .5 * a) + lit(k, N, s, a) * .3;
+  }
+  return lit(mix(c, S(.95, .76, .19), step(p.y, .022) * step(abs(N.y), .5)), N, s, a) + (window(q) * .35 + fres(N, v) * .2) * mix(1., .5, dark);
+}
+vec3 spill(vec2 p) { return S(.6, .75, 1.) * .1 * exp(-max(0., edge(p) - .2) * 4.) * dark; }
+"#

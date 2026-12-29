@@ -1,0 +1,319 @@
+namespace shape
+
+// Free shapes: they don't change with the size of the arena.
+
+/// A point of an outline seen from above, or of a card seen from the front.
+@derive(Copy)
+pub struct Flat {
+    pub x: f32
+    pub y: f32
+}
+
+pub fn flat(x: f32, y: f32) -> Flat { Flat { x, y } }
+
+fn area(poly: Vec<Flat>) -> f32 {
+    let sum: f32 = 0.0
+    for i in 0..poly.len() {
+        let a = poly[i]
+        let b = poly[(i + 1) % poly.len()]
+        sum += a.x * b.y - b.x * a.y
+    }
+    sum * 0.5
+}
+
+/// A regular outline with so many corners. The first one lies at `turn`, a share of the way around.
+pub fn regular(n: u32, radius: f32, turn: f32) -> Vec<Flat> {
+    let out: Vec<Flat> = Vec.with_capacity(n.to_u64())
+    for i in 0..n {
+        let (s, c) = std.f32.sin_cos((i.to_f32() / n.to_f32() + turn) * std.f32.TAU)
+        out.push(flat(c * radius, s * radius))
+    }
+    out
+}
+
+fn same(a: Flat, b: Flat) -> bool { std.f32.hypot(a.x - b.x, a.y - b.y) < 0.000_1 }
+
+/// A rectangle with rounded corners, given by half its sizes.
+pub fn rounded(hx: f32, hy: f32, corner: f32, steps: u32) -> Vec<Flat> {
+    let c = corner.min(hx).min(hy)
+    let out: Vec<Flat> = Vec.with_capacity((steps.to_u64() + 1) * 4)
+    for q in 0u32..4 {
+        let sx: f32 = if q == 0 || q == 3 { 1.0 } else { -1.0 }
+        let sy: f32 = if q < 2 { 1.0 } else { -1.0 }
+        for i in 0..=steps {
+            let (s, k) = std.f32.sin_cos((q.to_f32() + i.to_f32() / std.num.max(steps, 1).to_f32()) * std.f32.HALF_PI)
+            let p = flat(sx * (hx - c) + k * c, sy * (hy - c) + s * c)
+            // Without a straight side between them two corners would meet in the same place.
+            if out.len() == 0 || !same(out[out.len() - 1], p) { out.push(p) }
+        }
+    }
+    if out.len() > 3 && same(out[0], out[out.len() - 1]) { let _ = out.pop() ?? out[0] }
+    out
+}
+
+/// How a prism is made.
+@derive(Copy)
+pub struct Block {
+    pub low: f32
+    pub high: f32
+    /// The upper edge leans in by this much.
+    pub bevel: f32 = 0.0
+    pub side: Color
+    /// The extra number of the sides; the top has the one of the ink.
+    pub side_extra: f32 = 0.0
+}
+
+/// An outline without dents, seen from above, pulled up. The top and the bevel have the colour of the ink.
+pub fn Mesh.prism(mut m: Mesh, outline: Vec<Flat>, x: f32, z: f32, b: Block) {
+    let n = outline.len()
+    if n < 3 { return }
+    // From x towards z is clockwise seen from above.
+    let p: Vec<Flat> = Vec.with_capacity(n)
+    let back = area(outline) > 0.0
+    for i in 0..n {
+        p.push(outline[if back { n - 1 - i } else { i }])
+    }
+    let up = at(0.0, 1.0, 0.0)
+    // The upper outline: every side moved inwards by the bevel.
+    let top: Vec<Flat> = Vec.with_capacity(n)
+    let far: f32 = 0.0
+    for q in p {
+        far = far.max(std.f32.hypot(q.x, q.y))
+    }
+    let bevel = b.bevel.min(far * 0.5).min(b.high - b.low).max(0.0)
+    for i in 0..n {
+        let q = p[i]
+        let e = side_out(p[(i + n - 1) % n], q)
+        let f = side_out(q, p[(i + 1) % n])
+        let k = bevel / (1.0 + e.x * f.x + e.y * f.y).max(0.3)
+        top.push(flat(q.x - (e.x + f.x) * k, q.y - (e.y + f.y) * k))
+    }
+    let first = m.count()
+    if first + n * 9 > MOST_CORNERS { return }
+    for q in top {
+        let _ = m.corner(at(x + q.x, b.high, z + q.y), up)
+    }
+    for i in 2..n {
+        m.face(first.to_u16(), (first + i - 1).to_u16(), (first + i).to_u16())
+    }
+    let shoulder = b.high - bevel
+    let color = m.color
+    let extra = m.extra
+    for i in 0..n {
+        let j = (i + 1) % n
+        let q = p[i]
+        let r = p[j]
+        let e = side_out(q, r)
+        let out = at(e.x, 0.0, e.y)
+        if bevel > 0.0 {
+            let lean = out.plus(up).unit()
+            let c0 = m.corner(at(x + q.x, shoulder, z + q.y), lean)
+            let c1 = m.corner(at(x + r.x, shoulder, z + r.y), lean)
+            let c2 = m.corner(at(x + top[j].x, b.high, z + top[j].y), lean)
+            let c3 = m.corner(at(x + top[i].x, b.high, z + top[i].y), lean)
+            m.face4(c0, c1, c2, c3)
+        }
+        if b.low < shoulder {
+            m.color = b.side
+            m.extra = b.side_extra
+            let c0 = m.corner(at(x + q.x, b.low, z + q.y), out)
+            let c1 = m.corner(at(x + r.x, b.low, z + r.y), out)
+            let c2 = m.corner(at(x + r.x, shoulder, z + r.y), out)
+            let c3 = m.corner(at(x + q.x, shoulder, z + q.y), out)
+            m.face4(c0, c1, c2, c3)
+            m.color = color
+            m.extra = extra
+        }
+    }
+}
+
+/// Away from an outline that goes against the clock from z to x.
+fn side_out(a: Flat, b: Flat) -> Flat {
+    let far = std.f32.hypot(b.x - a.x, b.y - a.y).max(0.000_001)
+    flat(-(b.y - a.y) / far, (b.x - a.x) / far)
+}
+
+/// A box: the middle of its foot, its whole sizes, its bevel.
+pub fn Mesh.box(mut m: Mesh, foot: Point, size: Point, bevel: f32) {
+    let b = Block { low: foot.y, high: foot.y + size.y, bevel, side: m.color, side_extra: m.extra }
+    m.prism(rounded(size.x * 0.5, size.z * 0.5, 0.0, 0), foot.x, foot.z, b)
+}
+
+/// A step of a turned body's profile, from the bottom to the top.
+@derive(Copy)
+pub struct Ring {
+    pub radius: f32
+    pub y: f32
+}
+
+pub fn ring(radius: f32, y: f32) -> Ring { Ring { radius, y } }
+
+/// The way out from one piece of a profile: x outwards, y up.
+fn slope(across: f32, up: f32) -> Flat {
+    let far = std.f32.hypot(across, up).max(0.000_001)
+    flat(up / far, -across / far)
+}
+
+/// The way out where two pieces meet: their middle, or the own one where they bend sharply.
+fn blend(own: Flat, other: Flat) -> Flat {
+    if own.x * other.x + own.y * other.y < 0.7 { return own }
+    let far = std.f32.hypot(own.x + other.x, own.y + other.y)
+    flat((own.x + other.x) / far, (own.y + other.y) / far)
+}
+
+fn ring_slope(p: Vec<Ring>, i: u64) -> Flat { slope(p[i + 1].radius - p[i].radius, p[i + 1].y - p[i].y) }
+
+/// A turned body around the upright axis. `dents` above 0 makes it uneven like a stone, by up to this share.
+pub fn Mesh.lathe(mut m: Mesh, profile: Vec<Ring>, around: u32, dents: f32) {
+    if profile.len() < 2 || around < 3 { return }
+    for i in 0..profile.len() - 1 {
+        let a = profile[i]
+        let b = profile[i + 1]
+        if dents > 0.0 {
+            for k in 0..around {
+                let (s0, c0) = std.f32.sin_cos(k.to_f32() / around.to_f32() * std.f32.TAU)
+                let (s1, c1) = std.f32.sin_cos(((k + 1) % around).to_f32() / around.to_f32() * std.f32.TAU)
+                let low0 = a.radius * uneven(dents, k, i, around)
+                let low1 = a.radius * uneven(dents, k + 1, i, around)
+                let top0 = b.radius * uneven(dents, k, i + 1, around)
+                let top1 = b.radius * uneven(dents, k + 1, i + 1, around)
+                m.quad(at(c0 * low0, a.y, s0 * low0), at(c0 * top0, b.y, s0 * top0), at(c1 * top1, b.y, s1 * top1),
+                    at(c1 * low1, a.y, s1 * low1))
+            }
+            continue
+        }
+        let own = ring_slope(profile, i)
+        let na = if i > 0 { blend(own, ring_slope(profile, i - 1)) } else { own }
+        let nb = if i + 2 < profile.len() { blend(own, ring_slope(profile, i + 1)) } else { own }
+        let p0: u16 = 0
+        let p1: u16 = 0
+        for k in 0..=around {
+            let (s, c) = std.f32.sin_cos((k % around).to_f32() / around.to_f32() * std.f32.TAU)
+            let q0 = m.corner(at(c * a.radius, a.y, s * a.radius), at(c * na.x, na.y, s * na.x))
+            let q1 = m.corner(at(c * b.radius, b.y, s * b.radius), at(c * nb.x, nb.y, s * nb.x))
+            if k > 0 {
+                if b.radius > 0.0 { m.face(p0, p1, q1) }
+                if a.radius > 0.0 { m.face(p0, q1, q0) }
+            }
+            p0 = q0
+            p1 = q1
+        }
+    }
+}
+
+fn uneven(dents: f32, k: u32, i: u64, around: u32) -> f32 {
+    1.0 + dents * (hash(k % around, i.to_u32(), around) * 2.0 - 1.0)
+}
+
+/// `dents` as for `lathe`.
+pub fn Mesh.ball(mut m: Mesh, middle: Point, radius: f32, around: u32, dents: f32) {
+    let rings = std.num.max(around / 2, 3)
+    let profile: Vec<Ring> = []
+    for i in 0..=rings {
+        let (s, c) = std.f32.sin_cos((i.to_f32() / rings.to_f32() - 0.5) * std.f32.PI)
+        profile.push(ring(if i == 0 || i == rings { 0.0 } else { c * radius }, s * radius))
+    }
+    let old = m.frame
+    let moved = old
+    moved.origin = old.placed(middle)
+    m.frame = moved
+    m.lathe(profile, around, dents)
+    m.frame = old
+}
+
+/// A round bar along points, from one thickness to another.
+pub fn Mesh.tube(mut m: Mesh, way: Vec<Point>, from: f32, to: f32, sides: u32) {
+    let n = way.len()
+    if n < 2 || sides < 3 { return }
+    let before: Vec<u16> = []
+    for i in 0..n {
+        let along = way[std.num.min(i + 1, n - 1)].minus(way[if i > 0 { i - 1 } else { 0 }]).unit()
+        let side = along.cross(if along.y.abs() > 0.9 { at(1.0, 0.0, 0.0) } else { at(0.0, 1.0, 0.0) }).unit()
+        let up = side.cross(along)
+        let thick = std.f32.lerp(from, to, i.to_f32() / (n - 1).to_f32())
+        let now: Vec<u16> = Vec.with_capacity(sides.to_u64() + 1)
+        for k in 0..=sides {
+            let (s, c) = std.f32.sin_cos((k % sides).to_f32() / sides.to_f32() * std.f32.TAU)
+            let out = side.times(c).plus(up.times(s))
+            now.push(m.corner(way[i].plus(out.times(thick)), out))
+        }
+        if i > 0 {
+            for k in 0..sides.to_u64() {
+                m.face4(before[k], now[k], now[k + 1], before[k + 1])
+            }
+        }
+        before = now
+    }
+}
+
+fn turn(a: Flat, b: Flat, c: Flat) -> f32 { (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) }
+
+/// Cuts an outline, counterclockwise and perhaps with dents, into triangles: three numbers each.
+pub fn ears(p: Vec<Flat>) -> Vec<u64> {
+    let left: Vec<u64> = []
+    for i in 0..p.len() {
+        left.push(i)
+    }
+    let out: Vec<u64> = []
+    while left.len() >= 3 {
+        let n = left.len()
+        let cut = n
+        for i in 0..n {
+            let a = p[left[(i + n - 1) % n]]
+            let b = p[left[i]]
+            let c = p[left[(i + 1) % n]]
+            if turn(a, b, c) <= 0.0 { continue }
+            let free = for k in 3..n {
+                let q = p[left[(i + k - 1) % n]]
+                if turn(a, b, q) >= 0.0 && turn(b, c, q) >= 0.0 && turn(c, a, q) >= 0.0 { break false }
+            } else { true }
+            if free {
+                cut = i
+                break
+            }
+        }
+        // An outline that crosses itself: what is left stays open.
+        if cut == n { return out }
+        out.push(left[(cut + n - 1) % n])
+        out.push(left[cut])
+        out.push(left[(cut + 1) % n])
+        for i in cut + 1..n {
+            left[i - 1] = left[i]
+        }
+        left.truncate(n - 1)
+    }
+    out
+}
+
+/// A shape cut out of a sheet and stood up: x to the right, y up, facing z. Its cut edge has another colour.
+pub fn Mesh.card(mut m: Mesh, outline: Vec<Flat>, thick: f32, edge: Color) {
+    let n = outline.len()
+    let first = m.count()
+    if n < 3 || first + n * 6 > MOST_CORNERS { return }
+    let p: Vec<Flat> = Vec.with_capacity(n)
+    let back = area(outline) < 0.0
+    for i in 0..n {
+        p.push(outline[if back { n - 1 - i } else { i }])
+    }
+    let half = thick * 0.5
+    let three = ears(p)
+    for q in p {
+        let _ = m.corner(at(q.x, q.y, half), at(0.0, 0.0, 1.0))
+        let _ = m.corner(at(q.x, q.y, -half), at(0.0, 0.0, -1.0))
+    }
+    for i in 0..three.len() / 3 {
+        let a = first + three[i * 3] * 2
+        let b = first + three[i * 3 + 1] * 2
+        let c = first + three[i * 3 + 2] * 2
+        m.face(a.to_u16(), b.to_u16(), c.to_u16())
+        m.face((a + 1).to_u16(), (c + 1).to_u16(), (b + 1).to_u16())
+    }
+    let color = m.color
+    m.color = edge
+    for i in 0..n {
+        let a = p[i]
+        let b = p[(i + 1) % n]
+        m.quad(at(a.x, a.y, half), at(a.x, a.y, -half), at(b.x, b.y, -half), at(b.x, b.y, half))
+    }
+    m.color = color
+}

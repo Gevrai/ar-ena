@@ -1,0 +1,344 @@
+namespace themes
+
+// Plain shapes for all kinds of things, in the colours of the theme. Numbers of the kinds as `gm_things` gives them; from
+// CARRIED on they belong to a ball and are built around it, with its radius as every half size.
+
+/// The wall around the arena. Its top is at 1 of the half height, its foot at -1.
+pub const FENCE: u32 = 0
+pub const HILL: u32 = 1
+/// To throw through: the box is as wide as the hole, the ring lies in its middle.
+pub const RING: u32 = 2
+pub const WALL: u32 = 3
+/// The box is the goal's mouth and depth. Open towards -z before it is turned.
+pub const GOAL: u32 = 4
+pub const PADDLE: u32 = 5
+/// A marked place on the ground.
+pub const PLACE: u32 = 6
+/// A glass roof over the whole box, its foot at -1 of the half height. Weak phones do without.
+pub const DOME: u32 = 7
+pub const CARRIED: u32 = 10
+pub const BOMB: u32 = 10
+pub const CROWN: u32 = 11
+pub const IT: u32 = 12
+pub const ZOMBIE: u32 = 13
+
+pub fn plain(t: Theme, kind: u32, mut m: shape.Mesh) {
+    match kind {
+        FENCE => fence(t, mut m)
+        HILL => hill(t, mut m)
+        RING => hoop(t, mut m)
+        GOAL => goal(t, mut m)
+        PADDLE => paddle(mut m)
+        PLACE => place(mut m)
+        DOME => dome(mut m)
+        BOMB => bomb(mut m)
+        CROWN => crown(mut m)
+        IT => it(mut m)
+        ZOMBIE => zombie(mut m)
+        _ => block(t, mut m)
+    }
+}
+
+/// Anything solid: a box with a trim.
+fn block(t: Theme, mut m: shape.Mesh) {
+    let edge = m.edge()
+    m.ink(t.main, shape.GLOSS, 0.0)
+    let rim = 0.012
+    m.sweep(edge, [shape.high_step(0.0, 0.0, -1.0), shape.high_step(0.0, -rim, 1.0), shape.high_step(-rim, 0.0, 1.0)], false)
+    m.color = t.trim
+    m.cap(edge, shape.high_step(-rim, 0.0, 1.0))
+}
+
+/// Mostly air: a bar on top, a glow at the foot.
+fn fence(t: Theme, mut m: shape.Mesh) {
+    let edge = m.edge()
+    m.ink(t.glow, shape.GLOW, 0.0)
+    m.bar(edge, shape.high_step(0.012, 0.0, 1.0), 0.008, m.pick(4, 5, 6), false)
+    m.part = shape.CLEAR_PART
+    m.ink(t.glow, shape.CLEAR, 0.16)
+    m.sweep(edge, [shape.high_step(0.012, 0.0, -1.0), shape.high_step(0.012, 0.0, 1.0)], false)
+}
+
+/// The owner's colour runs around the upper edge.
+pub fn hill_rim(mut m: shape.Mesh) {
+    let edge = m.edge()
+    m.ink(shape.WHITE, shape.OWNER, 0.0)
+    m.sweep(edge, [shape.high_step(0.0, -0.004, 1.0), shape.high_step(0.0, 0.004, 1.0), shape.high_step(-0.03, 0.004, 1.0)], false)
+}
+
+fn hill(t: Theme, mut m: shape.Mesh) {
+    block(t, mut m)
+    hill_rim(mut m)
+}
+
+/// A flat ring, brighter in the share of its time that is over.
+fn place(mut m: shape.Mesh) {
+    let edge = m.edge()
+    m.part = shape.CLEAR_PART
+    m.ink(shape.WHITE, shape.OWNER, 1.0)
+    m.sweep(edge, [shape.high_step(0.0, 0.006, -1.0), shape.high_step(-0.035, 0.006, -1.0)], false)
+    m.ink(shape.WHITE, shape.OWNER, 0.2)
+    m.cap(edge, shape.high_step(-0.05, 0.005, -1.0))
+}
+
+/// The ring follows the box, its net hangs below.
+fn hoop(t: Theme, mut m: shape.Mesh) {
+    let edge = m.edge()
+    m.ink(t.glow, shape.GLOW, 0.0)
+    m.bar(edge, shape.step(0.013, 0.0), 0.013, m.pick(5, 6, 8), false)
+    // A pole behind it, down to the platform.
+    m.ink(t.trim, shape.GLOSS, 0.0)
+    let sides = m.pick(5, 6, 8)
+    let before: (u16, u16) = (0, 0)
+    for k in 0..=sides {
+        let (s, c) = std.f32.sin_cos((k % sides).to_f32() / sides.to_f32() * std.f32.TAU)
+        let n = shape.at(c, 0.0, s)
+        let hang = shape.Spot { fz: -1.0, uz: -1.0, off: shape.at(c * 0.009, 0.0, s * 0.009 - 0.026) }
+        let high = m.spot(hang, n)
+        m.material = shape.GLOSS + shape.STANDS
+        let low = m.spot(hang, n)
+        m.material = shape.GLOSS
+        if k > 0 { m.face4(before.0, before.1, high, low) }
+        before = (low, high)
+    }
+    m.part = shape.CLEAR_PART
+    m.ink(t.glow, shape.CLEAR, 0.7)
+    // Threads that cross, narrower below. They keep to the edge, so they fit any ring.
+    let n: u64 = m.pick(12, 18, 24).to_u64()
+    let rows = 4u64
+    for i in 0..rows {
+        for k in 0..n {
+            for lean in [0u64, 1] {
+                thread(mut m, k, i, lean, n, rows)
+            }
+        }
+    }
+}
+
+fn thread(mut m: shape.Mesh, k: u64, row: u64, lean: u64, n: u64, rows: u64) {
+    let high = row.to_f32() / rows.to_f32()
+    let low = (row + 1).to_f32() / rows.to_f32()
+    let around = n.to_f32()
+    let from = k * 2 + row % 2
+    let to = from + 1
+    if lean == 1 { to = from + n * 2 - 1 }
+    let normal = shape.at(0.0, 1.0, 0.0)
+    let a = m.spot(on_net(high, (from.to_f32() * 0.5 - 0.03) / around), normal)
+    let b = m.spot(on_net(low, (to.to_f32() * 0.5 - 0.03) / around), normal)
+    let c = m.spot(on_net(low, (to.to_f32() * 0.5 + 0.03) / around), normal)
+    let d = m.spot(on_net(high, (from.to_f32() * 0.5 + 0.03) / around), normal)
+    m.face4(a, b, c, d)
+}
+
+/// A place on the net: how far down, and which share of the way around.
+fn on_net(down: f32, turn: f32) -> shape.Spot {
+    let (s, c) = std.f32.sin_cos(turn * std.f32.TAU)
+    let wide = 1.0 - 0.42 * std.f32.sin(down * 1.35)
+    shape.Spot { ux: c * wide, uz: s * wide, off: shape.at(0.0, -down * 0.24, 0.0) }
+}
+
+/// A point of a thing given in shares of its half sizes, with an offset. It hangs on the box's sides, not on its bends.
+fn share(x: f32, y: f32, z: f32, off: shape.Point) -> shape.Spot {
+    shape.Spot { fx: x, fz: z, ux: x, uz: z, share: y, off }
+}
+
+/// A bar between two points in shares of the half sizes.
+fn beam(mut m: shape.Mesh, a: shape.Point, b: shape.Point, thick: f32, sides: u32) {
+    let along = b.minus(a).unit()
+    let side = along.cross(if along.y.abs() > 0.9 { shape.at(1.0, 0.0, 0.0) } else { shape.at(0.0, 1.0, 0.0) }).unit()
+    let up = side.cross(along)
+    let before: (u16, u16) = (0, 0)
+    for k in 0..=sides {
+        let (s, c) = std.f32.sin_cos((k % sides).to_f32() / sides.to_f32() * std.f32.TAU)
+        let n = side.times(c).plus(up.times(s))
+        let p = m.spot(share(a.x, a.y, a.z, n.times(thick)), n)
+        let q = m.spot(share(b.x, b.y, b.z, n.times(thick)), n)
+        if k > 0 { m.face4(before.0, before.1, q, p) }
+        before = (p, q)
+    }
+}
+
+/// Two posts and a bar in the owner's colour, a net behind.
+fn goal(t: Theme, mut m: shape.Mesh) {
+    let sides = m.pick(5, 6, 8)
+    m.ink(shape.WHITE, shape.OWNED, 0.0)
+    beam(mut m, shape.at(-1.0, -1.0, -1.0), shape.at(-1.0, 1.0, -1.0), 0.013, sides)
+    beam(mut m, shape.at(1.0, -1.0, -1.0), shape.at(1.0, 1.0, -1.0), 0.013, sides)
+    beam(mut m, shape.at(-1.0, 1.0, -1.0), shape.at(1.0, 1.0, -1.0), 0.013, sides)
+    m.ink(t.trim, shape.GLOSS, 0.0)
+    for x in [-1.0f32, 1.0] {
+        beam(mut m, shape.at(x, 1.0, -1.0), shape.at(x, -1.0, 1.0), 0.006, sides)
+    }
+    beam(mut m, shape.at(-1.0, -1.0, 1.0), shape.at(1.0, -1.0, 1.0), 0.006, sides)
+    m.part = shape.CLEAR_PART
+    m.ink(shape.WHITE, shape.CLEAR, 0.6)
+    let up = shape.at(0.0, 0.7, -0.7)
+    for k in 1u32..14 {
+        let x = -1.0 + k.to_f32() / 7.0
+        let thin = shape.at(0.003, 0.0, 0.0)
+        let a = m.spot(share(x, 1.0, -1.0, thin.times(-1.0)), up)
+        let b = m.spot(share(x, -1.0, 1.0, thin.times(-1.0)), up)
+        let c = m.spot(share(x, -1.0, 1.0, thin), up)
+        let d = m.spot(share(x, 1.0, -1.0, thin), up)
+        m.face4(a, b, c, d)
+    }
+    for k in 1u32..7 {
+        let y = 1.0 - k.to_f32() / 3.5
+        let thin = shape.at(0.0, 0.003, 0.0)
+        let a = m.spot(share(-1.0, y, -y, thin), up)
+        let b = m.spot(share(-1.0, y, -y, thin.times(-1.0)), up)
+        let c = m.spot(share(1.0, y, -y, thin.times(-1.0)), up)
+        let d = m.spot(share(1.0, y, -y, thin), up)
+        m.face4(a, b, c, d)
+    }
+}
+
+/// A slab in the owner's colour with a white stripe on top.
+fn paddle(mut m: shape.Mesh) {
+    let edge = m.edge()
+    m.ink(shape.WHITE, shape.OWNED, 0.0)
+    m.sweep(edge, [shape.high_step(0.0, 0.0, -1.0), shape.high_step(0.0, -0.012, 1.0), shape.high_step(-0.012, 0.0, 1.0)], false)
+    m.cap(edge, shape.high_step(-0.012, 0.0, 1.0))
+    m.ink(shape.WHITE, shape.GLOW, 0.0)
+    m.cap(edge, shape.high_step(-0.022, 0.002, 1.0))
+}
+
+/// `up` runs from 0 at the foot to 1 at the top. With the place comes the way out.
+fn on_dome(s: shape.Station, up: f32) -> (shape.Spot, shape.Point) {
+    let (high, wide) = std.f32.sin_cos(up * std.f32.HALF_PI)
+    let spot = shape.Spot { fx: s.fx * wide, fz: s.fz * wide, ux: s.ux * wide, uz: s.uz * wide, share: high * 2.0 - 1.0 }
+    (spot, shape.at(s.ux * wide, high, s.uz * wide))
+}
+
+fn dome(mut m: shape.Mesh) {
+    if m.detail < 2 { return }
+    m.part = shape.CLEAR_PART
+    let edge = m.edge()
+    let steps = 8u32
+    for k in 0..steps {
+        let p0: u16 = 0
+        let p1: u16 = 0
+        for i in 0..edge.len() {
+            let (a, na) = on_dome(edge[i], k.to_f32() / steps.to_f32())
+            let (b, nb) = on_dome(edge[i], (k + 1).to_f32() / steps.to_f32())
+            m.ink(shape.WHITE, shape.HALO, 0.34)
+            let q0 = m.spot(a, na)
+            let q1 = m.spot(b, nb)
+            if i > 0 { m.face4(p0, p1, q1, q0) }
+            p0 = q0
+            p1 = q1
+        }
+    }
+}
+
+// What a ball carries. The ball itself stays as it is: its colour tells whose it is. The unit here is the arena's, and a
+// ball's radius comes in as a share, so all of these hang on `share`.
+
+fn on_ball(x: f32, y: f32, z: f32) -> shape.Spot { shape.Spot { ux: x, uz: z, share: y } }
+
+/// A turned body around the ball, in radii.
+fn collar(mut m: shape.Mesh, profile: Vec<shape.Ring>, around: u32) {
+    for i in 1..profile.len() {
+        let a = profile[i - 1]
+        let b = profile[i]
+        let far = std.f32.hypot(b.radius - a.radius, b.y - a.y).max(0.0001)
+        let nx = (b.y - a.y) / far
+        let ny = (a.radius - b.radius) / far
+        let p0: u16 = 0
+        let p1: u16 = 0
+        for k in 0..=around {
+            let (s, c) = std.f32.sin_cos((k % around).to_f32() / around.to_f32() * std.f32.TAU)
+            let n = shape.at(c * nx, ny, s * nx)
+            let q0 = m.spot(on_ball(c * a.radius, a.y, s * a.radius), n)
+            let q1 = m.spot(on_ball(c * b.radius, b.y, s * b.radius), n)
+            if k > 0 {
+                if b.radius > 0.0 { m.face(p0, p1, q1) }
+                if a.radius > 0.0 { m.face(p0, q1, q0) }
+            }
+            p0 = q0
+            p1 = q1
+        }
+    }
+}
+
+const BLACK: shape.Color = shape.Color { r: 0.11, g: 0.11, b: 0.14 }
+const GOLD: shape.Color = shape.Color { r: 1.0, g: 0.78, b: 0.2 }
+const FIRE: shape.Color = shape.Color { r: 1.0, g: 0.45, b: 0.1 }
+
+fn bomb(mut m: shape.Mesh) {
+    let around = m.pick(8, 12, 18)
+    m.ink(BLACK, shape.GLOSS, 0.0)
+    collar(mut m, [shape.ring(0.42, 0.88), shape.ring(0.42, 1.0), shape.ring(0.0, 1.0)], around)
+    // Share goes up to 1: what is higher is an offset, small against the ball.
+    m.ink(shape.color(0xd8c39a), shape.MATT, 0.0)
+    let edge = shape.regular(5, 0.008, 0.0)
+    for k in 0u64..5 {
+        let a = edge[k]
+        let b = edge[(k + 1) % 5]
+        let n = shape.at(a.x + b.x, 0.0, a.y + b.y).unit()
+        let c0 = m.spot(fuse(b, 0.0), n)
+        let c1 = m.spot(fuse(a, 0.0), n)
+        let c2 = m.spot(fuse(a, 0.035), n)
+        let c3 = m.spot(fuse(b, 0.035), n)
+        m.face4(c0, c1, c2, c3)
+    }
+    m.effects.push(shape.Effect { kind: shape.FLAME, place: shape.at(0.012, 0.045, 0.0), color: FIRE, size: 0.04 })
+    m.effects.push(shape.Effect { kind: shape.SHINE, place: shape.at(0.012, 0.045, 0.0), color: FIRE, size: 0.12, strength: 0.8 })
+}
+
+fn fuse(p: shape.Flat, y: f32) -> shape.Spot { shape.Spot { share: 1.0, off: shape.at(p.x + y * 0.35, y, p.y) } }
+
+const POINTS: u32 = 10
+
+fn on_crown(k: u32, high: f32, wide: f32) -> shape.Spot {
+    let (s, c) = std.f32.sin_cos((k % POINTS).to_f32() / POINTS.to_f32() * std.f32.TAU)
+    shape.Spot { ux: c * wide, uz: s * wide, share: 0.72, off: shape.at(0.0, high, 0.0) }
+}
+
+fn tall(k: u32) -> f32 { if k % 2 == 0 { 0.075 } else { 0.035 } }
+
+/// Five points around the top.
+fn crown(mut m: shape.Mesh) {
+    m.ink(GOLD, shape.GLOSS, 0.0)
+    for k in 0..POINTS {
+        let (s, c) = std.f32.sin_cos((k.to_f32() + 0.5) / POINTS.to_f32() * std.f32.TAU)
+        let out = shape.at(c, 0.2, s).unit()
+        for side in 0u32..2 {
+            let nor = if side == 0 { out } else { out.times(-1.0) }
+            let a = m.spot(on_crown(k, 0.0, 0.7), nor)
+            let b = m.spot(on_crown(k, tall(k), 0.82), nor)
+            let d = m.spot(on_crown(k + 1, tall(k + 1), 0.82), nor)
+            let e = m.spot(on_crown(k + 1, 0.0, 0.7), nor)
+            if side == 0 { m.face4(a, b, d, e) } else { m.face4(e, d, b, a) }
+        }
+    }
+    m.effects.push(shape.Effect { kind: shape.SHINE, place: shape.at(0.0, 0.03, 0.0), color: GOLD, size: 0.16, strength: 0.45 })
+}
+
+/// A tilted band like a planet's: seen from every side.
+fn it(mut m: shape.Mesh) {
+    m.ink(FIRE, shape.GLOW, 0.0)
+    let n = m.pick(16, 24, 32)
+    let up = shape.at(0.0, 1.0, 0.0)
+    let p0: u16 = 0
+    let p1: u16 = 0
+    for k in 0..=n {
+        let (s, c) = std.f32.sin_cos((k % n).to_f32() / n.to_f32() * std.f32.TAU)
+        // Beyond 1 a share can't go: the band is a part of the ball's own width plus an offset.
+        let q0 = m.spot(shape.Spot { ux: c, uz: s, share: c * 0.35, off: shape.at(c * 0.02, 0.0, s * 0.02) }, up)
+        let q1 = m.spot(shape.Spot { ux: c, uz: s, share: c * 0.35, off: shape.at(c * 0.05, 0.0, s * 0.05) }, up)
+        if k > 0 { m.face4(p0, q0, q1, p1) }
+        p0 = q0
+        p1 = q1
+    }
+    m.effects.push(shape.Effect { kind: shape.SHINE, place: shape.at(0.0, 0.0, 0.0), color: FIRE, size: 0.22, strength: 0.5 })
+}
+
+/// Two eyes that look at everybody, in green light.
+fn zombie(mut m: shape.Mesh) {
+    let green = shape.color(0x8dff5a)
+    m.effects.push(shape.Effect { kind: EYES, place: shape.at(0.0, 0.04, 0.0), color: green, size: 0.07 })
+    m.effects.push(shape.Effect { kind: shape.SHINE, place: shape.at(0.0, 0.0, 0.0), color: green, size: 0.24, strength: 0.6 })
+}
+
+const EYES: u32 = 8

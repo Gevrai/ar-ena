@@ -1,0 +1,122 @@
+namespace themes
+
+// Wooden toy: a turned ring of maple on a block, a rope around it.
+
+const RED: shape.Color = shape.Color { r: 0.835, g: 0.271, b: 0.184 }
+const CREAM: shape.Color = shape.Color { r: 0.984, g: 0.918, b: 0.796 }
+
+fn wood() -> Theme {
+    Theme {
+        number: 1,
+        key: "wood",
+        name: "Wooden toy",
+        high: 0.2,
+        sun: shape.at(-0.75, 1.0, -0.5),
+        bright: Light {
+            sun: shape.Color { r: 1.12, g: 1.04, b: 0.92 },
+            sky: shape.Color { r: 0.5, g: 0.52, b: 0.56 },
+            ground: shape.Color { r: 0.42, g: 0.35, b: 0.28 },
+        },
+        dark: Light {
+            sun: shape.Color { r: 0.62, g: 0.45, b: 0.27 },
+            sky: shape.Color { r: 0.24, g: 0.22, b: 0.24 },
+            ground: shape.Color { r: 0.18, g: 0.13, b: 0.1 },
+        },
+        main: RED,
+        trim: shape.color(0xe8c48c),
+        glow: shape.color(0xffc14d),
+        bounce: shape.Color { r: 0.2, g: 0.15, b: 0.09 },
+        wall: 0.26,
+        shader: WOOD_SHADER,
+        tile: wood_tile,
+        arena: wood_arena,
+        thing: wood_thing,
+    }
+}
+
+const FLOOR: u32 = shape.OWN
+const RAW: u32 = shape.OWN + 1
+const ROPE: u32 = shape.OWN + 2
+
+fn wood_tile(u: f32, v: f32) -> shape.Dot {
+    shape.Dot {
+        // Broad grain, fine fibres, how the lines of growth bend, where paint is worn off.
+        r: shape.Grain { across: 2, down: 14, layers: 4, seed: 3 }.value(u, v),
+        g: shape.Grain { across: 6, down: 120, layers: 2, seed: 7 }.value(u, v),
+        b: shape.Grain { across: 2, down: 4, layers: 4, seed: 9 }.value(u, v),
+        a: shape.Grain { across: 24, down: 60, layers: 3, seed: 5 }.value(u, v),
+    }
+}
+
+fn wood_arena(a: shape.Arena, mut m: shape.Mesh) {
+    let edge = a.edge(m)
+    m.ink(shape.WHITE, FLOOR, 0.0)
+    m.cap(edge, shape.step(-0.006, 0.0))
+    m.ink(RED, shape.GLOSS, 0.0)
+    m.sweep(edge, [shape.step(0.0, -0.13), shape.step(0.0, -0.006), shape.step(-0.006, 0.0)], false)
+    // The rope lies around the drum, below its edge. Each step is one twist.
+    m.ink(shape.color(0xe9cf9c), ROPE, 0.0)
+    let twist: f32 = match m.detail { 0 => 0.11, 1 => 0.08, _ => 0.06 }
+    m.bar(a.around(twist), shape.step(0.02, -0.088), 0.022, m.pick(5, 6, 8), true)
+    // The block doesn't shrink with the rest.
+    let block = shape.Block { low: -0.2, high: -0.11, bevel: 0.016, side: shape.color(0xc98f55) }
+    m.ink(shape.color(0xd9a066), RAW, 0.0)
+    m.prism(shape.rounded(1.0 + a.room, a.long + a.room, 0.12, m.pick(2, 4, 6)), 0.0, 0.0, block)
+}
+
+fn wood_thing(kind: u32, mut m: shape.Mesh) -> bool {
+    let edge = m.edge()
+    match kind {
+        // A low rail on short posts.
+        FENCE => {
+            m.ink(RED, shape.GLOSS, 0.0)
+            m.bar(edge, shape.high_step(0.016, -0.012, 1.0), 0.014, m.pick(5, 6, 8), false)
+            m.part = shape.CLEAR_PART
+            m.ink(CREAM, shape.CLEAR, 0.14)
+            m.sweep(edge, [shape.high_step(0.012, 0.0, -1.0), shape.high_step(0.012, -0.02, 1.0)], false)
+            true
+        }
+        HILL => {
+            m.ink(shape.color(0x2f8492), shape.GLOSS, 0.0)
+            m.sweep(edge, [shape.high_step(0.0, 0.0, -1.0), shape.high_step(0.0, -0.012, 1.0), shape.high_step(-0.012, 0.0, 1.0)], false)
+            m.color = CREAM
+            m.sweep(edge, [shape.high_step(0.003, -0.02, 0.0), shape.high_step(0.003, 0.02, 0.0)], false)
+            m.ink(shape.color(0xe8c48c), RAW, 0.0)
+            m.cap(edge, shape.high_step(-0.012, 0.0, 1.0))
+            hill_rim(mut m)
+            true
+        }
+        _ => false
+    }
+}
+
+const WOOD_SHADER: str = r#"
+vec3 grown(vec2 p, vec3 a, vec3 b) {
+  vec4 t = tile(p * .5); float k = sin((p.y * 16. + t.b * 10.) * 1.5), f = tile(p * vec2(.9, 1.3)).g;
+  return mix(a, b, clamp((t.r - .5) * 1.5 + .42 + k * .13 + (f - .5) * .9, 0., 1.));
+}
+vec3 surface(int m, vec3 N, vec3 v) {
+  float s = sun(p, N), a = open(p); vec3 q = reflect(-v, N);
+  if (m == 8) {
+    float d = -edge(p.xz), row = floor(p.z / .2 + .5), fz = abs(fract(p.z / .2) - .5) * .2, h = fract(sin(row * 12.9) * 43758.5);
+    vec3 k = grown(p.xz + vec2(h * 7., h * 3.), S(.965, .855, .68), S(.84, .64, .43)) * (.93 + .14 * h);
+    k *= mix(.6, 1., smoothstep(0., .006, fz));
+    // the border and the red line follow the edge
+    vec3 rim = grown(vec2(d * .9 + .3, (p.x + p.z) * .35), S(.80, .56, .34), S(.60, .37, .2)); float w = fwidth(d) + .002;
+    k = mix(rim, k, smoothstep(.14 - w, .14 + w, d)); k *= mix(.55, 1., smoothstep(0., .008, abs(d - .14)));
+    float worn = .72 + .28 * smoothstep(.35, .55, tile(p.xz * .8).a);
+    k = mix(k, S(.80, .23, .16), worn * smoothstep(.010 + w, .010, abs(d - .21)));
+    k = mix(k, S(.80, .23, .16), worn * smoothstep(.022 + w, .022, abs(abs(p.x) - .17)) * smoothstep(.15 + w, .15, abs(p.z)));
+    return lit(k, N, s, a) + (window(normalize(q + vec3(tile(p.xz * .7).r - .5, 0., tile(p.xz * .7 + .3).r - .5) * .06)) * .16 + fres(N, v) * .14) * sunCol * s;
+  }
+  if (m == 9) {
+    vec2 w = abs(N.y) > .6 ? p.xz : vec2(abs(N.x) > abs(N.z) ? p.z : p.x, p.y);
+    vec3 k = grown(mat2(.94, .34, -.34, .94) * w * .8, c * 1.18, c * .62); return lit(k, N, s, a) + fres(N, v) * .1 * sunCol;
+  }
+  // rope: e runs along each twist
+  float g = asin(clamp(N.y, -1., 1.)) / 6.2832, t = fract(e + g * 1.6), h = smoothstep(0., .3, t) * smoothstep(1., .7, t);
+  vec3 k = c * (.42 + .62 * h) * (.85 + .3 * tile(vec2(g * 3. + e, e * .3)).g); vec3 along = normalize(vec3(-N.z, 0., N.x) + 1e-4);
+  return lit(k, normalize(N + along * (t - .5) * .9), s, a);
+}
+vec3 spill(vec2 p) { return vec3(0.); }
+"#

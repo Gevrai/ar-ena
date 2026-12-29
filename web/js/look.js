@@ -1,0 +1,509 @@
+// Draws a game in one of the themes: the arena, what stands on it, the balls with their skins, shadows, marks and names.
+// It draws into the framebuffer and viewport that are bound, over whatever is there. Used in place of Arena (arena.js),
+// with the same calls; look/README.md describes them. Models and surfaces come from Blood (look-build.js).
+import { mul } from './mat.js';
+import { HEAD, EACH, SLOTS, LOBBY, OUT, FALLING, WAITING, PROTECTED, DASH, HIT, FALL, BACK, LAND } from './game.js';
+import { COLORS } from './skins.js';
+import { Labels } from './labels.js';
+import { Builder, CORNER, EFFECT } from './look-build.js';
+import * as glsl from './look-shaders.js';
+
+// Kinds of things. The hill has its number from the core; the others are what look/themes/plain.blood expects. From BOMB
+// on they are carried by the ball of their owner and need no place of their own.
+export const KINDS = { hill: 1, ring: 2, wall: 3, goal: 4, paddle: 5, place: 6, dome: 7, bomb: 10, crown: 11, it: 12, zombie: 13 };
+export const THING = 12; // numbers of one, as gm_things gives them; the last one is its turn about the upright axis
+const FENCE = 0, NEXT = 3, CONTESTED = 2, HELD = 1;
+
+const SINK = 700, TRAIL = 350, FLASH = 320; // ms
+const BALL = 16, MARK = 12, MOST = 320, MOST_THINGS = 24;
+const WHITE = [1, 1, 1], STEEL = [0.85, 0.92, 1], PINK = [1, 0.35, 0.8], INK = [0.03, 0.04, 0.09], NO_HOT = [0, 0, 0, 0];
+const SHADOWS = [0, 512, 1024], PICTURES = [256, 512, 512], BUMPS = [128, 256, 256]; // by level
+
+// Levels by the measured time between pictures, in ms. Pictures of the camera often come only 30 times a second, and
+// drawing less doesn't change that: so slower than this is slow, and a change that didn't help isn't tried again.
+const SLOW = 38, SAMPLE = 45;
+
+// Compiles without holding up the page where the browser can: ask `ready` once a frame.
+class Program {
+  constructor(gl, vs, fs, defines) {
+    this.gl = gl; this.u = null;
+    const head = `#version 300 es\nprecision highp float; precision highp int;\n${defines}\n`;
+    this.shaders = [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]].map(([type, src]) => { const s = gl.createShader(type); gl.shaderSource(s, head + src); gl.compileShader(s); return s; });
+    this.p = gl.createProgram();
+    this.shaders.forEach(s => gl.attachShader(this.p, s));
+    gl.linkProgram(this.p);
+  }
+  ready(parallel) {
+    const { gl, p } = this;
+    if (this.u) return true;
+    if (parallel && !gl.getProgramParameter(p, parallel.COMPLETION_STATUS_KHR)) return false;
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('Look: ' + (this.shaders.map(s => gl.getShaderInfoLog(s)).join(' ').trim() || gl.getProgramInfoLog(p)));
+    this.shaders.forEach(s => gl.deleteShader(s));
+    this.u = [];
+    for (let i = 0, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i < n; i++) { const a = gl.getActiveUniform(p, i); this.u.push([a.name, a.type, gl.getUniformLocation(p, a.name)]); }
+    return true;
+  }
+  drop() { this.gl.deleteProgram(this.p); }
+}
+
+const ortho = (sx, sy, near, far) => new Float32Array([1 / sx, 0, 0, 0, 0, 1 / sy, 0, 0, 0, 0, 2 / (near - far), 0, 0, 0, (far + near) / (near - far), 1]);
+const unit = v => { const l = Math.hypot(...v) || 1; return v.map(x => x / l); };
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const lookFrom = (dir, far) => { const z = dir, x = unit(cross([0, 0, 1], z)), y = cross(z, x); return new Float32Array([x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, 0, 0, -far, 1]); };
+const sphere = (S, T) => {
+  const v = [], at = (i, j) => { const a = i / S * 2 * Math.PI, f = j / T * Math.PI; return [Math.sin(f) * Math.cos(a), Math.cos(f), Math.sin(f) * Math.sin(a)]; };
+  for (let j = 0; j < T; j++) for (let i = 0; i < S; i++) {
+    if (j) v.push(...at(i, j), ...at(i + 1, j), ...at(i, j + 1));
+    if (j < T - 1) v.push(...at(i + 1, j), ...at(i + 1, j + 1), ...at(i, j + 1));
+  }
+  return new Float32Array(v);
+};
+const beyond = (x, z, hx, hz, c) => { const a = Math.abs(x) - hx + c, b = Math.abs(z) - hz + c; return (a > 0 && b > 0 ? Math.hypot(a, b) : Math.max(a, b)) - c; };
+
+export class Look {
+  // level: 0 to 2 to begin with; fixed: it stays. room: metres of free table around the arena that decoration may use.
+  constructor(gl, { theme = 'neon', level = 1, fixed = false, room = 0.04 } = {}) {
+    this.gl = gl; this.level = level; this.fixed = fixed; this.room = room; this.wanted = theme;
+    this.parallel = gl.getExtension('KHR_parallel_shader_compile');
+    this.aniso = gl.getExtension('EXT_texture_filter_anisotropic');
+    this.builder = new Builder();
+    this.values = { time: 0, dark: 0 };
+    this.balls = this.instanced(sphere(24, 14), 3, [4, 4, 4, 4], SLOTS);
+    this.marks = this.instanced(new Float32Array([-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1]), 2, [4, 4, 4], MOST);
+    this.labels = new Labels(gl);
+    this.colors = Array.from({ length: SLOTS }, (_, i) => i);
+    this.patterns = new Uint8Array(SLOTS);
+    this.programs = {}; this.pictureOf = {}; this.shadowOf = {}; this.models = {};
+    this.white = this.texture(1, 1, new Uint8Array([128, 128, 128, 128]), true);
+    this.high = 0; this.dark = null; this.shape = { long: 1, corner: 1, room: 0.2 };
+    this.times = []; this.tried = {}; this.error = null; this.calls = this.triangles = 0;
+    this.now = null;    // what is drawn: { theme, level, about, arena, things }
+    this.next = null;   // what is being made
+    this.lost = false;
+    this.list = null;
+    this.ask('themes').then(list => { this.list = list; });
+    for (const l of [0, 1]) this.program('ball', l);
+    this.program('mark');
+    this.clear();
+  }
+
+  // The themes: [{ number, key, name }], once they are loaded.
+  themes() { return this.ask('themes'); }
+  ask(...job) { const p = this.builder.ask(...job); p.catch(e => { this.error = this.error || e; }); return p; }
+
+  // Which theme to draw, by its key. It is built beside the running game and shown when everything is there.
+  theme(key) { this.wanted = key; }
+  // Shape at the start of a round: half its length by half its width, and the bends' radius by half the width. Without this
+  // call it is taken from the view while the arena has its full size.
+  arena(long, corner) { this.given = { long, corner }; }
+  get ready() { return !!this.now; }
+
+  look(slot, name, color, pattern) { this.colors[slot] = color; this.patterns[slot] = pattern; this.labels.name(slot, name, color); }
+
+  clear() { this.trail = []; this.flashes = []; this.guard = new Array(SLOTS).fill(0); this.dashing = new Array(SLOTS).fill(0); this.hit = new Array(SLOTS).fill(0); }
+
+  // An event of the game, for what it leaves behind on the screen.
+  event(e, now) {
+    const color = COLORS[this.colors[e.slot]] || WHITE;
+    if (e.kind === DASH) this.dashing[e.slot] = now + 260;
+    if (e.kind === HIT) { this.hit[e.slot] = this.hit[e.other] = now + 140; this.flashes.push({ x: e.x, y: e.y, z: e.z, t: now, size: 0.18 + 0.4 * e.strength, color: WHITE, kind: 5 }); }
+    if (e.kind === FALL) this.flashes.push({ x: e.x, y: 0, z: e.z, t: now, size: 0.5, color, kind: 5 });
+    if (e.kind === LAND) this.flashes.push({ x: e.x, y: 0.01, z: e.z, t: now, size: 0.2 + 0.25 * e.strength, color, dim: 0.5 + 0.5 * e.strength, kind: 1 });
+    if (e.kind === BACK) this.flashes.push({ x: e.x, y: 0.01, z: e.z, t: now, size: 0.4, color, kind: 1 });
+  }
+
+  // ---- What the graphics chip holds
+
+  instanced(mesh, size, each, most) {
+    const gl = this.gl, o = { vao: gl.createVertexArray(), count: mesh.length / size, n: 0, stride: each.reduce((a, b) => a + b, 0) };
+    gl.bindVertexArray(o.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, mesh, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, size, gl.FLOAT, false, 0, 0);
+    o.data = new Float32Array(o.stride * most); o.buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, o.buf); gl.bufferData(gl.ARRAY_BUFFER, o.data.byteLength, gl.DYNAMIC_DRAW);
+    each.reduce((at, n, i) => { gl.enableVertexAttribArray(i + 1); gl.vertexAttribPointer(i + 1, n, gl.FLOAT, false, o.stride * 4, at); gl.vertexAttribDivisor(i + 1, 1); return at + n * 4; }, 0);
+    gl.bindVertexArray(null);
+    return o;
+  }
+
+  upload(o) {
+    const gl = this.gl;
+    gl.bindBuffer(gl.ARRAY_BUFFER, o.buf);
+    gl.bufferData(gl.ARRAY_BUFFER, o.data.byteLength, gl.DYNAMIC_DRAW); // a new store: the chip may still read the old one
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, o.data, 0, o.n * o.stride);
+  }
+
+  // A mesh as Blood gives it.
+  mesh(m) {
+    const gl = this.gl, vao = gl.createVertexArray(), corners = gl.createBuffer(), indices = gl.createBuffer();
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, corners); gl.bufferData(gl.ARRAY_BUFFER, m.corners, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, m.indices, gl.STATIC_DRAW);
+    for (let i = 0; i < 5; i++) gl.enableVertexAttribArray(i);
+    gl.vertexAttribPointer(0, 4, gl.SHORT, true, CORNER, 0); gl.vertexAttribPointer(1, 4, gl.SHORT, true, CORNER, 8);
+    gl.vertexAttribPointer(2, 3, gl.BYTE, true, CORNER, 16); gl.vertexAttribIPointer(3, 1, gl.UNSIGNED_BYTE, CORNER, 19); gl.vertexAttribPointer(4, 4, gl.UNSIGNED_BYTE, true, CORNER, 20);
+    gl.bindVertexArray(null);
+    return { vao, corners, indices, parts: m.parts, effects: m.effects };
+  }
+  dropMesh(m) { const gl = this.gl; gl.deleteVertexArray(m.vao); gl.deleteBuffer(m.corners); gl.deleteBuffer(m.indices); }
+
+  texture(w, h, data, repeat) {
+    const gl = this.gl, t = gl.createTexture(), wrap = repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE;
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    for (const [k, v] of [[gl.TEXTURE_WRAP_S, wrap], [gl.TEXTURE_WRAP_T, wrap], [gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    if (this.aniso) gl.texParameterf(gl.TEXTURE_2D, this.aniso.TEXTURE_MAX_ANISOTROPY_EXT, 4);
+    return t;
+  }
+
+  // A calculated picture, or nothing while it is being made.
+  picture(theme, size) {
+    const key = theme + ':' + size;
+    if (!(key in this.pictureOf)) {
+      this.pictureOf[key] = null;
+      this.ask('picture', theme, size).then(px => { if (!this.lost) this.pictureOf[key] = this.texture(size, size, px, true); });
+    }
+    return this.pictureOf[key];
+  }
+
+  shadow(size) {
+    if (this.shadowOf[size]) return this.shadowOf[size];
+    const gl = this.gl, t = gl.createTexture(), f = gl.createFramebuffer();
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, size, size, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
+    for (const [k, v] of [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR],
+      [gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE], [gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, t, 0); gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE);
+    return (this.shadowOf[size] = { t, f });
+  }
+
+  // Programs: `scene` belongs to a theme, the others to all. Level 1 and 2 share theirs.
+  program(what, level = 0, theme) {
+    const full = Math.min(level, 1), key = [what, full, what === 'scene' ? theme.number : ''].join(':'), lines = `#define LEVEL ${full}`;
+    if (!this.programs[key]) {
+      const [vs, fs, more] = { scene: () => [glsl.SCENE_VS, glsl.sceneFs(theme.about.shader)], ball: () => [glsl.BALL_VS, glsl.BALL_FS], mirror: () => [glsl.BALL_VS, glsl.BALL_FS, '\n#define MIRROR'],
+        mark: () => [glsl.MARK_VS, glsl.MARK_FS], shade: () => [glsl.SHADOW_VS, glsl.SHADOW_FS], shadeBall: () => [glsl.SHADOW_BALL_VS, glsl.SHADOW_FS] }[what]();
+      this.programs[key] = new Program(this.gl, vs, fs, lines + (more || ''));
+    }
+    return this.programs[key];
+  }
+
+  // ---- Getting a theme ready, a little in each frame
+
+  work() {
+    if (this.error) { const e = this.error; this.error = null; throw e; }
+    if (!this.list) return;
+    const found = this.list.find(t => t.key === this.wanted) || this.list[0], { shape } = this;
+    const same = o => o && o.theme.number === found.number && o.level === this.level;
+    if (!same(this.now) && !same(this.next)) {
+      if (this.next) this.leave(this.next);
+      this.next = { theme: { number: found.number, key: found.key, about: null }, level: this.level, things: {} };
+      const n = this.next;
+      this.ask('about', found.number).then(a => { n.theme.about = a; });
+    } else if (same(this.now) && this.next) { this.leave(this.next); this.next = null; }
+    for (const o of [this.now, this.next]) if (o) this.build(o, shape);
+    const n = this.next;
+    if (!n || !n.arena || !n.theme.about) return;
+    const need = [['scene', n.level, n.theme], ['ball', n.level]];
+    if (n.level) need.push(['shade'], ['shadeBall']);
+    if (n.level === 2 && n.theme.about.numbers[1] > 0) need.push(['mirror', 2]);
+    // All are begun at once; without the browser's help they are looked at one in each frame.
+    const programs = need.map(a => this.program(...a)), open = programs.filter(p => !p.u);
+    let done = true;
+    for (const p of open) if (!p.ready(this.parallel) || !this.parallel) { done = false; break; }
+    if (!done || !this.picture(0, BUMPS[n.level]) || !this.picture(found.number, PICTURES[n.level]) || !this.thing(n, FENCE)) return;
+    if (this.now) this.leave(this.now);
+    this.now = n; this.next = null; this.times.length = 0;
+    this.values.tileT = this.picture(found.number, PICTURES[n.level]);
+  }
+
+  // The arena's mesh for the shape of now. One at a time; the old one is drawn meanwhile, and its edge is right already.
+  build(o, s) {
+    const same = m => m && m.long === s.long && m.corner === s.corner && m.room === s.room;
+    if (o.asked || same(o.made)) return;
+    const want = o.asked = { ...s };
+    this.ask('arena', o.theme.number, s.long, s.corner, o.level, s.room).then(m => {
+      o.asked = null; o.made = want;
+      if (!m || o.gone || this.lost) return;
+      if (o.arena) this.dropMesh(o.arena);
+      o.arena = this.mesh(m);
+    }, () => { o.asked = null; o.made = want; });
+  }
+
+  thing(o, kind) {
+    if (!(kind in o.things)) { o.things[kind] = null; this.ask('thing', o.theme.number, kind, o.level).then(m => { if (m && !o.gone && !this.lost) o.things[kind] = this.mesh(m); }); }
+    return o.things[kind];
+  }
+
+  leave(o) {
+    o.gone = true;
+    if (o.arena) this.dropMesh(o.arena);
+    Object.values(o.things).forEach(m => m && this.dropMesh(m));
+    const { gl } = this, stay = this.now === o ? this.next : this.now;
+    if (stay && stay.theme.number === o.theme.number) return;
+    // Its shaders and picture go too: another theme may never come back to it.
+    for (const k in this.programs) if (k.startsWith('scene:') && k.endsWith(':' + o.theme.number)) { this.programs[k].drop(); delete this.programs[k]; }
+    for (const k in this.pictureOf) if (k.startsWith(o.theme.number + ':') && this.pictureOf[k]) { gl.deleteTexture(this.pictureOf[k]); delete this.pictureOf[k]; }
+  }
+
+  // One level down when pictures come too slowly, one up in the lobby when there is time.
+  measure(now, calm) {
+    const dt = now - this.last;
+    this.last = now;
+    if (this.fixed || this.next || !(dt > 0 && dt < 250)) return;
+    this.times.push(dt);
+    if (this.times.length < SAMPLE) return;
+    const mid = this.times.sort((a, b) => a - b)[SAMPLE >> 1], { level, tried } = this;
+    this.times = [];
+    tried[level] = mid;
+    if (this.from !== undefined) {
+      const before = tried[this.from], from = this.from;
+      this.from = undefined;
+      if (from < level && mid > before * 1.15) { this.top = from; this.level = from; return; } // going up made it slower
+      if (from > level && mid > before * 0.9 && before < 2 * SLOW) this.stuck = true;          // going down didn't help: something else is slow
+    }
+    if (mid > SLOW && level > 0 && !this.stuck) { this.from = level; this.top = level - 1; this.level--; } else if (mid < SLOW * 0.9 && calm && level < (this.top ?? 2)) { this.from = level; this.level++; }
+  }
+
+  // ---- One frame
+
+  mark(x, y, z, size, c, a, kind, param = 0, wide = 1) {
+    const { data } = this.marks, o = this.marks.n * MARK;
+    if (o + MARK > data.length) return;
+    this.marks.n++;
+    data[o] = x; data[o + 1] = y; data[o + 2] = z; data[o + 3] = size; data[o + 4] = c[0]; data[o + 5] = c[1]; data[o + 6] = c[2]; data[o + 7] = a; data[o + 8] = kind; data[o + 9] = param; data[o + 10] = wide;
+  }
+
+  putBall(g, s, r, color, pattern, seen, own, hit, heavy) {
+    const { data } = this.balls, o = this.balls.n++ * BALL;
+    for (let k = 0; k < 3; k++) { data[o + k] = g[s + 4 + k]; data[o + 8 + k] = color[k]; }
+    for (let k = 0; k < 4; k++) data[o + 4 + k] = g[s + 10 + k];
+    data[o + 3] = r; data[o + 11] = seen; data[o + 12] = own; data[o + 13] = hit; data[o + 14] = heavy; data[o + 15] = pattern;
+  }
+
+  // Height of the ground under a place: the platform, or something solid standing on it that isn't above y.
+  ground(x, z, y) {
+    let top = 0;
+    for (const t of this.standing) {
+      if (t.kind !== KINDS.hill && t.kind !== KINDS.wall) continue;
+      const c = Math.cos(t.turn), s = Math.sin(t.turn), dx = x - t.x, dz = z - t.z, h = t.y + t.hy;
+      if (h > top && h < y + 0.02 && beyond(dx * c - dz * s, dx * s + dz * c, t.hx, t.hz, t.corner) < 0) top = h;
+    }
+    return top;
+  }
+
+  fill(g, me, now, aim) {
+    const { balls } = this, r = g[5], [hx, hz, c] = this.values.arena;
+    balls.n = this.marks.n = 0;
+    for (let i = 0; i < SLOTS; i++) {
+      const s = HEAD + i * EACH, state = g[s + 3];
+      if (!g[s] || state === OUT || state === WAITING) continue;
+      const x = g[s + 4], y = g[s + 5], z = g[s + 6], color = COLORS[this.colors[i]], own = i === me;
+      const seen = state === FALLING ? Math.min(1, Math.max(0, 1 + (y + 0.25) / 1.5)) : 1; // fades with the depth: the real table can't hide it
+      const left = this.guard[i] = state === PROTECTED ? Math.max(this.guard[i], g[s + 15]) : 0;
+      if (!seen) continue;
+      this.putBall(g, s, r, color, this.patterns[i], seen, own ? 1 : 0, this.hit[i] > now ? 0.6 : 0, left ? 1 : 0);
+      const floor = this.ground(x, z, y), high = Math.max(0, y - r - floor);
+      if (beyond(x, z, hx, hz, c) < r && y > 0) {
+        // The shadow stays below and shrinks a little: its distance tells the height.
+        const low = 1 / (1 + 1.4 * high), Y = floor + 0.006;
+        this.mark(x, Y, z, r * 1.5 * low, INK, 0.72 * low, 0);
+        if (own) { this.mark(x, Y + 0.002, z, r * 1.95 * low, INK, 0.55, 1, 0.72); this.mark(x, Y + 0.004, z, r * 1.86 * low, WHITE, 1, 1, 0.8); } else if (high > 0.04) this.mark(x, Y + 0.002, z, r * 1.35 * low, color, 0.8, 1, 0.8);
+        // Dropping from the sky: a ring closes in on the place where it will land.
+        if (high > 0.5) this.mark(x, Y + 0.004, z, r * (1.2 + 0.9 * high), color, Math.min(1, (high - 0.5) * 3), 1, 0.88);
+        if (left) this.mark(x, Y + 0.004, z, r * 2.5, STEEL, 0.9, 2, g[s + 15] / left);
+        // Three dots towards the thumb: bright when the dash is ready.
+        if (own && aim) for (let k = 0; k < 3; k++) { const far = r * (2.4 + k * 0.75); this.mark(x + aim[0] * far, Y + 0.002, z + aim[1] * far, r * (0.26 - 0.04 * k), PINK, g[s + 14] >= 1 ? 1 : 0.35, 3); }
+      }
+      if (own && state !== FALLING) this.mark(x, y + r * (2.6 + 0.2 * Math.sin(now * 0.006)), z, r * 0.74, WHITE, 1, 6);
+      if (this.dashing[i] > now) this.trail.push({ x, y, z, t: now, r, color });
+    }
+    while (this.trail.length && now - this.trail[0].t >= TRAIL) this.trail.shift();
+    while (this.flashes.length && now - this.flashes[0].t >= FLASH) this.flashes.shift();
+    for (const p of this.trail) { const k = 1 - (now - p.t) / TRAIL; this.mark(p.x, p.y, p.z, p.r * (0.6 + 1.1 * k), p.color, 0.9 * k, 4); }
+    for (const p of this.flashes) { const k = (now - p.t) / FLASH; this.mark(p.x, p.y, p.z, p.size * (0.5 + 0.7 * k), p.color, (p.dim || 1) * (1 - k), p.kind, p.kind === 1 ? 0.85 : 0); }
+    if (this.now && this.now.arena) this.effects(this.now.arena, 0, 0, 0, 1, now);
+    for (const t of this.standing) if (t.mesh) this.effects(t.mesh, t.x, t.y, t.z, t.grow, now);
+  }
+
+  effects(m, x, y, z, grow, now) {
+    const e = m.effects;
+    for (let i = 0; i < e.length; i += EFFECT) {
+      const life = e[i + 9] > 0 ? (now / 1000 / e[i + 9] + i * 0.37) % 1 : 0, a = e[i + 9] > 0 ? Math.sin(life * Math.PI) : 0.85 + 0.15 * Math.sin(now * 0.011 + i);
+      this.mark(x + e[i + 1] * grow, y + e[i + 2] * grow + e[i + 8] * life, z + e[i + 3] * grow, e[i + 7] * grow * (1 + life), [e[i + 4], e[i + 5], e[i + 6]], e[i + 10] * a, e[i], i * 0.21);
+    }
+  }
+
+  // things: numbers as gm_things gives them, THING for each of n. walls: 0 to 1, how far the wall around the arena is up.
+  arrange(things, n, walls, g, now) {
+    const list = this.standing = [], { numbers } = this.now ? this.now.theme.about : { numbers: null }, box = this.values.arena;
+    if (!numbers) return;
+    const glow = [numbers[33], numbers[34], numbers[35]];
+    if (walls > 0) list.push({ kind: FENCE, x: 0, y: numbers[2] * walls / 2, z: 0, hx: box[0], hy: numbers[2] * walls / 2, hz: box[1], corner: box[2], turn: 0, grow: 1, owner: [...glow, -1] });
+    for (let i = 0; i < Math.min(n, MOST_THINGS); i++) {
+      const o = i * THING, state = things[o + 1], slot = things[o + 8], owned = slot >= 0 && slot < SLOTS, color = owned ? COLORS[this.colors[slot]].map(v => 0.2 + 0.8 * v) : glow;
+      let kind = things[o], t = { x: things[o + 2], y: things[o + 3], z: things[o + 4], hx: things[o + 5], hy: things[o + 6], hz: things[o + 7], corner: things[o + 10], turn: things[o + 11] || 0, grow: 1 };
+      if (kind >= KINDS.bomb) {
+        const s = HEAD + slot * EACH;
+        if (!owned || !g[s] || g[s + 3] === OUT || g[s + 3] === WAITING) continue;
+        const r = g[5];
+        t = { x: g[s + 4], y: g[s + 5], z: g[s + 6], hx: r, hy: r, hz: r, corner: r, turn: 0, grow: r / 0.12 };
+        list.push({ ...t, kind, owner: [...color, -1] });
+        continue;
+      }
+      if (kind === KINDS.hill && state === NEXT) kind = KINDS.place;
+      const share = kind === KINDS.place || (kind === KINDS.hill && state <= CONTESTED && things[o + 9] > 0) ? things[o + 9] : -1;
+      const c = kind === KINDS.hill && state === CONTESTED ? (now % 300 < 150 ? WHITE : [1, 0.2, 0.15]) : kind === KINDS.hill && state !== HELD ? glow.map(v => 0.4 + 0.6 * v) : color;
+      list.push({ ...t, kind, owner: [...c, share] });
+    }
+    list.forEach(t => { t.mesh = this.thing(this.now, t.kind); });
+  }
+
+  use(p, extra) {
+    const gl = this.gl, V = this.values;
+    gl.useProgram(p.p);
+    let unit = 0;
+    for (const [name, type, at] of p.u) {
+      const v = extra && name in extra ? extra[name] : V[name];
+      if (type === gl.SAMPLER_2D || type === gl.SAMPLER_2D_SHADOW) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, v || this.white); gl.uniform1i(at, unit++); } else if (v === undefined) continue;
+      else if (type === gl.FLOAT) gl.uniform1f(at, v); else if (type === gl.FLOAT_VEC2) gl.uniform2fv(at, v); else if (type === gl.FLOAT_VEC3) gl.uniform3fv(at, v);
+      else if (type === gl.FLOAT_VEC4) gl.uniform4fv(at, v); else if (type === gl.FLOAT_MAT4) gl.uniformMatrix4fv(at, false, v);
+    }
+  }
+
+  // One part of a mesh (0 on the table, 1 solid, 2 see-through) where t stands; the program is in use already.
+  part(p, m, t, k) {
+    const gl = this.gl, n = m.parts[k];
+    if (!n) return;
+    for (const [name, , at] of p.u) {
+      if (name === 'box') gl.uniform4f(at, t.hx, t.hy, t.hz, Math.min(t.corner, t.hx, t.hz)); else if (name === 'mid') gl.uniform3f(at, t.x, t.y, t.z); else if (name === 'turn') gl.uniform2f(at, Math.cos(t.turn), Math.sin(t.turn));
+      else if (name === 'grow') gl.uniform1f(at, t.grow); else if (name === 'owner') gl.uniform4fv(at, t.owner);
+    }
+    gl.bindVertexArray(m.vao);
+    gl.drawElements(gl.TRIANGLES, n, gl.UNSIGNED_SHORT, (k > 0 ? m.parts[0] : 0) * 2 + (k > 1 ? m.parts[1] : 0) * 2);
+    this.calls++; this.triangles += n / 3;
+  }
+
+  copies(o) { if (!o.n) return; const gl = this.gl; gl.bindVertexArray(o.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, o.count, o.n); this.calls++; this.triangles += o.count / 3 * o.n; }
+
+  light(k, dark, scale) { return (at, i) => (k[6 + at + i] * (1 - dark) + k[15 + at + i] * dark) * scale; }
+
+  // proj, view: the camera, the view from the table's frame in metres. strength: 1 fully visible, less is see-through.
+  // metres: half the arena's width. g: the view of the game (gm_view). me: own slot. now: ms. aim: where a dash would go,
+  // [x, z] of length 1, or null. more: { things, n, walls (true: also outside of the lobby), dark (0 bright room, 1 dark) }
+  draw(proj, view, strength, metres, g, me, now, aim, more = {}) {
+    const gl = this.gl, V = this.values;
+    if (gl.isContextLost()) return;
+    this.calls = this.triangles = 0;
+    // The full size of the arena, unless it was given: while it doesn't shrink, or the first one seen.
+    const hz = g[8] || 1, corner = g[9] || g[4], full = g[4] >= 0.9999, room = Math.round(Math.min(0.5, Math.max(0.08, this.room / metres)) * 50) / 50;
+    if (this.given) this.shape = { ...this.given, room }; else if (full || !this.seen) { this.seen = true; const k = full ? 1 : 1 / g[4], fit = (v, a, b) => Math.min(b, Math.max(a, Math.round(v * 1000) / 1000)); this.shape = { long: fit(hz * k, 1, 3), corner: fit(corner * k, 0.1, 1), room }; } else this.shape.room = room;
+    this.measure(now, g[1] === LOBBY);
+    const target = gl.getParameter(gl.FRAMEBUFFER_BINDING), port = gl.getParameter(gl.VIEWPORT);
+    this.work();
+    const N = this.now, k = N ? N.theme.about.numbers : null, H = k ? k[0] : 0.1;
+    // The wall sinks when the round starts, and rises again for the lobby.
+    const step = Math.min(1, Math.max(0, now - this.drawn) / SINK || 0);
+    this.drawn = now;
+    this.high = Math.min(1, Math.max(0, this.high + (g[1] === LOBBY || more.walls ? step : -step)));
+    const wish = more.dark || 0;
+    this.dark = this.dark === null ? wish : this.dark + (wish - this.dark) * 0.08;
+    // The game's unit and the platform's top become part of the view.
+    const v = mul(view, new Float32Array([metres, 0, 0, 0, 0, metres, 0, 0, 0, 0, metres, 0, 0, H * metres, 0, 1]));
+    V.pv = mul(proj, v); V.strength = strength; V.time = now / 1000 % 3600; V.dark = this.dark; V.high = H; V.arena = [g[4], hz, corner]; V.hot = NO_HOT;
+    V.eye = [0, 1, 2].map(i => -(v[i * 4] * v[12] + v[i * 4 + 1] * v[13] + v[i * 4 + 2] * v[14]) / (metres * metres));
+    V.right = [view[0], view[4], view[8]]; V.up = [view[1], view[5], view[9]];
+    V.noiseT = this.pictureOf['0:' + BUMPS[N ? N.level : 1]] || this.white;
+    this.arrange(more.things, more.things ? more.n ?? more.things.length / THING | 0 : 0, this.high, g, now);
+    this.fill(g, me, now, aim);
+    this.upload(this.balls); this.upload(this.marks);
+    const own = this.lights(k);
+    const hill = this.standing.find(t => t.kind === KINDS.hill);
+    if (hill) V.hot = [hill.x, hill.z, Math.min(hill.hx, hill.hz), Math.min(1, hill.hy * 20)];
+
+    gl.disable(gl.CULL_FACE); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.depthFunc(gl.LEQUAL);
+    const ground = { x: 0, y: 0, z: 0, hx: g[4], hy: 0, hz, corner, turn: 0, grow: 1, owner: [1, 1, 1, -1] }, solid = this.standing.filter(t => t.mesh);
+    if (N && N.level) this.shadows(N, ground, solid);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target); gl.viewport(port[0], port[1], port[2], port[3]);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    const ball = this.program('ball', N ? N.level : 0), mark = this.program('mark'), scene = N && this.program('scene', N.level, N.theme);
+    const mostly = ball.ready(this.parallel) && mark.ready(this.parallel);
+    const all = () => { if (N) { this.use(scene); this.part(scene, N.arena, ground, 1); solid.forEach(t => this.part(scene, t.mesh, t, 1)); } if (mostly) { this.use(ball, own); this.copies(this.balls); } };
+    if (N) { gl.depthMask(false); this.use(scene); this.part(scene, N.arena, ground, 0); gl.depthMask(true); }
+    if (strength < 1) { gl.colorMask(false, false, false, false); all(); gl.colorMask(true, true, true, true); all(); } // depth first, so that hidden parts don't shine through
+    else if (N && N.level === 2 && k[1] > 0) {
+      this.use(scene); this.part(scene, N.arena, ground, 1);
+      gl.enable(gl.CULL_FACE); gl.cullFace(gl.FRONT); gl.depthFunc(gl.ALWAYS); gl.depthMask(false);
+      this.use(this.program('mirror', 2), { ...own, mirror: k[1] }); this.copies(this.balls);
+      gl.disable(gl.CULL_FACE); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
+      this.use(scene); solid.forEach(t => this.part(scene, t.mesh, t, 1));
+      this.use(ball, own); this.copies(this.balls);
+    } else all();
+    gl.depthMask(false);
+    if (mostly) { this.use(mark); this.copies(this.marks); }
+    if (N) { this.use(scene); this.part(scene, N.arena, ground, 2); solid.forEach(t => this.part(scene, t.mesh, t, 2)); }
+    gl.depthFunc(gl.LESS);
+    if (this.labels.draw(proj, v, metres, strength, g, me, window.innerWidth, window.innerHeight)) this.calls++;
+    gl.depthMask(true); gl.enable(gl.DEPTH_TEST); gl.bindVertexArray(null); gl.activeTexture(gl.TEXTURE0);
+  }
+
+  // Sets the light of the theme, and returns that of the balls: whiter, and stronger in the dark, so that their colours
+  // stay the same everywhere.
+  lights(k) {
+    const V = this.values, d = this.dark;
+    if (!k) k = [0.1, 0, 0, -0.7, 1, -0.4, 1, 1, 1, 0.5, 0.5, 0.55, 0.3, 0.3, 0.35, 0.6, 0.6, 0.6, 0.3, 0.3, 0.35, 0.2, 0.2, 0.2, 0, 0, 0];
+    const at = i => [0, 1, 2].map(j => k[6 + i + j] * (1 - d) + k[15 + i + j] * d);
+    V.sunDir = unit([k[3], k[4], k[5]]); V.sunCol = at(0); V.skyCol = at(3); V.gndCol = at(6);
+    const pale = c => { const l = 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]; return c.map(v => (v * 0.3 + l * 0.7) * (1 + 0.4 * d)); };
+    return { sunCol: pale(V.sunCol), skyCol: pale(V.skyCol), gndCol: pale(V.gndCol), bounce: [k[24], k[25], k[26]] };
+  }
+
+  shadows(N, ground, solid) {
+    const gl = this.gl, V = this.values, size = SHADOWS[N.level], sh = this.shadow(size), { long } = this.shape;
+    // Seen from the sun: along x a little more than the width, along z more than the length.
+    const from = lookFrom(V.sunDir, 6), reach = [1.75, Math.max(1.75, long + 0.75)];
+    V.shadowM = mul(ortho(reach[0], reach[1], 1, 11), from); V.shadowT = sh.t; V.soft = 1.7 / size;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, sh.f); gl.viewport(0, 0, size, size); gl.clear(gl.DEPTH_BUFFER_BIT); gl.disable(gl.BLEND);
+    gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 2);
+    const p = this.program('shade'), b = this.program('shadeBall'), with1 = { pv: V.shadowM };
+    this.use(p, with1); this.part(p, N.arena, ground, 1); solid.forEach(t => this.part(p, t.mesh, t, 1));
+    this.use(b, with1); this.copies(this.balls);
+    gl.disable(gl.POLYGON_OFFSET_FILL);
+  }
+
+  // Pictures of all patterns in one colour for the page: 16 of `size` pixels side by side, as ImageData.
+  pictures(color, size) {
+    const { gl, balls, values: V } = this, fbo = gl.createFramebuffer(), old = gl.getParameter(gl.FRAMEBUFFER_BINDING);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    const bufs = [gl.RGBA8, gl.DEPTH_COMPONENT16].map((kind, i) => {
+      const b = gl.createRenderbuffer();
+      gl.bindRenderbuffer(gl.RENDERBUFFER, b); gl.renderbufferStorage(gl.RENDERBUFFER, kind, size * SLOTS, size);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, i ? gl.DEPTH_ATTACHMENT : gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, b);
+      return b;
+    });
+    gl.viewport(0, 0, size * SLOTS, size); gl.clearColor(0, 0, 0, 0); gl.depthMask(true); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.disable(gl.CULL_FACE); gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.depthFunc(gl.LESS);
+    balls.n = 0;
+    const g = new Float32Array(EACH), before = this.dark;
+    g.set([0.3, -0.18, 0.1, 0.93], 10);
+    for (let i = 0; i < SLOTS; i++) { g[4] = i * 2 + 1; this.putBall(g, 0, 0.92, COLORS[color], i, 1, 0, 0, 0); }
+    this.upload(balls);
+    const p = this.program('ball', 0);
+    p.ready(null); this.dark = 0;
+    const own = this.lights(null); // the same light in every theme
+    this.use(p, { ...own, eye: [SLOTS, 0, 60], strength: 1, arena: [99, 99, 0], pv: new Float32Array([1 / SLOTS, 0, 0, 0, 0, 1, 0, 0, 0, 0, -0.5, 0, -1, 0, 0, 1]) });
+    this.copies(balls);
+    this.dark = before;
+    const px = new Uint8ClampedArray(size * SLOTS * size * 4), up = new Uint8ClampedArray(px.length), row = size * SLOTS * 4;
+    gl.readPixels(0, 0, size * SLOTS, size, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(px.buffer));
+    for (let y = 0; y < size; y++) up.set(px.subarray(y * row, (y + 1) * row), (size - 1 - y) * row);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, old); gl.deleteFramebuffer(fbo); bufs.forEach(b => gl.deleteRenderbuffer(b)); gl.bindVertexArray(null);
+    return new ImageData(up, size * SLOTS, size);
+  }
+
+  // Ends the worker. The page may go on with another drawing.
+  close() { this.lost = true; this.builder.close(); }
+}

@@ -1,0 +1,189 @@
+namespace themes
+
+// Garden court: raked gravel between boards, the shade of leaves in a low sun, pots around it.
+
+const BOARD: shape.Color = shape.Color { r: 0.663, g: 0.475, b: 0.298 }
+
+fn garden() -> Theme {
+    Theme {
+        number: 2,
+        key: "garden",
+        name: "Garden court",
+        high: 0.17,
+        sun: shape.at(-0.95, 0.95, -0.45),
+        bright: Light {
+            sun: shape.Color { r: 1.4, g: 1.18, b: 0.86 },
+            sky: shape.Color { r: 0.42, g: 0.47, b: 0.58 },
+            ground: shape.Color { r: 0.42, g: 0.34, b: 0.24 },
+        },
+        dark: Light {
+            sun: shape.Color { r: 0.8, g: 0.52, b: 0.27 },
+            sky: shape.Color { r: 0.17, g: 0.19, b: 0.29 },
+            ground: shape.Color { r: 0.17, g: 0.12, b: 0.08 },
+        },
+        main: BOARD,
+        trim: shape.color(0xb98a5b),
+        glow: shape.color(0xfff0b8),
+        mirror: 0.0,
+        bounce: shape.Color { r: 0.2, g: 0.16, b: 0.1 },
+        wall: 0.1,
+        shader: GARDEN_SHADER,
+        tile: gravel,
+        arena: garden_arena,
+        thing: garden_thing,
+    }
+}
+
+const GRAVEL: u32 = shape.OWN
+const PLANK: u32 = shape.OWN + 1
+const LEAF: u32 = shape.OWN + 2
+
+/// The highest pebble over a place: how it is lit from the sun, and two numbers for its colour. Nothing between them.
+fn pebble(u: f32, v: f32, cells: u32, seed: u32, few: f32) -> shape.Dot {
+    let x = u * cells.to_f32()
+    let y = v * cells.to_f32()
+    let ix = x.to_u32()
+    let iy = y.to_u32()
+    let best: f32 = 0.0
+    let out = shape.Dot { r: 0.0 }
+    for j in 0u32..3 {
+        for i in 0u32..3 {
+            let cx = (ix + i + cells - 1) % cells
+            let cy = (iy + j + cells - 1) % cells
+            let size = shape.hash(cx, cy, seed)
+            if size < few { continue }
+            let dx = x - ix.to_f32() - i.to_f32() + 0.5 - (shape.hash(cx, cy, seed + 1) - 0.5) * 0.7
+            let dy = y - iy.to_f32() - j.to_f32() + 0.5 - (shape.hash(cx, cy, seed + 2) - 0.5) * 0.7
+            let radius = 0.32 + 0.24 * size
+            let k = 1.0 - (dx * dx + dy * dy) / (radius * radius)
+            if k <= 0.0 { continue }
+            let high = std.f32.sqrt(k)
+            if high * radius <= best { continue }
+            best = high * radius
+            // A flat sphere, with the light of this theme.
+            let light = (dx * -0.67 + dy * -0.32) / radius * 0.8 + high * 0.67
+            out = shape.Dot { r: 0.3 + 0.7 * light.max(0.0) * high.min(0.4) * 2.5, g: size, b: shape.hash(cx, cy, seed + 3), a: 1.0 }
+        }
+    }
+    out
+}
+
+/// Light, two numbers for the colour of each pebble, and the broad patches.
+fn gravel(u: f32, v: f32) -> shape.Dot {
+    let patch = shape.Grain { across: 3, down: 3, layers: 4, seed: 71 }.value(u, v)
+    let d = pebble(u, v, 21, 5, 0.72)
+    if d.a == 0.0 { d = pebble(u, v, 33, 15, 0.35) }
+    if d.a == 0.0 { d = pebble(u, v, 49, 25, 0.0) }
+    shape.Dot { a: patch, ..d }
+}
+
+fn garden_arena(a: shape.Arena, mut m: shape.Mesh) {
+    let edge = a.edge(m)
+    m.ink(shape.WHITE, GRAVEL, 0.0)
+    m.cap(edge, shape.step(-0.012, 0.0))
+    m.ink(shape.color(0xb98a5b), PLANK, 0.0)
+    m.sweep(edge, [shape.step(0.0, -0.17), shape.step(0.0, 0.0), shape.step(-0.012, 0.002)], false)
+    // A tray that stays where the court gets smaller.
+    let tray = shape.Block { low: -0.17, high: -0.05, bevel: 0.008, side: shape.color(0x8a5e39) }
+    m.ink(shape.color(0x9c6d43), PLANK, 0.0)
+    let rim: f32 = 0.05
+    m.prism(shape.rounded(1.0 + rim, a.long + rim, a.corner + rim * 0.5, m.pick(6, 8, 12)), 0.0, 0.0, tray)
+    pots(a, mut m)
+}
+
+/// As many pots as fit into the free table: beside the long sides, or in the corners where the court is round.
+fn pots(a: shape.Arena, mut m: shape.Mesh) {
+    let wide = a.room - 0.055
+    if wide < 0.06 { return }
+    let size = (wide * 0.5 / 0.175).min(0.4)
+    let x = 1.0 + 0.055 + wide * 0.5
+    let c = shape.Chance { state: 3 }
+    let rows = std.num.max((a.long * 1.4).to_u32(), 1)
+    for k in 0..rows * 2 {
+        let side: f32 = if k % 2 == 0 { 1.0 } else { -1.0 }
+        let t = ((k / 2).to_f32() + 0.5) / rows.to_f32() * 2.0 - 1.0
+        let z = t * a.long * 0.9 + (c.next() - 0.5) * 0.2 + side * 0.12
+        // Where the court bends away there is more room.
+        let near = x
+        for _ in 0u32..20 {
+            if a.beyond(near - 0.02, z) < 0.055 + wide * 0.5 { break }
+            near -= 0.02
+        }
+        pot(mut m, shape.at(near * side, -0.17, z), size, k % 3 == 1, mut c)
+    }
+}
+
+fn pot(mut m: shape.Mesh, foot: shape.Point, size: f32, flowers: bool, mut c: shape.Chance) {
+    m.place(shape.Frame { move_by: foot, scale: size, turn: c.next() * 6.0 })
+    m.ink(shape.color(0xcf7343), shape.MATT, 0.0)
+    m.lathe([
+        shape.ring(0.1, 0.0), shape.ring(0.15, 0.2), shape.ring(0.172, 0.205), shape.ring(0.175, 0.25), shape.ring(0.15, 0.25),
+        shape.ring(0.145, 0.225),
+    ], m.pick(8, 12, 20), 0.0)
+    m.ink(shape.color(0x4a3522), shape.MATT, 0.0)
+    m.lathe([shape.ring(0.148, 0.228), shape.ring(0.0, 0.236)], m.pick(8, 10, 14), 0.0)
+    if !flowers {
+        m.ink(shape.color(0x5f8a3e), LEAF, 0.0)
+        m.ball(shape.at(0.0, 0.37, 0.0), 0.14, m.pick(8, 12, 18), 0.09)
+        m.place_back()
+        return
+    }
+    for i in 0..m.pick(10, 18, 30) {
+        let (s, k) = std.f32.sin_cos(c.next() * std.f32.TAU)
+        let far = std.f32.sqrt(c.next()) * 0.12
+        let high = 0.12 + c.next() * 0.08
+        let low = shape.at(k * far, 0.23, s * far)
+        let top = shape.at(k * far * 1.7, 0.23 + high, s * far * 1.7)
+        let tip = shape.at(k * far * 1.95, 0.31 + high, s * far * 1.95)
+        m.ink(shape.color(0x7d9a5e), LEAF, 0.0)
+        m.tube([low, top], 0.006, 0.005, 3)
+        m.ink(shape.color(if i % 3 == 0 { 0xa98be0 } else { 0x8d72c9 }), LEAF, 0.0)
+        m.tube([top, top.plus(tip).times(0.5), tip], 0.017, 0.003, m.pick(3, 4, 5))
+    }
+    m.place_back()
+}
+
+fn garden_thing(kind: u32, mut m: shape.Mesh) -> bool {
+    match kind {
+        // The boards around the court: outside up, over the top, inside down.
+        FENCE => {
+            m.ink(BOARD, PLANK, 0.0)
+            m.sweep(m.edge(), [
+                shape.high_step(0.05, -0.03, -1.0), shape.high_step(0.05, -0.008, 1.0), shape.high_step(0.042, 0.0, 1.0),
+                shape.high_step(0.008, 0.0, 1.0), shape.high_step(0.0, -0.008, 1.0), shape.high_step(0.0, 0.0, -1.0),
+            ], false)
+            true
+        }
+        HILL | WALL => {
+            let edge = m.edge()
+            m.ink(BOARD, PLANK, 0.0)
+            m.sweep(edge, [shape.high_step(0.0, 0.0, -1.0), shape.high_step(0.0, -0.01, 1.0), shape.high_step(-0.01, 0.0, 1.0)], false)
+            m.ink(shape.color(0x86ad4b), if kind == HILL { LEAF } else { PLANK }, 0.0)
+            if kind == WALL { m.color = shape.color(0xb98a5b) }
+            m.cap(edge, shape.high_step(-0.01, 0.0, 1.0))
+            if kind == HILL { hill_rim(mut m) }
+            true
+        }
+        _ => false
+    }
+}
+
+const GARDEN_SHADER: str = r#"
+float leaves(vec3 p) { vec2 q = p.xz - sunDir.xz / sunDir.y * p.y; q += .012 * vec2(sin(time * .7 + q.y * 3.), cos(time * .6 + q.x * 4.)); return mix(.62, 1., smoothstep(.45, .56, bumps(q * .11 + .31).r * .62 + bumps(q * .5 + .1).r * .4)); }
+vec3 surface(int m, vec3 N, vec3 v) {
+  float s = sun(p, N) * leaves(p), a = open(p);
+  if (m == 8) {
+    // two sizes of the same picture against each other hide that it repeats
+    vec4 t = tile(p.xz * 1.25), big = tile(p.xz * .19 + .4);
+    vec3 k = t.b < .5 ? mix(S(.80, .70, .55), S(.86, .78, .65), t.g) : t.b < .8 ? mix(S(.72, .60, .46), S(.78, .68, .54), t.g) : mix(S(.66, .59, .51), S(.84, .79, .71), t.g);
+    k = mix(k, S(.79, .70, .55), .45) * (.45 + .72 * t.r) * (.8 + .4 * big.a) * (.97 + .05 * sin((p.x + .05 * sin(p.z * 3.)) * 62.));
+    return lit(k, N, s, a * mix(.7, 1., smoothstep(0., .08, -edge(p.xz))));
+  }
+  if (m == 9) {
+    bool side = abs(N.y) < .6, along = side ? abs(N.x) > abs(N.z) : abs(p.x) - arena.x > abs(p.z) - arena.y; vec2 w = side ? vec2(along ? p.z : p.x, p.y) : along ? p.zx : p.xz;
+    float g1 = grain(w * vec2(.12, 2.2) + c.r), g2 = grain(w * vec2(.7, 13.)); return lit(c * (.55 + .6 * g1 + .35 * (g2 - .5)), N, s, a);
+  }
+  return lit(c * (.55 + .9 * grain(p.xy * 2.1 + p.zx * 1.7)), N, s, a) + c * sunCol * s * .18;
+}
+vec3 spill(vec2 p) { return vec3(0.); }
+"#

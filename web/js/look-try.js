@@ -1,0 +1,120 @@
+// The page for trying the looks (look.html): balls that only roll about, and everything else by hand. Nothing of the game
+// runs here. All settings can stand in the address: look.html#theme=ice&long=2&things=goals&dark=1&still=3 (still: the
+// moment in seconds at which it stops, for pictures; also yaw, pitch, dist).
+import { Look, KINDS, THING } from './look.js';
+import { HEAD, EACH, SIZE, SLOTS, LOBBY, PLAY, PLAYING } from './game.js';
+import { mul } from './mat.js';
+
+const $ = id => document.getElementById(id), form = $('f').elements, args = new URLSearchParams(location.hash.slice(1));
+const canvas = $('c'), gl = canvas.getContext('webgl2', { alpha: true, antialias: true, premultipliedAlpha: true, preserveDrawingBuffer: args.has('still') });
+const cam = { yaw: +(args.get('yaw') || 0), pitch: +(args.get('pitch') || 47), dist: +(args.get('dist') || 0) };
+const put = (name, v) => { const e = form[name]; if (!e) return; if (e.type === 'checkbox') e.checked = v !== '0'; else e.value = v; };
+const value = name => { const e = form[name]; return e.type === 'checkbox' ? e.checked : e.type === 'range' ? +e.value : e.value; };
+const look = new Look(gl, { theme: args.get('theme') || 'wood', level: args.has('level') ? +args.get('level') : 1, fixed: !!args.get('level'), room: +(args.get('room') || 0.04) });
+look.themes().then(list => {
+  form.theme.innerHTML = list.map(t => `<option value="${t.key}">${t.name}</option>`).join('');
+  args.forEach((v, k) => put(k, v));
+  if (args.has('still')) $('panel').hidden = true;
+});
+['Mia', 'Leo', 'Zoe', 'Ben', 'Ida', 'Tom', 'Ana', 'Max', 'Eva', 'Jan', 'Kim', 'Lou', 'Noa', 'Pia', 'Sam', 'Uma'].forEach((name, i) => look.look(i, name, [6, 0, 1, 7, 14, 8, 2, 9, 3, 4, 5, 10, 11, 12, 13, 15][i], [13, 7, 9, 5, 2, 8, 4, 14, 0, 1, 3, 6, 10, 11, 12, 15][i]));
+
+// Balls on endless curves inside the arena, rolling as they go.
+const g = new Float32Array(SIZE), turn = Array.from({ length: SLOTS }, (_, i) => { const a = 0.4 + i * 0.7; return [Math.sin(a) * 0.5, Math.sin(a * 2) * 0.3, 0.2, 0.8]; });
+const at = (i, t, hx, hz) => { const a = t * (0.35 + 0.03 * (i % 5)) + i * 2.4, k = 0.35 + 0.6 * ((i * 0.618) % 1); return [Math.sin(a) * k * hx, Math.sin(a * 0.73 + i) * k * hz]; };
+const roll = (q, dx, dz, r) => {
+  const d = Math.hypot(dx, dz);
+  if (d < 1e-7) return;
+  const s = Math.sin(d / r / 2) / d, w = Math.cos(d / r / 2), x = dz * s, z = -dx * s, [a, b, c, e] = q;
+  const n = [w * a + x * e - z * b, w * b + z * a - x * c, w * c + z * e + x * b, w * e - x * a - z * c], l = Math.hypot(...n);
+  n.forEach((v, k) => { q[k] = v / l; });
+};
+const step = (t, dt) => {
+  const s = value('shrink'), long = value('long'), corner = value('corner'), r = value('size'), n = value('balls');
+  g.fill(0);
+  g[1] = value('walls') ? LOBBY : PLAY; g[4] = 1 - s; g[5] = r; g[8] = Math.max(long - s * (1 + long) / 2, r / 2); g[9] = Math.max(0, corner - s);
+  // Inside every shape: the bends cut the corners.
+  const cut = 1 - 0.29 * g[9] / g[4], hx = (g[4] - r * 1.2) * cut, hz = (g[8] - r * 1.2) * cut;
+  for (let i = 0; i < n; i++) {
+    const o = HEAD + i * EACH, [x, z] = at(i, t, hx, hz), [X, Z] = at(i, t - dt, hx, hz);
+    roll(turn[i], x - X, z - Z, r);
+    g[o] = 1; g[o + 2] = 3; g[o + 3] = PLAYING; g[o + 4] = x; g[o + 5] = r + (i === 3 ? Math.max(0, Math.sin(t * 3)) * 0.35 : 0); g[o + 6] = z; g.set(turn[i], o + 10); g[o + 14] = 1;
+  }
+};
+const box = new Float32Array(THING * 12);
+const things = t => {
+  const what = value('things'), list = [], long = g[8], wide = g[4], hill = (state, owner, progress, x = 0, z = 0, share = 1) => [1, state, x, 0.09 * share, z, 0.24, 0.09 * share, 0.24, owner, progress, 0.24];
+  if (what === 'hill') list.push(hill(0, -1, 0));
+  if (what === 'hill held') list.push(hill(1, 1, 0.6));
+  if (what === 'hill contested') list.push(hill(2, -1, 0.3));
+  if (what === 'hill moves') { const k = t % 2 / 2; list.push(hill(t % 4 < 2 ? 4 : 5, -1, k, 0, 0, t % 4 < 2 ? 1 - k : k), hill(3, -1, k, -0.45, 0.3, 0)); }
+  if (what === 'rings') [[-0.36, 0.5, 0.12, 0.25], [0.42, 0.72, -0.2, 0.2], [-0.12, 1, -0.45, 0.165]].forEach(([x, y, z, r], i) => list.push([KINDS.ring, 0, x, y, z, r, 0.01, r, [-1, 2, 4][i], 0, r]));
+  if (what === 'goals') [[0, 0], [Math.PI, 1]].forEach(([a, who]) => { const s = a ? -1 : 1; list.push([KINDS.goal, 0, 0, 0.09, s * (long + 0.05), 0.34, 0.09, 0.05, who, 0, 0.05, a], [KINDS.paddle, 0, 0.3 * Math.sin(t + who), 0.045, s * (long - 0.15), 0.2, 0.045, 0.035, who, 0, 0.035, a]); });
+  if (what === 'dome') list.push([KINDS.dome, 0, 0, 0.4, 0, wide, 0.4, long, -1, 0, g[9]]);
+  if (what === 'walls') list.push([KINDS.wall, 0, -0.3, 0.06, 0.2, 0.3, 0.06, 0.04, -1, 0, 0.02, 0.5], [KINDS.wall, 0, 0.4, 0.06, -0.3, 0.04, 0.06, 0.3, -1, 0, 0.02, 0]);
+  if (what === 'place') list.push([KINDS.place, 0, 0.3, 0, 0.2, 0.3, 0, 0.3, -1, 0.4, 0.3], [KINDS.place, 0, -0.4, 0, -0.3, 0.3, 0, 0.2, 2, 1, 0.05]);
+  if (what === 'unknown') list.push([9, 0, 0.1, 0.1, 0, 0.3, 0.1, 0.15, -1, 0, 0.06, 0.4]);
+  if (KINDS[what] >= KINDS.bomb) list.push([KINDS[what], 0, 0, 0, 0, 0, 0, 0, 1, 0, 0]);
+  box.fill(0);
+  list.forEach((v, i) => box.set(v, i * THING));
+  return wide ? list.length : 0;
+};
+
+const draw = (now, t) => {
+  const w = innerWidth, h = innerHeight, dpr = +(args.get('dpr') || Math.min(2, devicePixelRatio || 1));
+  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
+  const half = value('width') / 200, long = value('long'), wideX = 0.36, tanX = Math.max(wideX, 0.6 * w / h), tanY = tanX * h / w;
+  const p = cam.pitch * Math.PI / 180, y = cam.yaw * Math.PI / 180, dist = (cam.dist || Math.max(4, 1.5 + long * 1.9)) * half;
+  const cp = Math.cos(p), sp = Math.sin(p), view = mul(new Float32Array([1, 0, 0, 0, 0, cp, sp, 0, 0, -sp, cp, 0, 0, 0, -dist, 1]), new Float32Array([Math.cos(y), 0, Math.sin(y), 0, 0, 1, 0, 0, -Math.sin(y), 0, Math.cos(y), 0, 0, 0, 0, 1]));
+  const near = 0.02, far = 20, proj = new Float32Array([1 / tanX, 0, 0, 0, 0, 1 / tanY, 0, 0, 0, 0, (far + near) / (near - far), -1, 0, 0, 2 * far * near / (near - far), 0]);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, canvas.width, canvas.height); gl.depthMask(true); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  const theme = value('theme'), level = value('level');
+  if (theme) look.theme(theme);
+  if (level) { look.level = +level; look.fixed = true; } else if (!args.get('level')) look.fixed = false;
+  look.arena(long, value('corner'));
+  look.draw(proj, view, value('strength'), half, g, 0, now, args.has('aim') ? [0.6, -0.8] : null, { things: box, n: things(t), walls: value('walls'), dark: value('dark') });
+  document.body.classList.toggle('dark', value('dark') > 0.5); document.body.classList.toggle('white', ['wood', 'garden'].includes(theme));
+};
+
+const fingers = new Map();
+let pinch = 0;
+canvas.onpointerdown = e => { fingers.set(e.pointerId, [e.clientX, e.clientY]); canvas.setPointerCapture(e.pointerId); pinch = 0; };
+canvas.onpointermove = e => {
+  const f = fingers.get(e.pointerId);
+  if (!f) return;
+  const dx = e.clientX - f[0], dy = e.clientY - f[1];
+  fingers.set(e.pointerId, [e.clientX, e.clientY]);
+  if (fingers.size === 1) { cam.yaw -= dx * 0.35; cam.pitch = Math.max(8, Math.min(88, cam.pitch + dy * 0.25)); return; }
+  const [a, b] = [...fingers.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+  if (pinch) cam.dist = Math.max(1.4, Math.min(12, (cam.dist || Math.max(4, 1.5 + value('long') * 1.9)) * pinch / d));
+  pinch = d;
+};
+canvas.onpointerup = canvas.onpointercancel = e => { fingers.delete(e.pointerId); pinch = 0; };
+canvas.onwheel = e => { e.preventDefault(); cam.dist = Math.max(1.4, Math.min(12, (cam.dist || 4) * Math.exp(e.deltaY * 0.001))); };
+
+const still = args.has('still') ? +args.get('still') : null;
+let last = performance.now(), t = 0, n = 0, since = last, cost = 0;
+const loop = now => {
+  if (!form.theme.value) { requestAnimationFrame(loop); return; }
+  if (still !== null) {
+    for (; t < still; t += 1 / 60) step(t, 1 / 60);
+    look.last = 0; look.high = value('walls') ? 1 : 0;
+    draw(t * 1000, t);
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); // waits for the chip
+    const N = look.now, wanted = [...new Set(look.standing.map(s => s.mesh))];
+    window.stats = { calls: look.calls, triangles: look.triangles, level: look.level };
+    if (N && form.theme.value && N.theme.key === form.theme.value && (!value('level') || N.level === +value('level')) && N.made && N.made.long === value('long') && N.made.corner === value('corner') && !wanted.includes(null) && (window.shown = (window.shown || 0) + 1) > 2) { window.done = true; return; }
+    requestAnimationFrame(loop);
+    return;
+  }
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now; t += dt;
+  step(t, dt);
+  const a = performance.now();
+  draw(now, t);
+  cost += performance.now() - a; n++;
+  if (now - since > 500) { $('facts').textContent = `${Math.round(n * 1000 / (now - since))} fps, level ${look.level}, ${(cost / n).toFixed(1)} ms, ${look.calls} draws, ${(look.triangles / 1000).toFixed(1)}k triangles`; n = cost = 0; since = now; }
+  requestAnimationFrame(loop);
+};
+window.look = look;
+window.again = () => { window.done = false; window.shown = 0; t = 0; requestAnimationFrame(loop); }; // for tests: another still picture
+requestAnimationFrame(loop);

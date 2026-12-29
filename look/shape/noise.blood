@@ -1,0 +1,105 @@
+namespace shape
+
+/// Chance that is the same on every phone.
+@derive(Copy)
+pub struct Chance {
+    pub state: u32
+}
+
+/// 0 up to 1.
+@overflow(wrap)
+pub fn Chance.next(mut c: Chance) -> f32 {
+    c.state = c.state * 1_664_525 + 1_013_904_223
+    (c.state >> 8).to_f32() / 16_777_216.0
+}
+
+/// A number from 0 to 1 that belongs to a place on a grid.
+@overflow(wrap)
+pub fn hash(x: u32, y: u32, seed: u32) -> f32 {
+    let h = x * 0x8da6_b343 + y * 0xd816_3841 + seed * 0xcb1a_b31f
+    h = (h ^ (h >> 13)) * 0x5bd1_e995
+    ((h ^ (h >> 15)) & 0xff_ffff).to_f32() / 16_777_216.0
+}
+
+/// A surface whose pictures can lie side by side without a seam. `u` and `v` run from 0 to 1 over one picture.
+@derive(Copy)
+pub struct Grain {
+    /// Bumps along u and v in the coarsest of the layers.
+    pub across: u32
+    pub down: u32
+    /// Each layer has twice as many bumps as the one before, half as high.
+    pub layers: u32 = 4
+    pub seed: u32 = 1
+}
+
+fn smooth(t: f32) -> f32 { t * t * (3.0 - 2.0 * t) }
+
+/// 0 to 1, mostly near 0.5.
+pub fn Grain.value(g: Grain, u: f32, v: f32) -> f32 {
+    let sum: f32 = 0.0
+    let high: f32 = 1.0
+    let all: f32 = 0.0
+    let nx = std.num.max(g.across, 1)
+    let ny = std.num.max(g.down, 1)
+    for layer in 0..std.num.min(g.layers, 8) {
+        let x = std.f32.fract(u) * nx.to_f32()
+        let y = std.f32.fract(v) * ny.to_f32()
+        let ix = x.to_u32()
+        let iy = y.to_u32()
+        let fx = smooth(x - ix.to_f32())
+        let fy = smooth(y - iy.to_f32())
+        let seed = g.seed + layer
+        let jx = (ix + 1) % nx
+        let jy = (iy + 1) % ny
+        ix = ix % nx
+        iy = iy % ny
+        let top = std.f32.lerp(hash(ix, iy, seed), hash(jx, iy, seed), fx)
+        let low = std.f32.lerp(hash(ix, jy, seed), hash(jx, jy, seed), fx)
+        sum += high * std.f32.lerp(top, low, fy)
+        all += high
+        high *= 0.55
+        nx *= 2
+        ny *= 2
+    }
+    if all > 0.0 { sum / all } else { 0.0 }
+}
+
+/// One dot of a calculated picture, four values from 0 to 1. What they mean is up to who asked for it.
+@derive(Copy)
+pub struct Dot {
+    pub r: f32
+    pub g: f32 = 0.0
+    pub b: f32 = 0.0
+    pub a: f32 = 0.0
+}
+
+fn byte(v: f32) -> u8 { (std.f32.clamp(v, 0.0, 1.0) * 255.0 + 0.5).to_u8() }
+
+/// Fills `rows` rows from `from` on of a square picture, 4 bytes a dot. Returns how many were filled.
+pub fn paint(dot: fn(f32, f32) -> Dot, size: u32, from: u32, mut out: [u8]) -> u32 {
+    if size == 0 || size > 4096 || from >= size { return 0 }
+    let wide = size.to_u64() * 4
+    let rows = std.num.min(size - from, (out.len() / wide).to_u32())
+    let i: u64 = 0
+    for y in from..from + rows {
+        for x in 0..size {
+            let d = dot((x.to_f32() + 0.5) / size.to_f32(), (y.to_f32() + 0.5) / size.to_f32())
+            out[i] = byte(d.r)
+            out[i + 1] = byte(d.g)
+            out[i + 2] = byte(d.b)
+            out[i + 3] = byte(d.a)
+            i += 4
+        }
+    }
+    rows
+}
+
+/// Bumps of four sizes, for every theme: 8, 32, 4 and 64 in a picture.
+pub fn bumps(u: f32, v: f32) -> Dot {
+    Dot {
+        r: Grain { across: 8, down: 8, seed: 11 }.value(u, v),
+        g: Grain { across: 32, down: 32, layers: 3, seed: 23 }.value(u, v),
+        b: Grain { across: 4, down: 4, seed: 37 }.value(u, v),
+        a: Grain { across: 64, down: 64, layers: 2, seed: 51 }.value(u, v),
+    }
+}
