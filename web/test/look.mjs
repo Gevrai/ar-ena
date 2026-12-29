@@ -126,6 +126,8 @@ if (!process.argv.includes('--models')) {
     check('sharp corners stay sharp', await p.eval('look.values.arena[2] === 0 && look.values.arena[0] === 0.75'));
     const strip = await p.eval('(() => { const i = look.pictures(3, 32); let n = 0; for (let k = 3; k < i.data.length; k += 4) n += i.data[k] > 0; return [i.width, i.height, n / (i.width * i.height), look.gl.getError()]; })()');
     check('pictures of the skins', strip[0] === 512 && strip[1] === 32 && strip[2] > 0.5 && strip[2] < 0.75 && !strip[3], JSON.stringify(strip));
+    const alone = await p.eval("(async () => { const { Builder } = await import('./js/look-build.js'), W = window.Worker; window.Worker = undefined; try { const b = new Builder(); return [!b.worker, (await b.ask('themes')).length, (await b.ask('arena', 1, 1, 1, 0, 0.2)).parts[1] > 0]; } finally { window.Worker = W; } })()");
+    check('works without a worker too', alone[0] && alone[1] === themes.length && alone[2], JSON.stringify(alone));
     check('nothing in the browser\'s log', !p.errors.length, p.errors.join('\n').slice(0, 800));
     await sleep(10);
   } finally { await b.close(); site.close(); }

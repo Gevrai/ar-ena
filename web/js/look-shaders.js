@@ -68,7 +68,7 @@ export const sceneFs = own => `in vec3 p, n, l; in vec4 tint; flat in int m; out
     float s = sun(p, N), a = open(p);
     if (m == 0) return lit(c, N, s, a);
     if (m == 1) return lit(c, N, s, a) + (window(reflect(-v, N)) * .42 + fres(N, v) * .16) * sunCol;
-    if (m == 2) return mix(c, vec3(1.), pow(abs(dot(N, v)), 2.5) * .7) * 1.2;
+    if (m == 2) return mix(c, vec3(1.), pow(abs(dot(N, v)), 2.5) * .7 * (1. - e)) * 1.2; // extra 1: no white core
     if (m == 3) { float t = atan(l.x, -l.z) / 6.2832 + .5; if (e > 0.) A = e; vec3 k = S(owner.rgb); return owner.a >= 0. ? mix(k * .3, k, step(t, owner.a)) : k; }
     if (m == 4) { add = 1.; A = pow(abs(dot(N, v)), 3.5) * e; return c; }
     if (m == 5) { A = min(1., e + window(reflect(-v, N)) * .15); return c; }

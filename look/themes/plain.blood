@@ -319,7 +319,7 @@ fn crown(mut m: shape.Mesh) {
 
 /// A tilted band like a planet's: seen from every side.
 fn it(mut m: shape.Mesh) {
-    m.ink(shape.color(0xff3a08), shape.GLOW, 0.0)
+    m.ink(shape.color(0xff3a08), shape.GLOW, 1.0)
     let n = m.pick(16, 24, 32)
     let up = shape.at(0.0, 1.0, 0.0)
     let p0: u16 = 0
