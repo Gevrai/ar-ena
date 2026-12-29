@@ -1,6 +1,8 @@
 // The room of a host's phone: room/ as WebAssembly (contract in docs/plan.md, "Phone to phone"). This file keeps its
-// clock and carries messages between it and the links: one within this page for the host's own RemoteGame, and a wire
+// clock and carries messages between it and the links: one within this page for the host's own connection, and a wire
 // (rtc.js) for every guest. The words on the wires are described in guest.js. No rules of the game here.
+import { WELCOME } from './link.js';
+
 const URL_WASM = new URL('../wasm/room.wasm', import.meta.url);
 const STEP = 1000 / 60;
 const MOST_LATE = 30;     // steps; further behind, the clock starts anew: the page was asleep
@@ -35,7 +37,7 @@ export class HostRoom {
     this.own = null;   // {id, link}
     this.guests = new Set(); // {wire, id: 0 without a link, heard, openings}
     this.over = false;
-    this.patience = Infinity; // as a way for the own RemoteGame: the room can't get lost
+    this.patience = Infinity; // as a way for the own connection: the room can't get lost
     this.entry = 5000;
     this.times = []; this.turns = []; this.late = this.bytes = this.dropped = 0;
     this.steps = 0;
@@ -99,7 +101,7 @@ export class HostRoom {
   pass(id, flags, data) {
     if (this.own && this.own.id === id) {
       const { link } = this.own;
-      if (!this.code && data[0] === 17) this.named(data);
+      if (!this.code && data[0] === WELCOME) this.named(data);
       if (data.length) link.onmessage(data.buffer);
       if (flags & LAST) { this.x.rm_gone(this.h, id); if (this.own && this.own.link === link) this.own = null; link.over = true; link.onclose(); }
       return;
@@ -146,7 +148,7 @@ export class HostRoom {
     }
   }
 
-  // ---- The host's own page, as a way for RemoteGame
+  // ---- The host's own page, as a way for its connection
   dial() {
     if (this.over) return null;
     if (this.own) this.x.rm_gone(this.h, this.own.id);

@@ -19,9 +19,9 @@ const enter = async (way, i) => {
   const g = await RemoteGame.load(), p = { g, x: 0, z: 0, all: [], own: [], sent: new Map(), trips: [], gaps: [], hits: 0 };
   const send = g.sendInput, hear = g.hear;
   g.sendInput = function () { const k = send.call(this); p.sent.set(this.number, performance.now()); p.sent.delete(this.number - 300); return k; };
-  g.hear = function (b) {
-    if (new Uint8Array(b, 0, 1)[0] === 19) { const n = new DataView(b).getUint32(1, true), t = performance.now(); if (p.sent.has(n)) { p.trips.push(t - p.sent.get(n)); p.sent.delete(n); } if (p.last) p.gaps.push(t - p.last); p.last = t; }
-    hear.call(this, b);
+  g.hear = function (b, kind) {
+    if (kind === 19) { const n = new DataView(b).getUint32(1, true), t = performance.now(); if (p.sent.has(n)) { p.trips.push(t - p.sent.get(n)); p.sent.delete(n); } if (p.last) p.gaps.push(t - p.last); p.last = t; }
+    hear.call(this, b, kind);
   };
   players.push(p);
   await new Promise(ok => { g.onStatus = s => { if (s === 'on') ok(); }; g.open(way, '', { name: 'Phone ' + i, color: i, pattern: i }); });

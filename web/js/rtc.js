@@ -5,14 +5,13 @@
 //   line.send(text)   to the other phone; what comes from there goes into wire.hear(text)
 //   line.more         true when it can carry more than one text each way, so that late candidates may follow
 // By hand (meet.js) the user is the line; through a broker it is a pair of ids. A host has a line for every guest.
+import { QUICK } from './link.js';
 import { OFFER, ANSWER, MORE, fromSdp, toSdp, placesIn, candidateOf, write, read } from './invite.js';
 
 const GATHER = 3000;     // ms at most for finding the own addresses
 const GATHER_MORE = 300; // where more can follow
 const BLOCKED = 4096;    // bytes of the quick channel still waiting: the way out is too slow
 const STUCK = 262144;    // bytes of the sure one
-// Kinds of messages (docs/plan.md) that are out of date soon: inputs, pings, states, events, pongs.
-const QUICK = new Set([2, 4, 19, 20, 21]);
 
 export const possible = () => typeof RTCPeerConnection === 'function';
 

@@ -48,7 +48,7 @@ export class Meeting {
     $('meetOutBox').hidden = true;
     $('meetInBox').hidden = !this.room;
     $('meetPlay').hidden = !this.room || playing;
-    text($('meetClose'), playing ? 'Back to the arena' : 'Back');
+    text($('meetClose'), playing ? 'Back to the game' : 'Back');
     text($('meetSays'), '');
     $('meet').hidden = false;
   }
