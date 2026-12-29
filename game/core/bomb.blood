@@ -200,10 +200,7 @@ fn bomb_waits(g: Game, h: u64) -> bool {
 fn bomb_blow(mut g: Game, h: u64) {
     let at = g.bodies[h]
     g.tell(BOMB_BLEW, h.to_u32(), NOBODY, 1.0)
-    g.tell(OUT, h.to_u32(), NOBODY, 1.0)
-    g.balls[h].lives = 0
-    g.balls[h].state = .Out
-    g.balls[h].left = 0
+    g.put_out(h)
     g.memo[BOMB_HOLDER] = NOBODY
     g.memo[BOMB_GIVER] = NOBODY
     g.memo[BOMB_FUSE] = 0

@@ -846,6 +846,14 @@ fn Game.dash(mut g: Game, i: u64) {
 /// Has the player a ball on the platform or in the air above it?
 pub fn Game.is_up(g: Game, i: u64) -> bool { g.balls[i].used && g.balls[i].state is .Playing | .Protected }
 
+/// Puts a player out of the round: no lives, gone from the arena, and the event `OUT`.
+pub fn Game.put_out(mut g: Game, i: u64) {
+    g.balls[i].lives = 0
+    g.balls[i].state = .Out
+    g.balls[i].left = 0
+    g.tell(OUT, i.to_u32(), NOBODY, 1.0)
+}
+
 /// A place by chance, on the grid of the saves and at least `margin` from the edge.
 pub fn Game.any_place(mut g: Game, margin: f32) -> (f32, f32) {
     let free = g.platform().inset(margin)
