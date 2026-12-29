@@ -61,8 +61,11 @@ test('anything else: only words, and what is accepted holds nothing but plain va
     // Half of them with a right checksum, so that the inside is reached.
     let t = pick(randomInt(200), SIGNS);
     if (i & 1) {
-      const b = [0x10 + (i & 2), ...Array.from({ length: randomInt(110) }, () => randomInt(256))];
-      if (b.length > 58) { b[1] = 0x02; for (let k = 55; k < b.length; k++) b[k] = [1, 4, 6, 200, 40, b[k]][randomInt(6)]; }
+      const b = [0x10 + (i & 2)], any = n => Array.from({ length: n }, () => randomInt(256));
+      if (!(i & 2)) b.push(0x02, ...any(21 + 32));
+      for (let n = randomInt(6); n > 0; n--) { const k = [1, 4, 6][randomInt(3)]; b.push(k, ...any(k === 4 ? 4 : 16), ...any(2)); }
+      if (!randomInt(3)) b[randomInt(1, b.length + 1)] = randomInt(256);
+      if (!randomInt(4)) b.length = randomInt(1, b.length + 1);
       const c = crc(b), all = [...b, c >> 8, c & 255];
       t = '';
       for (let k = 0; k < all.length; k += 2) { const two = k + 1 < all.length, v = two ? all[k] << 8 | all[k + 1] : all[k]; t += SIGNS[v % 41] + SIGNS[Math.floor(v / 41) % 41] + (two ? SIGNS[Math.floor(v / 1681)] : ''); }
@@ -74,6 +77,6 @@ test('anything else: only words, and what is accepted holds nothing but plain va
       if (kind === OFFER) { assert.match(d.ufrag + d.pwd, /^[A-Za-z0-9+/]{26,}$/); assert.ok(/^[\x20-\x7e\r\n]+$/.test(toSdp(d)) && toSdp(d).split('\r\n').length === 16 + d.places.length); }
     } catch (e) { if (e.code === 'ERR_ASSERTION') throw e; assert.match(e.message, /text/, e.stack); }
   }
-  assert.ok(taken > 100, `only ${taken} got through`);
+  assert.ok(taken > 5000, `only ${taken} got through`);
   console.log(`     ${taken} of 60,000 random ones were well-formed`);
 });

@@ -245,7 +245,7 @@ await test('wrong', 'wrong texts: plain words, and the right one still works', a
   const answer = await out(h);
   await says(h, answer, /This is an answer/);
   await shot(h, 'p2p-wrong');
-  await says(g, answer.slice(3), /damaged|missing|version/);
+  await says(g, answer.slice(3), /damaged|missing|version|text/); await says(g, answer.slice(0, -3), /damaged/);
   await put(g, ' ' + answer.toLowerCase() + '\n');
   await until('connected', () => g.shown('meetPlay'));
   await shot(g, 'p2p-connected');

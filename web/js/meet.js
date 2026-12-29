@@ -123,6 +123,7 @@ export class Meeting {
     this.say('');
     try { await (this.room ? this.invited(t) : this.answered(t)); } catch (e) { this.say(e.message); }
     this.hearing = false;
+    if ($('meetIn').value !== t) this.heard(); // another one came meanwhile
   }
 
   play() {
