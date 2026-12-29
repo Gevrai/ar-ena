@@ -843,7 +843,7 @@ if (GOALS) {
     const go = () => {
       const t = performance.now(), g = __gm.things, hit = (__gm.strikes || []).slice(seen).find(s => s[0] === me && s[1] >= ${good});
       if (pressed && t - pressed > 60 && t - pressed < 250) rested = Math.max(rested, button.classList.contains('ready') ? 0 : 1);
-      if (hit || t - from > ${ms} || __gm.view[1] === 3) { if (stick) point('up', 6, x0, 0); done(hit ? { strength: hit[1], after: hit[2] - pressed, rested } : null); return; }
+      if (hit && t - pressed > 130 || t - from > ${ms} || __gm.view[1] === 3) { if (stick) point('up', 6, x0, 0); done(hit ? { strength: hit[1], after: hit[2] - pressed, rested } : null); return; }
       let paddle = null, first = null;
       for (let i = 0; i < g.length; i += 12) if (g[i] === 10 && g[i + 8] === me) paddle = g.slice(i, i + 12);
       if (paddle) {
@@ -887,7 +887,7 @@ if (GOALS) {
   });
   await test('paddle', 'the phone slides the paddle: 15 cm to an end, to the same side of the screen from every side, and still when the tracker is lost', async () => {
     // With X the longer side the game is turned by a right angle: from 90 degrees it is as from 0 otherwise.
-    for (const [deg, from, more] of [[0, 0], [45, 45], [135, 135], [180, 180], [-45, -45], ...[0, 135].map(d => [d, d + 90, { arena: { x_cm: 36, y_cm: 24, scale: 1 } }])]) {
+    for (const [deg, from, more] of [[0, 0], [45, 45], [135, 135], [180, 180], [-45, -45], ...[0, 135].map(d => [d, d + 90, { arena: { x_cm: 36, y_cm: 24, scale: 1 } }]), [0, 0, { arena: { x_cm: 48, y_cm: 72, scale: 2 } }]]) {
       const p = await xrGoals(from * D, more);
       await p.click('go'); await is(p, 1);
       assert.equal(await p.shown('stick'), false, 'no joystick');

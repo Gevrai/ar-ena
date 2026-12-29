@@ -203,7 +203,7 @@ modes for touching, throwing, turns with teams, and the dome: good to copy from.
 
 ### Throwing
 The same for every minigame that throws; a mode gives only the numbers of `Throw`.
-- **The ball in hand** lies `HAND_FAR` of its radii in front of the phone and half-way between the middle and the lower edge
+- **The ball in hand** lies `HAND_FAR` of its radii, but at most `HAND_MOST` cm, in front of the phone and half-way between the middle and the lower edge
   of its picture, however the phone is turned. `Game.hand` is the one formula: the page draws the ball there, and the throw
   starts there: some 10 to 20 cm before the phone on usual arenas, and a little lower.
 - **The power** rises from 0 to 1 in `charge` seconds and falls back to 0 in as many. Letting go throws with the power of that
