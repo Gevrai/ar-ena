@@ -29,6 +29,8 @@ pub const BACK: u32 = 4
 pub const OUT: u32 = 5
 pub const WON: u32 = 6
 pub const START: u32 = 7
+pub const JUMP: u32 = 8
+pub const LAND: u32 = 9
 
 /// Events nobody fetches are dropped beyond this number, the oldest first.
 pub const MAX_EVENTS: u64 = 128
@@ -130,17 +132,20 @@ fn Game.forget_events(mut g: Game, n: u64) {
 
 pub fn number(slot: u32) -> i32 { if slot < NOBODY { slot.to_i32() } else { -1 } }
 
-/// Takes a free slot. During a round the new ball watches until the next one.
-pub fn Game.join(mut g: Game, bot: bool) -> Option<u32> {
+/// Takes a free slot, for a person (`level` 0) or a bot; an unknown level is an easy bot. During a round the new ball watches until the next one.
+pub fn Game.join(mut g: Game, level: u32) -> Option<u32> {
     for i in 0..SLOTS {
         if g.balls[i].used { continue }
         let nature = g.draw() >> 24
-        let b = Ball { used: true, bot, nature }
+        let b = Ball { used: true, level: if level <= 3 { level } else { 1 }, nature }
         if g.phase is .Lobby {
             g.seats = g.count() + 1
-            g.enter(mut b)
-            b.y = near(g.radius(), PLACE_GRID)
-            b.state = .Playing
+            let free = g.enter(mut b)
+            if free {
+                b.y = near(g.radius(), PLACE_GRID)
+                b.flying = false
+            }
+            b.state = if free { .Playing } else { .Waiting }
         }
         g.balls[i] = b
         return .Some(i.to_u32())
@@ -217,7 +222,7 @@ fn Game.line_up(mut g: Game) {
         k += 1
         g.balls[i] = Ball {
             used: true,
-            bot: b.bot,
+            level: b.level,
             nature: b.nature,
             sx: b.sx,
             sz: b.sz,
@@ -231,10 +236,10 @@ fn Game.line_up(mut g: Game) {
     }
 }
 
-/// A press counts for this many steps, so that one just before the dash is ready isn't lost.
+/// A press counts for this many steps, so that one just before the dash is ready or the ball lands isn't lost.
 const REMEMBER: u32 = 8
 
-/// The joystick and the buttons of a slot, for people and bots alike.
+/// The joystick and the buttons (1 dash, 2 jump) of a slot, for people and bots alike.
 pub fn Game.input(mut g: Game, slot: u32, x: f32, z: f32, buttons: u32) {
     if slot >= NOBODY || !g.balls[slot.to_u64()].used || !x.is_finite() || !z.is_finite() { return }
     // Huge numbers would overflow the square.
@@ -244,9 +249,11 @@ pub fn Game.input(mut g: Game, slot: u32, x: f32, z: f32, buttons: u32) {
     let b = g.balls[slot.to_u64()]
     b.sx = down(cx / size, STICK_GRID)
     b.sz = down(cz / size, STICK_GRID)
-    let pressed = buttons & 1 == 1
-    if pressed && !b.held { b.want = REMEMBER }
-    b.held = pressed
+    // During the countdown a press is over before it counts, also when the button stays down.
+    let pressed = if g.phase is .Countdown { 0 } else { buttons & ~b.held }
+    if pressed & 1 != 0 { b.want = REMEMBER }
+    if pressed & 2 != 0 { b.want_jump = REMEMBER }
+    b.held = buttons & 3
     g.balls[slot.to_u64()] = b
 }
 
@@ -294,8 +301,6 @@ pub fn Game.step(mut g: Game) {
 const FALL_TIME: f32 = 0.9
 /// A ball that comes back drops from this height.
 const DROP: f32 = 0.3
-/// Who comes back inside another ball stays protected for up to this many steps more.
-const LEAVE: u32 = 60
 
 /// The clocks of one ball, and what happens when they run out.
 fn Game.wait(mut g: Game, i: u64) {
@@ -303,6 +308,8 @@ fn Game.wait(mut g: Game, i: u64) {
     b.want = b.want.saturating_sub(1)
     b.dash = b.dash.saturating_sub(1)
     b.rest = b.rest.saturating_sub(1)
+    b.want_jump = b.want_jump.saturating_sub(1)
+    b.tired = b.tired.saturating_sub(1)
     b.by_left = b.by_left.saturating_sub(1)
     if b.by_left == 0 { b.by = NOBODY }
     b.left = b.left.saturating_sub(1)
@@ -316,19 +323,36 @@ fn Game.wait(mut g: Game, i: u64) {
             b.left = if b.state is .Waiting { ticks(g.feel[WAIT]) } else { 0 }
         }
         .Waiting => if b.left == 0 {
-            g.enter(mut b)
-            b.state = .Protected
-            b.left = ticks(g.feel[PROTECT]) + LEAVE
-            g.balls[i] = b
-            g.tell(BACK, i.to_u32(), NOBODY, 1.0)
+            if g.enter(mut b) {
+                b.state = .Protected
+                b.left = ticks(g.feel[PROTECT])
+                g.balls[i] = b
+                g.tell(BACK, i.to_u32(), NOBODY, 1.0)
+            } else if g.phase is .Play && g.arena() < g.radius() * 2.0 {
+                // The platform is nearly gone and taken: too late to come back, or the round would never end.
+                b.lives = 0
+                b.state = .Out
+                g.balls[i] = b
+                g.tell(OUT, i.to_u32(), NOBODY, 1.0)
+            }
         }
-        .Protected => if b.left == 0 || b.left <= LEAVE && g.room(i, b.x, b.z) > g.radius() * 2.0 {
-            b.state = .Playing
-            b.left = 0
-        }
+        .Protected => if b.left == 0 { b.state = .Playing }
     }
     g.balls[i] = b
-    if b.want > 0 && b.rest == 0 && b.state is .Playing | .Protected { g.dash(i) }
+    if !(b.state is .Playing | .Protected) { return }
+    if b.want > 0 && b.rest == 0 { g.dash(i) }
+    if g.balls[i].want_jump > 0 { g.jump(i) }
+}
+
+/// Up, with the platform right under the ball. The level speed stays.
+fn Game.jump(mut g: Game, i: u64) {
+    let b = g.balls[i]
+    if b.flying || b.tired > 0 || b.dash > 0 || length(b.x, b.z) > g.arena() || b.y > g.radius() + 0.02 { return }
+    b.vy = g.feel[JUMP_SPEED]
+    b.want_jump = 0
+    b.flying = true
+    g.balls[i] = b
+    g.tell(JUMP, i.to_u32(), NOBODY, 1.0)
 }
 
 /// Where a dash goes: along the joystick, or straight on when it is released.
@@ -337,7 +361,7 @@ fn Game.dash(mut g: Game, i: u64) {
     let size = length(b.sx, b.sz)
     let speed = length(b.vx, b.vz)
     let aimed = size > 0.2
-    if !aimed && speed < 0.05 || b.y > g.radius() + 0.02 { return }
+    if !aimed && speed < 0.05 || b.flying || b.y > g.radius() + 0.02 { return }
     let ux = if aimed { b.sx / size } else { b.vx / speed }
     let uz = if aimed { b.sz / size } else { b.vz / speed }
     let fast = g.feel[DASH_SPEED].max(b.vx * ux + b.vz * uz)
@@ -350,29 +374,34 @@ fn Game.dash(mut g: Game, i: u64) {
     g.tell(DASH, i.to_u32(), NOBODY, 1.0)
 }
 
-/// Distance from a place to the nearest ball other than `i`.
-fn Game.room(g: Game, i: u64, x: f32, z: f32) -> f32 {
+/// Distance from a place to the nearest ball.
+fn Game.room(g: Game, x: f32, z: f32) -> f32 {
     let best: f32 = 9.0
-    for j in 0..SLOTS {
-        let b = g.balls[j]
-        if j != i && b.used && b.state is .Playing | .Protected { best = best.min(length(b.x - x, b.z - z)) }
+    for b in g.balls {
+        if b.used && b.state is .Playing | .Protected { best = best.min(length(b.x - x, b.z - z)) }
     }
     best
 }
 
-/// Puts a ball above the freest place away from the edge, at rest. Its own slot isn't on the platform yet.
-fn Game.enter(mut g: Game, mut b: Ball) {
+/// Puts a ball above the freest place, at rest. False when there is no room. Its own slot isn't on the platform yet.
+fn Game.enter(mut g: Game, mut b: Ball) -> bool {
     let arena = g.arena()
     let best: f32 = -1.0
     let turn = g.random()
-    for k in 0u32..25 {
-        // The middle, then two rings of twelve.
-        let ring: f32 = if k == 0 { 0.0 } else if k <= 12 { 0.35 } else { 0.62 }
+    let need = g.radius() * 2.0 + 0.02
+    let found = false
+    for k in 0u32..37 {
+        // The middle, then two rings of twelve; one near the edge only when nothing else is free.
+        if k == 25 && found { break }
+        let ring: f32 = if k == 0 { 0.0 } else if k <= 12 { 0.35 } else if k <= 24 { 0.62 } else { 0.88 }
         let angle = (turn + k.to_f32() / 12.0) * std.f32.TAU
         let x = std.f32.cos(angle) * ring * arena
         let z = std.f32.sin(angle) * ring * arena
         // Far enough is far enough; then the place nearer to the middle is better.
-        let free = g.room(SLOTS, x, z).min(0.6) - ring * 0.15
+        let room = g.room(x, z)
+        if room < need { continue }
+        found = true
+        let free = room.min(0.6) - ring * 0.15
         if free > best {
             best = free
             b.x = near(x, PLACE_GRID)
@@ -384,15 +413,20 @@ fn Game.enter(mut g: Game, mut b: Ball) {
     b.vy = 0.0
     b.vz = 0.0
     b.want = 0
+    b.want_jump = 0
+    b.flying = true
+    b.tired = 0
     b.dash = 0
     b.rest = 0
     b.by = NOBODY
     b.by_left = 0
+    found
 }
 
 /// Closing speed of a hit that is worth a sound, and of the strongest one.
 const HIT_LEAST: f32 = 0.2
 const HIT_MOST: f32 = 2.5
+const LAND_MOST: f32 = 3.0
 /// For this many steps a fall counts as the work of who hit last.
 const BLAME: u32 = 90
 
@@ -410,9 +444,9 @@ fn Game.travel(mut g: Game, radius: f32, arena: f32) {
     for turn in 0u32..4 {
         for k in 0..SLOTS {
             let i = if (turn + g.tick) % 2 == 0 { k } else { SLOTS - 1 - k }
-            if g.balls[i].state is .Playing {
+            if g.balls[i].is_solid() {
                 for j in 0..i {
-                    if g.balls[j].state is .Playing { g.touch(i, j, radius) }
+                    if g.balls[j].is_solid() { g.touch(i, j, radius) }
                 }
             }
         }
@@ -420,11 +454,19 @@ fn Game.travel(mut g: Game, radius: f32, arena: f32) {
     for i in 0..SLOTS {
         let b = g.balls[i]
         if b.used && !(b.state is .Out | .Waiting) {
-            let _ = b.stand(radius, arena)
+            let fall = -b.vy
+            let lands = b.stand(radius, arena) && b.flying && fall >= 0.0 && !(b.state is .Falling)
+            if lands {
+                b.flying = false
+                b.tired = ticks(g.feel[JUMP_REST])
+            }
             g.balls[i] = b
+            if lands { g.tell(LAND, i.to_u32(), NOBODY, (fall / LAND_MOST).min(1.0)) }
         }
     }
 }
+
+fn Ball.is_solid(b: Ball) -> bool { b.state is .Playing | .Protected }
 
 fn Game.touch(mut g: Game, i: u64, j: u64, radius: f32) {
     let dx = g.balls[i].x - g.balls[j].x
@@ -470,6 +512,7 @@ fn Game.finish(mut g: Game, i: u64, radius: f32, arena: f32) {
         b.state = .Falling
         b.left = ticks(FALL_TIME)
         b.dash = 0
+        b.flying = false
         if g.phase is .Play { b.lives = b.lives.saturating_sub(1) }
     }
     b.settle()

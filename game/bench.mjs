@@ -1,6 +1,7 @@
 // Measures web/wasm/game.wasm: time per step, rounds between bots, a fuzz of all exports.
 //   node game/bench.mjs [--rounds 500] [--fuzz SECONDS] [--tune number=value,...]
 //   node game/bench.mjs --svg FILE [--seed 7] [--players 4] [--from 0] [--seconds 5]     paths from above
+//   node game/bench.mjs --duels 1000 [--levels 1,2,3] [--seed 0]     only a scripted player against bots of each level
 // Run game/build.sh first.
 import { readFileSync, writeFileSync } from 'node:fs'
 import { performance } from 'node:perf_hooks'
@@ -31,17 +32,17 @@ const events = (h) => {
   const v = seen.view
   return Array.from({ length: n }, (_, i) => v.slice(i * 8, i * 8 + 8))
 }
-function open(seed, bots) {
+function open(seed, bots, level = 3) {
   const h = x.gm_open(seed)
   for (const [what, value] of tunes) if (!x.gm_tune(h, what, value)) throw new Error(`tune ${what}`)
-  for (let i = 0; i < bots; i++) x.gm_join(h, 1)
+  for (let i = 0; i < bots; i++) x.gm_join(h, level)
   if (bots > 1 && !x.gm_start(h)) throw new Error('no start')
   return h
 }
 
 // One round of bots; `each` sees every step.
-function round(seed, bots, each) {
-  const h = open(seed, bots)
+function round(seed, bots, each, level = 3) {
+  const h = open(seed, bots, level)
   const r = { seconds: 0, winner: -1, falls: 0, pushed: 0, hits: 0, dashes: 0, shrunk: false, over: false }
   for (let step = 0; step < 60 * 400 && !r.over; step++) {
     x.gm_step(h, 1)
@@ -87,9 +88,9 @@ function timing() {
 }
 
 function rounds(count) {
-  console.log('bots  rounds  seconds: 5% median 95%  shrunk  draws  falls by a hit  hits/s  dashes/s/ball  wins by slot %')
-  for (const n of [2, 3, 4, 8, 16]) {
-    const list = Array.from({ length: count }, (_, i) => round(i * 7919 + n, n))
+  console.log('bots level  rounds  seconds: 5% median 95%  shrunk  draws  falls by a hit  hits/s  dashes/s/ball  wins by slot %')
+  for (const [n, level] of [[2, 3], [4, 1], [4, 2], [4, 3], [8, 3], [16, 3]]) {
+    const list = Array.from({ length: count }, (_, i) => round(i * 7919 + n, n, null, level))
     const sum = (f) => list.reduce((s, r) => s + f(r), 0)
     const wins = Array(n).fill(0)
     for (const r of list) if (r.winner >= 0) wins[r.winner]++
@@ -97,10 +98,79 @@ function rounds(count) {
     const s = list.map((r) => r.seconds)
     const total = sum((r) => r.seconds)
     const pc = (v) => `${(100 * v).toFixed(0)}%`
-    console.log(`${String(n).padStart(4)}  ${count}  ${[0.05, 0.5, 0.95].map((q) => quantile(s, q).toFixed(0)).join(' ')}`
+    console.log(`${String(n).padStart(4)} ${level}  ${count}  ${[0.05, 0.5, 0.95].map((q) => quantile(s, q).toFixed(0)).join(' ')}`
       + `  ${pc(sum((r) => r.shrunk ? 1 : 0) / count)}  ${sum((r) => r.winner < 0 ? 1 : 0)}`
       + `  ${pc(sum((r) => r.pushed) / sum((r) => r.falls))}  ${(sum((r) => r.hits) / total).toFixed(1)}`
       + `  ${(sum((r) => r.dashes) / total / n).toFixed(2)}  ${wins.map((w) => (100 * w / count).toFixed(0)).join(' ')}`)
+  }
+}
+
+// A scripted player against bots of one level. It sees everything `delay` seconds late and carries what it saw on by
+// the speed it saw, as people do. 10 times a second it decides: back when it would come near the edge; else to the
+// inner side of the nearest ball and from there against it; a dash when lined up outwards and near. Its thumb is up to
+// 15 degrees off. It never jumps. Slot 0 is the player.
+function person(v, delay, held, miss) {
+  const arena = v[4], r = v[5], mine = v.subarray(16, 32), on = 0.8 * delay
+  const at = (s, t) => [s[4] + s[7] * t, s[6] + s[9] * t]
+  const [x, z] = at(mine, on), [ax, az] = at(mine, on + 0.2), far = Math.hypot(ax, az)
+  const c = Math.cos(miss), n = Math.sin(miss)
+  const go = (dx, dz, dash = 0) => {
+    const l = Math.hypot(dx, dz) || 1
+    return [(dx * c - dz * n) / l, (dx * n + dz * c) / l, dash]
+  }
+  if (far > arena - r) return go(-ax, -az)
+  let best = Infinity, tx = 0, tz = 0
+  for (let s = 32; s < 272; s += 16) {
+    if (v[s + 3] !== 1) continue
+    const [bx, bz] = at(v.subarray(s, s + 16), on), d = Math.hypot(bx - x, bz - z)
+    if (d < best) { best = d; tx = bx; tz = bz }
+  }
+  if (best === Infinity) return far > 0.15 ? go(-ax, -az) : [0, 0, 0]
+  const out = Math.hypot(tx, tz), dx = tx - x, dz = tz - z
+  const ux = out > 0.1 ? tx / out : dx / best, uz = out > 0.1 ? tz / out : dz / best
+  const good = (dx * ux + dz * uz) / (best || 1)
+  if (good > 0.6 && best < 0.5 && mine[14] >= 1 && !held) return go(dx, dz, 1)
+  return good > 0.2 ? go(dx, dz) : go(dx - ux * r * 3, dz - uz * r * 3)
+}
+
+function duel(level, bots, delay, count) {
+  const late = Math.round(delay * 20), from = Number(option('seed', 0)), length = []
+  let wins = 0
+  for (let k = 0; k < count; k++) {
+    const h = x.gm_open((k + from) * 7919 + bots)
+    x.gm_join(h, 0)
+    for (let i = 0; i < bots; i++) x.gm_join(h, level)
+    x.gm_start(h)
+    x.gm_step(h, 180)
+    const past = []
+    let v, held = 0, steps = 0, chance = k + from + 1
+    do {
+      v = view(h).slice()
+      past.push(v)
+      const old = past.length > late && past.shift()
+      if (old && steps % 6 === 0) {
+        chance = (Math.imul(chance, 1664525) + 1013904223) >>> 0
+        const miss = (chance / 2 ** 31 - 1) * Math.PI / 12
+        const [dx, dz, dash] = person(old, delay, held, miss)
+        x.gm_input(h, 0, dx, dz, dash)
+        held = dash
+      }
+      x.gm_step(h, 3)
+      steps += 3
+    } while (v[1] === 2)
+    if (v[3] === 0) wins++
+    length.push(steps / 60)
+    x.gm_close(h)
+  }
+  console.log(`${['', 'easy', 'medium', 'hard'][level].padEnd(6)} ${bots} ${bots > 1 ? 'bots' : 'bot '}, reaction ${delay} s: `
+    + `player wins ${(100 * wins / count).toFixed(0)}% of ${count}, seconds ${[0.05, 0.5, 0.95].map((q) => quantile(length, q).toFixed(0)).join(' ')}`)
+}
+
+function duels(count, levels) {
+  for (const level of levels) {
+    duel(level, 1, 0.25, count)
+    duel(level, 3, 0.25, count)
+    duel(level, 1, 0.1, count)
   }
 }
 
@@ -118,7 +188,7 @@ function fuzz(seconds) {
     const h = rnd(50) ? handles[rnd(handles.length)] : BigInt(rnd(100000)) * 7919n
     calls++
     const what = rnd(100)
-    if (what < 8) x.gm_join(h, rnd(3))
+    if (what < 8) x.gm_join(h, rnd(9) ? rnd(4) : rnd(2 ** 32))
     else if (what < 11) x.gm_leave(h, rnd(3) ? rnd(16) : rnd(2 ** 32))
     else if (what < 15) x.gm_start(h)
     else if (what < 45) x.gm_input(h, rnd(20), number(), number(), rnd(4))
@@ -156,12 +226,12 @@ function same() {
   if (!want.length) throw new Error('no numbers in same_tests.blood')
   for (const [seed, people, bots, sum] of want) {
     const h = x.gm_open(seed)
-    for (let i = 0; i < people + bots; i++) x.gm_join(h, i < people ? 0 : 1)
+    for (let i = 0; i < people + bots; i++) x.gm_join(h, i < people ? 0 : 1 + i % 3)
     x.gm_start(h)
     let c = seed, hash = 2166136261
     for (let k = 0; k < 4000; k++) {
       c = (Math.imul(c, 1664525) + 1013904223) >>> 0
-      if (people) x.gm_input(h, k % people, ((c >>> 8) % 255 - 127) / 127, ((c >>> 16) % 255 - 127) / 127, c >>> 31)
+      if (people) x.gm_input(h, k % people, ((c >>> 8) % 255 - 127) / 127, ((c >>> 16) % 255 - 127) / 127, c >>> 30)
       if (k % 900 === 899) x.gm_start(h)
       x.gm_step(h, 1)
       const n = x.gm_save(h, saved.at, saved.n)
@@ -216,9 +286,11 @@ ${p.marks.join('')}${p.balls.join('')}
 
 if (option('svg')) svg(option('svg'), Number(option('seed', 7)), Number(option('players', 4)),
   Number(option('from', 0)), Number(option('seconds', 5)))
+else if (option('duels')) duels(Number(option('duels')), option('levels', '1,2,3').split(',').map(Number))
 else {
   if (!tunes.length) same()
   timing()
   rounds(Number(option('rounds', 500)))
+  duels(100, [1, 2, 3])
   fuzz(Number(option('fuzz', 15)))
 }

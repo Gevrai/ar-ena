@@ -93,3 +93,14 @@ decided. Never delete an entry; write a new one that replaces it.
   belongs to one player at a time, since it tells the balls apart. The tracker's size is shared the same way as the
   arena's. The walls sink at the start. Several games at once are kept apart by a 4-character code.
 - **Several phones play first through this server**, then phone to phone with the same messages (orchestrator).
+
+## 2026-12-29 — Working on a shared machine (orchestrator)
+- **Heavy jobs take turns**: browser suites, benchmarks, load tests and cold builds run as
+  `flock ~/.local/ar-ena.lock nice <command>`. Several workers testing at once had brought the machine to a load of 45
+  and made tests fail for no other reason.
+
+## 2026-12-29 — Game rules, details (orchestrator, open to the user's veto)
+- **No free place to come back to**: if the platform has become so small that no ball fits beside the others, whoever
+  still waits is out, whatever lives are left. Otherwise a round might never end.
+- **Bot levels, as measured** with a scripted player who reacts in 0.25 s, one-on-one: wins 73% against easy, 47%
+  against medium, 23% against hard. Against three bots: 38, 16 and 5%, where 25% is a fair share.

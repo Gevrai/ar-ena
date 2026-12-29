@@ -37,6 +37,9 @@ draws it from `trk_tag_bits`.
   15 reserved, 16-31 raw `view`.
 - `trk_pose(h, t_ms: f64, mut out: [f32]) -> u32`: the smoothed `view` (16 values) for drawing at that time.
   Returns 0 none, 1 tracker seen recently, 2 predicted from the sensors.
+- `trk_hint(h, what: u32, value: f32)`: 0 delay of the pictures in ms to start from, 1 follow a blurred tracker near its
+  predicted place (camera mode only). `out[15]` is 1 for such a find.
+- `trk_value(h, what: u32) -> f32`: 0 delay in ms, 1 its error, 2 lens (focal length / long side), 3 its error.
 - `trk_place(h, view: [f32], t_ms: f64)`: the player placed the arena by hand; valid until the tracker is seen.
 
 ### Server (HTTPS on port 20030, address 0.0.0.0, folder `web/` at `/`)
@@ -139,3 +142,11 @@ From the server:
 
 Rules of a room: up to 16 balls, bots make room for people. Who joins during a round watches until the next one. A lost
 connection keeps its place for 20 s, without input. An empty room is closed after 60 s.
+
+## Camera mode after the findings, 2026-12-29
+Same recordings, one phone; none was fully held out. Errors in px with the tracker hidden for 3 pictures, 95%:
+turning 19 -> 2.3 left/right and 16 -> 1.3 up/down; sideways 34 -> 6.5; out of view and back 71 -> 14. Found: 80 ->
+162 of 162, 185 -> 255 of 255, 32 -> 88 of 156. Weak: hidden for 6 pictures or more during quick reversals; a still
+arena trembles slightly more. The old up/down lag was real: the tilt ran about 50 ms ahead of the picture.
+**Following details on the table** looks worthwhile there: 48 to 78 usable corners between pictures (median), but only
+4 to 15 in the worst tenth. Planned after playing together.

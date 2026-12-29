@@ -1,0 +1,238 @@
+namespace track
+
+/// The tracker as it must look now, smeared by the camera's movement while the shutter was open, compared with the
+/// picture as a whole. Finds it where no edge can be measured any more, but only near the place where it must be.
+@derive(Copy)
+pub struct Smeared {
+    ok: bool
+    /// From the expected centre to the found one, pixels.
+    shift: math.DVec2
+    /// Size found, as a share of the expected one.
+    size: f64
+    /// 1 when the picture is exactly as expected apart from brightness and contrast, 0 when it has nothing to do with it.
+    score: f64
+    contrast: f64
+}
+
+const NO_SMEAR: Smeared = Smeared { ok: false, shift: math.DVec2.ZERO, size: 1.0, score: 0.0, contrast: 0.0 }
+
+/// Points per side, half a module apart, on the tracker with its white margin.
+const DOTS: u64 = 16
+/// Times the shutter may have been open, ms.
+const SHUTTERS: [f64; 5] = [0.0, 10.0, 20.0, 33.0, 50.0]
+
+/// What the points should look like: `v` has mean 0 and square sum 1 under the weights `w`.
+@derive(Copy)
+struct Look {
+    v: [f64; 256]
+    w: [f64; 256]
+    sum: f64
+}
+
+fn code_at(bits: u32, x: f64, y: f64) -> f64 {
+    let out = x.abs().max(y.abs())
+    if out > 3.0 { return 1.0 }
+    if out > 2.0 { return 0.0 }
+    let cell = std.num.min((y + 2.0).to_u32(), 3) * 4 + std.num.min((x + 2.0).to_u32(), 3)
+    if (bits >> (15 - cell)) & 1 == 1 { 1.0 } else { 0.0 }
+}
+
+/// `move_x`, `move_y`: the smear in modules. What lies beyond the margin is unknown and doesn't count.
+fn Look.fill(mut l: Look, bits: u32, move_x: f64, move_y: f64) {
+    let sw = 0.0f64
+    let sv = 0.0f64
+    for i in 0u64..256 {
+        let x = ((i & 15).to_f64() - 7.5) * 0.5
+        let y = ((i >> 4).to_f64() - 7.5) * 0.5
+        let sum = 0.0f64
+        let n = 0.0f64
+        for k in 0u32..9 {
+            let f = (k.to_f64() - 4.0) / 9.0
+            let px = x + move_x * f
+            let py = y + move_y * f
+            if px.abs().max(py.abs()) < 4.0 {
+                sum += code_at(bits, px, py)
+                n += 1.0
+            }
+        }
+        l.v[i] = if n > 0.0 { sum / n } else { 0.0 }
+        l.w[i] = (n / 9.0) * (n / 9.0)
+        sw += l.w[i]
+        sv += l.w[i] * l.v[i]
+    }
+    let mean = sv / sw
+    let power = 0.0f64
+    for i in 0u64..256 {
+        l.v[i] -= mean
+        power += l.w[i] * l.v[i] * l.v[i]
+    }
+    let k = 1.0 / power.max(1e-9).sqrt()
+    for i in 0u64..256 {
+        l.v[i] = l.v[i] * k * l.w[i]
+    }
+    l.sum = k
+}
+
+/// How well the brightness `g` of every `step`-th point in both directions follows `l`; also the contrast it shows.
+fn Look.score(l: Look, g: [f64; 256], step: u64) -> (f64, f64) {
+    let sw = 0.0f64
+    let s = 0.0f64
+    let ss = 0.0f64
+    let sv = 0.0f64
+    let svv = 0.0f64
+    let vg = 0.0f64
+    let y = step - 1
+    while y < DOTS {
+        let x = step - 1
+        while x < DOTS {
+            let i = y * DOTS + x
+            let w = l.w[i]
+            let v = l.v[i]
+            let a = g[i]
+            sw += w
+            s += w * a
+            ss += w * a * a
+            vg += v * a
+            sv += v
+            if w > 0.0 { svv += v * v / w }
+            x += step
+        }
+        y += step
+    }
+    if !(sw > 4.0) { return (0.0, 0.0) }
+    let cov = vg - sv * s / sw
+    let power = (ss - s * s / sw).max(1e-6)
+    let own = (svv - sv * sv / sw).max(1e-9)
+    (cov / (power * own).sqrt(), cov / own * l.sum)
+}
+
+const SIZE_STEP: f64 = 0.08
+
+struct Dots {
+    x: [f64; 256]
+    y: [f64; 256]
+}
+
+/// Looks for the tracker seen from `pose`, moving by `speed` (pixels per ms) in the picture, up to `reach` pixels away.
+pub fn find_smeared(
+    gray: [u8], w: u64, h: u64, lens: Lens, pose: Pose, bits: u32, speed: math.DVec2, reach: f64,
+) -> Smeared {
+    let c = lens.project(pose.t)
+    let d = Dots { x: [0.0; 256], y: [0.0; 256] }
+    for i in 0u64..256 {
+        let x = ((i & 15).to_f64() - 7.5) * 0.5 * lens.module
+        let z = ((i >> 4).to_f64() - 7.5) * 0.5 * lens.module
+        let p = pose.q.mul_vec3(math.DVec3 { x, y: 0.0, z }).add(pose.t)
+        if !(p.z < 0.0 - 0.01) { return NO_SMEAR }
+        let at = lens.project(p)
+        d.x[i] = at.x
+        d.y[i] = at.y
+    }
+    // One module to the right and down, in pixels.
+    let ax = (d.x[7 * 16 + 9] - d.x[7 * 16 + 5]) * 0.5
+    let ay = (d.y[7 * 16 + 9] - d.y[7 * 16 + 5]) * 0.5
+    let bx = (d.x[9 * 16 + 7] - d.x[5 * 16 + 7]) * 0.5
+    let by = (d.y[9 * 16 + 7] - d.y[5 * 16 + 7]) * 0.5
+    let den = ax * by - ay * bx
+    if !(den.abs() > 1.0) { return NO_SMEAR }
+    let mx = (speed.x * by - speed.y * bx) / den
+    let my = (speed.y * ax - speed.x * ay) / den
+    let fw = w.to_f64()
+    let fh = h.to_f64()
+    let looks: [Look; 5] = [Look { v: [0.0; 256], w: [0.0; 256], sum: 0.0 }; 5]
+    let count: u64 = 0
+    for k in 0u64..5 {
+        let e = SHUTTERS[k]
+        // Smears of less than half a module look alike.
+        if k > 0 && (mx * (e - SHUTTERS[k - 1])).abs().max((my * (e - SHUTTERS[k - 1])).abs()) < 0.15 { break }
+        if (mx * e).abs().max((my * e).abs()) > 6.0 { break }
+        looks[k].fill(bits, mx * e, my * e)
+        count += 1
+    }
+    let g: [f64; 256] = [0.0; 256]
+    let best = 0.0f64
+    let best_k: u64 = 0
+    let best_x = 0.0f64
+    let best_y = 0.0f64
+    let side = (reach / 2.0).to_i32()
+    let tall = (reach * 0.7 / 2.0).to_i32()
+    for iy in 0 - tall..tall + 1 {
+        for ix in 0 - side..side + 1 {
+            let dx = ix.to_f64() * 2.0
+            let dy = iy.to_f64() * 2.0
+            if c.x + dx < 0.0 || c.y + dy < 0.0 || c.x + dx > fw || c.y + dy > fh { continue }
+            let i: u64 = 17
+            while i < 256 {
+                let x = (d.x[i] + dx).max(0.0).min(fw - 1.0).to_u32().to_u64()
+                let y = (d.y[i] + dy).max(0.0).min(fh - 1.0).to_u32().to_u64()
+                g[i] = gray[y * w + x].to_f64()
+                i += if i & 15 == 15 { 18 } else { 2 }
+            }
+            for k in 0..count {
+                let (s, _) = looks[k].score(g, 2)
+                if s > best {
+                    best = s
+                    best_k = k
+                    best_x = dx
+                    best_y = dy
+                }
+            }
+        }
+    }
+    if best < 0.4 { return Smeared { score: best, ..NO_SMEAR } }
+    // All points, pixel by pixel, then between pixels.
+    let tops: [f64; 49] = [0.0; 49]
+    let top = 0.0f64
+    let at: u64 = 24
+    let contrast = 0.0f64
+    for _ in 0u32..4 {
+        top = 0.0
+        for n in 0u64..49 {
+            let dx = best_x + (n % 7).to_f64() - 3.0
+            let dy = best_y + (n / 7).to_f64() - 3.0
+            for i in 0u64..256 {
+                g[i] = sample(gray, w, h, d.x[i] + dx, d.y[i] + dy)
+            }
+            let (s, k) = looks[best_k].score(g, 1)
+            tops[n] = s
+            if s > top {
+                top = s
+                at = n
+                contrast = k
+            }
+        }
+        best_x += (at % 7).to_f64() - 3.0
+        best_y += (at / 7).to_f64() - 3.0
+        if inside(at) { break }
+    }
+    if !inside(at) { return Smeared { score: top, ..NO_SMEAR } }
+    let fine_x = peak(tops[at - 1], top, tops[at + 1])
+    let fine_y = peak(tops[at - 7], top, tops[at + 7])
+    let shift = math.DVec2 { x: best_x + fine_x, y: best_y + fine_y }
+    // The same a little smaller and larger.
+    let sizes: [f64; 3] = [0.0; 3]
+    for n in 0u64..3 {
+        let k = 1.0 + (n.to_f64() - 1.0) * SIZE_STEP
+        for i in 0u64..256 {
+            g[i] = sample(gray, w, h, c.x + (d.x[i] - c.x) * k + shift.x, c.y + (d.y[i] - c.y) * k + shift.y)
+        }
+        let (s, _) = looks[best_k].score(g, 1)
+        sizes[n] = s
+    }
+    Smeared {
+        ok: true,
+        shift,
+        size: 1.0 + SIZE_STEP * peak(sizes[0], sizes[1], sizes[2]),
+        score: top,
+        contrast,
+    }
+}
+
+/// Not at the edge of a 7x7 table.
+fn inside(n: u64) -> bool { n % 7 > 0 && n % 7 < 6 && n > 6 && n < 42 }
+
+/// Where between -1 and 1 the top of a parabola through three values lies.
+fn peak(a: f64, b: f64, c: f64) -> f64 {
+    let bend = a + c - 2.0 * b
+    if bend < 0.0 { (0.5 * (a - c) / bend).max(0.0 - 0.5).min(0.5) } else { 0.0 }
+}

@@ -2,6 +2,8 @@
 import { projection, coverWindow, rayOf, handView, mul, rotY, rotZ } from './mat.js';
 import { Background, GreyReader, greySize } from './gpu.js';
 import { screenAngle } from './motion.js';
+import { DELAY, SMEARED } from './core.js';
+import * as net from './net.js';
 
 const REASONS = {
   NotAllowedError: 'The camera is not allowed for this page. Allow it in the browser’s site settings, then try again.',
@@ -17,6 +19,7 @@ export class CameraView {
   constructor(host) {
     this.host = host;
     this.mode = 'camera';
+    this.looks = this.smeared = 0;
     this.up = [0, 0.7, 0.7]; // until the motion sensors speak: the phone held at a slant
   }
 
@@ -126,10 +129,25 @@ export class CameraView {
     if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(go); else requestAnimationFrame(t => go(t));
   }
 
+  // The tracker finds out how late this device's pictures are; it is remembered for the next start.
+  learn(core) {
+    if (core !== this.taught) {
+      this.taught = core;
+      this.late = net.load('delay', null);
+      if (typeof this.late === 'number') core.hint(DELAY, this.late);
+      core.hint(SMEARED, 1);
+      this.count = 0;
+    }
+    if (++this.count % 100) return;
+    const d = core.delay();
+    if (d !== null && (this.late === null || Math.abs(d - this.late) >= 1)) { this.late = d; net.save('delay', d); }
+  }
+
   frame(now, meta) {
     const host = this.host, { gl, canvas, video, core } = host;
     this.lastFrame = performance.now();
     if (!core) return; // being loaded again after a fault
+    this.learn(core);
     // The moment the camera took this picture, where the browser tells; it must match the sensors' clock.
     const taken = meta && meta.captureTime, t0 = performance.now();
     let t = taken && t0 - taken >= 0 && t0 - taken < 500 ? taken : now;
@@ -153,6 +171,8 @@ export class CameraView {
     const t1 = performance.now(), { found, out } = core.frame(w, h, k, host.tag(), t);
     const t2 = performance.now();
     host.sizer.add(t2 - t0, Math.max(vw, vh), t2);
+    this.looks++;
+    if (found && out[15] > 0) this.smeared++;
     host.onDetect(found, out, t2 - t1, t1 - t0, t, w, h, k);
 
     const { state, view } = core.pose(t);
@@ -164,6 +184,13 @@ export class CameraView {
     gl.clear(gl.DEPTH_BUFFER_BIT);
     this.bg.draw(win, w, h, canvas.width, canvas.height);
     host.onFrame({ state, view, projection: proj, strength: state === 2 ? 0.6 : 1, t });
+  }
+
+  // Once a second, for the measurements: the delay found, and the share of pictures with the tracker found though blurred.
+  metrics() {
+    const m = { delay_ms: this.taught && this.taught.delay() || undefined, smeared_ratio: this.looks ? this.smeared / this.looks : undefined };
+    this.looks = this.smeared = 0;
+    return m;
   }
 
   // Motion samples, for "up" when placing by hand.

@@ -221,8 +221,10 @@ function drawn() {
         const a = look(t - 1), b = look(t + 1)
         const rel = (r, c) => a[r] * b[c] + a[4 + r] * b[4 + c] + a[8 + r] * b[8 + c] // camera at t+1 to camera at t-1
         const rate = [rel(2, 1) - rel(1, 2), rel(0, 2) - rel(2, 0), rel(1, 0) - rel(0, 1)].map((x) => x / 2 / 0.002 + random(-0.02, 0.02))
-        const up = look(t)
-        track.e.trk_imu(h, t, ...rate, ...[4, 5, 6].map((k) => up[k] * 9.81 + random(-0.4, 0.4)))
+        // Gravity and the hand's own acceleration, from three places of the camera.
+        const m = look(t), [p, q, r] = [look(t - 20), m, look(t + 20)].map(eye)
+        const push = [0, 1, 2].map((k) => (p[k] + r[k] - 2 * q[k]) / 0.0004 + (k === 1 ? 9.81 : 0))
+        track.e.trk_imu(h, t, ...rate, ...[0, 1, 2].map((k) => m[k] * push[0] + m[4 + k] * push[1] + m[8 + k] * push[2] + random(-0.4, 0.4)))
       }
       if (i % 2) continue
       render({ ...l, move: Math.max(l.move ?? 0, 1.5) }, path(t), 1, 6)

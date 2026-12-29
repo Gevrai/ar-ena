@@ -15,7 +15,8 @@ pub const NOBODY: u32 = 16
 @derive(Copy)
 pub struct Ball {
     pub used: bool = false
-    pub bot: bool = false
+    /// 0 a person, else how well the bot plays: 1 to 3.
+    pub level: u32 = 0
     pub state: State = State.Out
     pub lives: u32 = 0
     /// Steps left in the state.
@@ -30,12 +31,16 @@ pub struct Ball {
     pub qy: f32 = 0.0
     pub qz: f32 = 0.0
     pub qw: f32 = 1.0
-    /// The joystick, and whether the dash button is down.
+    /// The joystick, and which buttons are down.
     pub sx: f32 = 0.0
     pub sz: f32 = 0.0
-    pub held: bool = false
-    /// Steps for which a press of the button is still remembered.
+    pub held: u32 = 0
+    /// Steps for which a press is still remembered, of dash and of jump.
     pub want: u32 = 0
+    pub want_jump: u32 = 0
+    /// In the air after a jump or on the way back; steps until the next jump.
+    pub flying: bool = false
+    pub tired: u32 = 0
     /// Steps left of the dash, and until the next one.
     pub dash: u32 = 0
     pub rest: u32 = 0
@@ -45,6 +50,11 @@ pub struct Ball {
     /// Character of a bot, two bits each: bold, careful, slow, clumsy.
     pub nature: u32 = 0
     pub target: u32 = NOBODY
+    /// What a bot has decided and does in `plan_in` steps; 0 when nothing is planned.
+    pub plan_x: f32 = 0.0
+    pub plan_z: f32 = 0.0
+    pub plan_buttons: u32 = 0
+    pub plan_in: u32 = 0
 }
 
 /// Grids: positions reach to 4, speeds to 8, both in 16 bits.
@@ -59,7 +69,7 @@ const FASTEST: f32 = 5.0
 pub fn near(v: f32, grid: f32) -> f32 { std.f32.floor(v * grid + 0.5) / grid }
 
 /// Towards zero, so that slow balls come to rest.
-fn down(v: f32, grid: f32) -> f32 { (v * grid).to_i32().to_f32() / grid }
+pub fn down(v: f32, grid: f32) -> f32 { (v * grid).to_i32().to_f32() / grid }
 
 fn Ball.limit(mut b: Ball) {
     let speed = length(b.vx, b.vz)
@@ -116,13 +126,29 @@ pub fn Ball.stand(mut b: Ball, radius: f32, arena: f32) -> bool {
     true
 }
 
+/// Below this speed braking fades into normal pushing, so that the push never jumps.
+const SLOW: f32 = 0.15
+
+/// How much stronger the joystick pushes for its angle to the movement: 1 along it, BRAKE against it.
+fn Ball.grip(b: Ball, feel: [f32]) -> f32 {
+    let speed = length(b.vx, b.vz)
+    let size = length(b.sx, b.sz)
+    if speed < 0.0001 || size < 0.0001 { return 1.0 }
+    let cosine = (b.vx * b.sx + b.vz * b.sz) / (speed * size)
+    1.0 + (feel[BRAKE] - 1.0) * (1.0 - cosine) * 0.5 * (speed / SLOW).min(1.0)
+}
+
 /// Joystick, fading and gravity for `dt` seconds, then the move itself and the rolling that belongs to it.
 pub fn Ball.move_on(mut b: Ball, feel: [f32], touching: bool, dt: f32, radius: f32) {
-    if touching && b.dash == 0 {
-        let push = feel[ACCEL] * dt
-        let along = b.vx * b.sx + b.vz * b.sz
-        if along < 0.0 { push *= feel[BRAKE] }
-        let keep = 1.0 / (1.0 + feel[DRAG] * dt)
+    let fade = feel[DRAG] * dt
+    let push = feel[ACCEL] * dt * b.grip(feel)
+    if !touching {
+        // In the air speed only fades as far as the player steers, so jumping doesn't make anybody faster.
+        push *= feel[AIR_CONTROL]
+        fade *= feel[AIR_CONTROL] * length(b.sx, b.sz)
+    }
+    if b.dash == 0 && !(b.state is .Falling) {
+        let keep = 1.0 / (1.0 + fade)
         b.vx = (b.vx + b.sx * push) * keep
         b.vz = (b.vz + b.sz * push) * keep
     }
@@ -162,32 +188,82 @@ pub struct Hit {
     pub first: f32
 }
 
-/// Resolves a contact of two balls: pushes them apart without speeding them up, and exchanges momentum. Balls lie on
-/// one plane, so only the level part counts.
+/// A ball on top of another slides off at least this fast; of the speed of its fall this share goes into sliding.
+const SLIDE: f32 = 0.7
+const FALL_SHARE: f32 = 0.6
+const NO_HIT: Hit = Hit { speed: 0.0, first: 0.0 }
+
+/// Weight of a ball that pushes, and of one that is pushed: a protected ball is hard to push but pushes like others.
+fn Ball.weight(b: Ball, feel: [f32]) -> f32 { if b.dash > 0 { feel[DASH_WEIGHT] } else { 1.0 } }
+
+fn Ball.resistance(b: Ball, feel: [f32]) -> f32 {
+    if b.state is .Protected { feel[HEAVY].max(b.weight(feel)) } else { b.weight(feel) }
+}
+
+/// Resolves a contact of two balls: pushes them apart without speeding them up, and exchanges momentum. All pushes are
+/// level. A ball that lands on another stops falling and slides off.
 pub fn meet(mut a: Ball, mut b: Ball, radius: f32, feel: [f32]) -> Hit {
     let dx = b.x - a.x
     let dz = b.z - a.z
     let gap = length(dx, dz)
-    if gap >= radius * 2.0 { return Hit { speed: 0.0, first: 0.0 } }
-    let nx = if gap > 0.0001 { dx / gap } else { 1.0 }
-    let nz = if gap > 0.0001 { dz / gap } else { 0.0 }
-    let apart = ((radius * 2.0 - gap - 0.0005) * 0.4).max(0.0) * 0.5
-    a.x -= nx * apart
-    a.z -= nz * apart
-    b.x += nx * apart
-    b.z += nz * apart
+    // The level distance at which balls of these heights touch.
+    let rise = b.y - a.y
+    let reach = std.f32.sqrt((radius * radius * 4.0 - rise * rise).max(0.0))
+    if gap >= reach { return NO_HIT }
+    let nx: f32 = 1.0
+    let nz: f32 = 0.0
+    if gap > 0.0001 {
+        nx = dx / gap
+        nz = dz / gap
+    } else {
+        // Exactly above each other: on in the direction they move.
+        let speed = length(b.vx - a.vx, b.vz - a.vz)
+        if speed > 0.01 {
+            nx = (b.vx - a.vx) / speed
+            nz = (b.vz - a.vz) / speed
+        }
+    }
+    let hard_a = a.resistance(feel)
+    let hard_b = b.resistance(feel)
+    let apart = ((reach - gap - 0.0005) * 0.4).max(0.0) / (hard_a + hard_b)
+    a.x -= nx * apart * hard_b
+    a.z -= nz * apart * hard_b
+    b.x += nx * apart * hard_a
+    b.z += nz * apart * hard_a
+
     let from_a = a.vx * nx + a.vz * nz
     let from_b = b.vx * nx + b.vz * nz
-    let closing = from_a - from_b
-    if closing <= 0.0 { return Hit { speed: 0.0, first: 0.0 } }
-    let heavy = feel[DASH_WEIGHT]
-    let wa = if a.dash > 0 { heavy } else { 1.0 }
-    let wb = if b.dash > 0 { heavy } else { 1.0 }
+    let closing = (from_a - from_b).max(0.0)
     let bounce = if closing > SOFT { feel[BOUNCE] } else { 0.0 }
-    let impulse = (1.0 + bounce) * closing * wa * wb / (wa + wb)
-    a.vx -= nx * impulse / wa
-    a.vz -= nz * impulse / wa
-    b.vx += nx * impulse / wb
-    b.vz += nz * impulse / wb
-    Hit { speed: closing, first: from_a / closing }
+    // Each brings a part of the speed with its own weight, and meets the other's resistance.
+    let part_a = from_a.max(0.0).min(closing)
+    let part_b = closing - part_a
+    let light_a = a.weight(feel)
+    let light_b = b.weight(feel)
+    let by_a = (1.0 + bounce) * part_a * light_a * hard_b / (light_a + hard_b)
+    let by_b = (1.0 + bounce) * part_b * hard_a * light_b / (hard_a + light_b)
+    let change_a = by_a / light_a + by_b / hard_a
+    let change_b = by_a / hard_b + by_b / light_b
+    let hit = Hit { speed: closing, first: if closing > 0.0 { from_a / closing } else { 0.0 } }
+
+    if rise.abs() > radius {
+        let sink = (if rise > 0.0 { a.vy - b.vy } else { b.vy - a.vy }).max(0.0)
+        let off = (from_b + change_b) - (from_a - change_a)
+        let more = ((sink * FALL_SHARE).max(SLIDE) - off).max(0.0) / (hard_a + hard_b)
+        change_a += more * hard_b
+        change_b += more * hard_a
+        if sink > 0.0 {
+            // On a ball that stands, the fall ends; in the air both go on at the same height.
+            let low_flies = if rise > 0.0 { a.flying } else { b.flying }
+            let both = if low_flies { (a.vy + b.vy) * 0.5 } else { 0.0 }
+            a.vy = both
+            b.vy = both
+        }
+        if sink > closing { hit = Hit { speed: sink, first: if rise > 0.0 { 0.0 } else { 1.0 } } }
+    }
+    a.vx -= nx * change_a
+    a.vz -= nz * change_a
+    b.vx += nx * change_b
+    b.vz += nz * change_b
+    hit
 }

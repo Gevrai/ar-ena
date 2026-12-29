@@ -2,6 +2,10 @@
 
 const URL_WASM = new URL('../wasm/track.wasm', import.meta.url);
 
+// Numbers for trk_hint and trk_value. SMEARED as a hint: 1 to follow a tracker blurred by fast moves.
+export const DELAY = 0, SMEARED = 1;
+const DELAY_ERROR = 1;
+
 export class Core {
   static async load() {
     const r = await fetch(URL_WASM);
@@ -17,15 +21,34 @@ export class Core {
     this.viewPtr = this.alloc(16 * 4);
     this.grayPtr = 0;
     this.graySize = 0;
+    this.hints = {};
     this.open();
   }
 
   open() {
     this.h = this.x.trk_open();
     if (!this.h) throw new Error('The tracking part could not start.');
+    for (const what in this.hints) this.hint(+what, this.hints[what]);
   }
 
-  reset() { this.x.trk_close(this.h); this.open(); }
+  // Starts afresh; what was hinted stays, and so does a delay found meanwhile.
+  reset() {
+    const late = this.delay();
+    if (SMEARED in this.hints && late !== null) this.hints[DELAY] = late;
+    this.x.trk_close(this.h);
+    this.open();
+  }
+
+  hint(what, value) {
+    this.hints[what] = value;
+    if (this.x.trk_hint) this.x.trk_hint(this.h, what, value);
+  }
+
+  // How much earlier than its time a picture was taken, in ms, or null while that isn't known to 4 ms.
+  delay() {
+    const x = this.x;
+    return x.trk_value && x.trk_value(this.h, DELAY_ERROR) < 4 ? x.trk_value(this.h, DELAY) : null;
+  }
 
   alloc(n) {
     const p = this.x.blood_alloc(n, 16) >>> 0;
