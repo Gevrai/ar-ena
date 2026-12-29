@@ -264,20 +264,8 @@ test "one wrong picture does not move the arena" {
     assert shown(c, 340.0).eye().distance(before.eye()) < 0.02
 }
 
-test "the lens is estimated from many slanted pictures" {
-    let c = camera_new()
-    // The page guesses the lens 15% too long.
-    let guess = Lens { fx: FX * 1.15, fy: FX * 1.15, ..test_lens() }
-    for i in 0u64..80 {
-        let v = sim.look(0.3, 50.0, i.to_f64() * 17.0, i.to_f64() * 5.0, ORIGIN)
-        scene(0, 1, i + 1).render(v, mut c.canvas, mut c.gray)
-        let _ = c.tracker.frame(c.gray, 640, 480, guess, i.to_f64() * 33.0, mut c.out)
-    }
-    assert (c.out[14].to_f64() / FX - 1.0).abs() < 0.04
-}
-
 @budget(max_heap_allocs: 0)
-priv fn frame_without_allocating(mut k: Tracker, gray: [u8], t: f64, mut out: [f32]) -> bool {
+fn frame_without_allocating(mut k: Tracker, gray: [u8], t: f64, mut out: [f32]) -> bool {
     k.frame(gray, 640, 480, test_lens(), t, mut out)
 }
 

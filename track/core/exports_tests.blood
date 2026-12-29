@@ -13,6 +13,8 @@ test "bad input gives 0 and never stops the program" {
         assert trk_pose(bad, 0.0, mut out) == 0
         trk_imu(bad, 0.0, 0.0, 0.0, 0.0, 0.0, 9.8, 0.0)
         trk_place(bad, out, 0.0)
+        trk_hint(bad, 0, 40.0)
+        assert trk_value(bad, 0) == 0.0
         trk_close(bad)
     }
     // Sizes that don't fit the buffer, are nothing, or are huge.
@@ -30,6 +32,10 @@ test "bad input gives 0 and never stops the program" {
         trk_imu(h, 5.0, x, x, x, x, x, x)
         trk_imu(h, x.to_f64(), 0.0, 0.0, 0.0, 0.0, 9.8, 0.0)
         trk_place(h, [x; 16], 5.0)
+        trk_hint(h, 0, x)
+        trk_hint(h, 1, x)
+        trk_hint(h, 4000000000, x)
+        assert trk_value(h, 0) >= 0.0 - 20.0 && trk_value(h, 0) <= 150.0 && trk_value(h, 99) == 0.0
         trk_place(h, out, x.to_f64())
         assert trk_pose(h, x.to_f64(), mut out) == 0
     }

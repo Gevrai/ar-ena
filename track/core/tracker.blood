@@ -18,10 +18,13 @@ pub struct Tracker {
     sums: Vec<u32>
     outline: Outline
     marks: Vec<Mark>
-    focal: Focal
     frames: u64
     grain: u32
     last_id: u32
+    /// Contrast at the last clear sight.
+    contrast: f64
+    /// Whether a smeared tracker is good enough; the page asks for it.
+    smears: bool
 }
 
 fn Level.new() -> Level { Level { gray: [], dark: [], w: 0, h: 0 } }
@@ -44,60 +47,12 @@ pub fn Tracker.new() -> Tracker {
         sums: [],
         outline: Outline.new(),
         marks: Vec.with_capacity<Mark>(256),
-        focal: Focal {},
         frames: 0,
         grain: 0,
         last_id: 0,
+        contrast: 0.0,
+        smears: false,
     }
-}
-
-/// Estimates the lens from how the square is distorted; needs a large, slanted tracker over many pictures.
-@derive(Copy)
-pub struct Focal {
-    aa: f64 = 0.0
-    ab: f64 = 0.0
-    bb: f64 = 0.0
-    n: f64 = 0.0
-}
-
-pub fn Focal.add(mut f: Focal, m: Homography, cx: f64, cy: f64, scale: f64) {
-    // Columns of the map, centred on the picture's middle: they must be equally long and at right angles once the
-    // first two rows are divided by the focal length. `scale` keeps the numbers near 1.
-    let ax = (m.a - cx * m.g) / scale
-    let ay = (m.d - cy * m.g) / scale
-    let bx = (m.b - cx * m.h) / scale
-    let by = (m.e - cy * m.h) / scale
-    let size = ax * ax + ay * ay + bx * bx + by * by
-    if !(size > 0.0) { return }
-    let rows: [f64; 4] = [
-        (ax * ax + ay * ay - bx * bx - by * by) / size,
-        (m.g * m.g - m.h * m.h) / size,
-        2.0 * (ax * bx + ay * by) / size,
-        2.0 * m.g * m.h / size,
-    ]
-    // Old pictures count less and less.
-    let keep = 0.995f64
-    f.aa = f.aa * keep
-    f.ab = f.ab * keep
-    f.bb = f.bb * keep
-    f.n = f.n * keep + 1.0
-    for i in 0u64..2 {
-        f.aa += rows[i * 2] * rows[i * 2]
-        f.ab += rows[i * 2] * rows[i * 2 + 1]
-        f.bb += rows[i * 2 + 1] * rows[i * 2 + 1]
-    }
-}
-
-/// The focal length in pixels, or 0 while it isn't known to about 3%.
-pub fn Focal.value(f: Focal, scale: f64) -> f64 {
-    if f.n < 30.0 || !(f.aa > 0.0) { return 0.0 }
-    let q = 0.0 - f.ab / f.aa
-    if !(q > 0.0) { return 0.0 }
-    let rest = (f.bb + q * f.ab).max(0.0) / (2.0 * f.n)
-    // Errors of neighbouring pictures are alike, so count only a tenth of them.
-    let sigma = (rest * 10.0 / f.aa).sqrt()
-    if sigma > 0.06 * q { return 0.0 }
-    scale / q.sqrt()
 }
 
 /// What a square turned out to be.
@@ -249,14 +204,53 @@ fn Tracker.find_near(
     k.search_level(gray, w, h, false, r, floor, mut looked)
 }
 
+/// Score a smeared tracker needs; other things near it reached 0.53 at most in real pictures.
+const MATCH_SMEARED: f64 = 0.6
+/// Worth of its size against its direction to one pixel: known to 6%.
+const SIZE_WORTH: f64 = 300.0
+
+/// Looks for a smeared tracker near its expected place and takes what it says about the direction.
+fn Tracker.take_smeared(mut k: Tracker, gray: [u8], w: u64, h: u64, lens: Lens, t: f64, mut out: [f32]) -> bool {
+    if !k.smears || !k.smooth.may_follow(t) { return false }
+    let own = k.smooth.lens(lens, std.num.max(w, h).to_f64())
+    let pose = k.smooth.carried(k.motions, t)
+    let speed = k.smooth.sweep(k.motions, t, own)
+    let c = own.project(pose.t)
+    if !(pose.t.z < 0.0 - 0.05 && c.x > 0.0 && c.y > 0.0 && c.x < w.to_f64() && c.y < h.to_f64()) { return false }
+    let gap = t - k.smooth.seen
+    let reach = (10.0 + 0.12 * gap + 0.2 * speed.length() * gap).min(48.0)
+    let f = find_smeared(gray, w, h, own, pose, tag_bits(k.last_id), speed, reach)
+    if !f.ok || f.score < MATCH_SMEARED || f.contrast < k.contrast * 0.35 || f.contrast > k.contrast * 2.0 { return false }
+    let at = c.add(f.shift)
+    let z = pose.t.z / f.size
+    let seen = Pose { q: pose.q, t: math.DVec3 { x: (own.cx - at.x) * z / own.fx, y: (at.y - own.cy) * z / own.fy, z } }
+    let given = k.smooth.as_given(seen)
+    let .Some(q) = lens.corners(given) else { return false }
+    if !q.is_inside(w.to_f64(), h.to_f64()) { return false }
+    k.smooth.measure(k.motions, t, own.direction(seen, SIZE_WORTH), 1, 1.0, false)
+    out[0] = k.last_id.to_f32()
+    for i in 0u64..4 {
+        let p = q.corner(i)
+        out[1 + i * 2] = p.x.to_f32()
+        out[2 + i * 2] = p.y.to_f32()
+    }
+    out[9] = 1.0
+    out[12] = f.contrast.to_f32()
+    out[15] = 1.0
+    given.write(mut out[16..32])
+    true
+}
+
 fn Tracker.find(
-    mut k: Tracker, gray: [u8], w: u64, h: u64, lens: Lens, t: f64, light: Light, mut looked: u32,
+    mut k: Tracker, gray: [u8], w: u64, h: u64, lens: Lens, t: f64, light: Light, mut looked: u32, mut out: [f32],
 ) -> Found {
     let floor = (light.high * 45 / 100).to_u8()
     // First near its last place, if it was seen a moment ago.
-    if k.smooth.state(t) == 1 && lens.corners(k.smooth.predict(k.motions, t)) is .Some(q) {
+    let near = k.smooth.state(t) == 1 || k.smears && k.smooth.may_follow(t)
+    if near && lens.corners(k.smooth.predict(k.motions, t)) is .Some(q) {
         let f = k.find_near(gray, w, h, q, floor, mut looked)
         if f.ok { return f }
+        if k.take_smeared(gray, w, h, lens, t, mut out) { return f }
     }
     // Then everywhere, from coarse to fine: the small pictures cost little and hold less noise.
     let f = k.search_level(gray, w, h, true, whole(k.half.w, k.half.h), floor, mut looked)
@@ -275,16 +269,16 @@ fn Tracker.find(
     // The full picture costs most. In a dark room only the bright part matters.
     let b = light.bright
     let pad: u64 = 24
-    let near = Rect {
+    let lit = Rect {
         x0: std.num.max(b.x0, pad) - pad,
         y0: std.num.max(b.y0, pad) - pad,
         x1: std.num.min(b.x1 + pad, w),
         y1: std.num.min(b.y1 + pad, h),
     }
-    if near.x1 > near.x0 && near.y1 > near.y0 && (near.x1 - near.x0) * (near.y1 - near.y0) < 110000 {
-        f = k.search_level(gray, w, h, false, near, floor, mut looked)
+    if lit.x1 > lit.x0 && lit.y1 > lit.y0 && (lit.x1 - lit.x0) * (lit.y1 - lit.y0) < 110000 {
+        f = k.search_level(gray, w, h, false, lit, floor, mut looked)
         if f.ok { return f }
-        return k.search_level(gray, w, h, false, near, 0, mut looked)
+        return k.search_level(gray, w, h, false, lit, 0, mut looked)
     }
     // Otherwise the two ways to look at it take turns, and a large picture is searched in three overlapping bands.
     let way = if k.frames % 2 == 1 { 0u8 } else { floor }
@@ -319,12 +313,11 @@ pub fn Tracker.frame(mut k: Tracker, gray: [u8], w: u64, h: u64, lens: Lens, t: 
     out[10] = light.mean.to_f32()
     out[11] = light.full.to_f32()
     let looked: u32 = 0
-    let f = k.find(gray, w, h, lens, t, light, mut looked)
+    let f = k.find(gray, w, h, lens, t, light, mut looked, mut out)
     out[13] = looked.to_f32()
-    let scale = w.to_f64()
-    out[14] = k.focal.value(scale).to_f32()
-    if !f.ok { return false }
-    let size = f.quad.area().sqrt()
+    let long = std.num.max(w, h).to_f64()
+    out[14] = (k.smooth.known_lens() * long).to_f32()
+    if !f.ok { return out[15] > 0.0 }
     let module = f.quad.shortest_side() / 6.0
     collect_marks(gray, w, h, f.map, tag_bits(f.reading.id), module, mut k.marks)
     let up = Up { dir: math.DVec3.Y, weight: 0.0 }
@@ -341,9 +334,12 @@ pub fn Tracker.frame(mut k: Tracker, gray: [u8], w: u64, h: u64, lens: Lens, t: 
     // A tracker is never seen from below, and seldom from more than five metres.
     let above = fit.pose.eye().y
     if !(above > 0.0) || fit.pose.t.length() > 5.0 { return false }
-    if size > 60.0 { k.focal.add(f.map, lens.cx, lens.cy, scale) }
     k.last_id = f.reading.id
-    k.smooth.measure(k.motions, t, fit.pose, size, lens.fx)
+    k.contrast = f.reading.contrast
+    let own = k.smooth.lens(lens, long)
+    let there = fit.pose
+    there.t.z = there.t.z * own.fx / lens.fx
+    k.smooth.measure(k.motions, t, weigh(own, k.marks, there, fit.spread), k.marks.len(), fit.error, true)
     out[0] = f.reading.id.to_f32()
     for i in 0u64..4 {
         let p = f.quad.corner(i)
@@ -352,7 +348,7 @@ pub fn Tracker.frame(mut k: Tracker, gray: [u8], w: u64, h: u64, lens: Lens, t: 
     }
     out[9] = fit.error.to_f32()
     out[12] = f.reading.contrast.to_f32()
-    out[14] = k.focal.value(scale).to_f32()
+    out[14] = (k.smooth.known_lens() * long).to_f32()
     fit.pose.write(mut out[16..32])
     true
 }
@@ -370,5 +366,26 @@ pub fn Tracker.pose(k: Tracker, t: f64, mut out: [f32]) -> u32 {
 pub fn Tracker.place(mut k: Tracker, view: [f32], t: f64) {
     if !std.f64.is_finite(t) { return }
     let .Some(p) = Pose.read(view) else { return }
-    k.smooth.place(k.motions, t, p)
+    k.smooth.place(t, p)
+}
+
+/// What the page knows from before or wants, see `trk_hint` in docs/plan.md.
+pub fn Tracker.hint(mut k: Tracker, what: u32, value: f64) {
+    if !std.f64.is_finite(value) { return }
+    match what {
+        0 => k.smooth.know_delay(value)
+        1 => k.smears = value > 0.0
+        _ => {}
+    }
+}
+
+/// What was found out while running, see `trk_value` in docs/plan.md.
+pub fn Tracker.value(k: Tracker, what: u32) -> f64 {
+    match what {
+        0 => k.smooth.delay
+        1 => k.smooth.doubt.sigma(DELAY) * 1000.0
+        2 => k.smooth.focal
+        3 => k.smooth.doubt.sigma(LENS)
+        _ => 0.0
+    }
 }

@@ -1,0 +1,303 @@
+namespace track
+
+/// The unknowns that are estimated together: turn of the camera (camera axes) 0-2, its place 3-5 and speed 6-8 (table
+/// axes), the pull of gravity 9-11, the delay of the picture 12, the lens 13. Metres, seconds, radians.
+const N: u64 = 14
+const NN: u64 = 196
+const DELAY: u64 = 12
+const LENS: u64 = 13
+
+/// How uncertain the unknowns are, and how their errors belong together.
+struct Doubt {
+    p: [f64; 196]
+}
+
+fn Doubt.new() -> Doubt { Doubt { p: [0.0; 196] } }
+
+fn Doubt.sigma(d: Doubt, i: u64) -> f64 { d.p[i * N + i].max(0.0).sqrt() }
+
+/// Forgets what unknown `i` has to do with the others and gives it a new uncertainty.
+fn Doubt.set(mut d: Doubt, i: u64, sigma: f64) {
+    for k in 0..N {
+        d.p[i * N + k] = 0.0
+        d.p[k * N + i] = 0.0
+    }
+    d.p[i * N + i] = sigma * sigma
+}
+
+fn Doubt.add(mut d: Doubt, i: u64, variance: f64) { d.p[i * N + i] += variance }
+
+/// Makes the first `count` unknowns more uncertain by the factor `k`.
+fn Doubt.widen(mut d: Doubt, count: u64, k: f64) {
+    for i in 0..count {
+        for j in 0..N {
+            d.p[i * N + j] = d.p[i * N + j] * k
+            d.p[j * N + i] = d.p[j * N + i] * k
+        }
+    }
+}
+
+/// Row `i` becomes row `i` plus `k` times row `j`, for rows and columns alike: unknown `i` moves along with `j`.
+fn Doubt.mix(mut d: Doubt, i: u64, j: u64, k: f64) {
+    for c in 0..N {
+        d.p[i * N + c] += k * d.p[j * N + c]
+    }
+    for r in 0..N {
+        d.p[r * N + i] += k * d.p[r * N + j]
+    }
+}
+
+/// Carries the uncertainty over `dt` seconds. `q` turns table into camera axes, `rate` and `acc` are the sensors'.
+fn Doubt.carry(mut d: Doubt, q: math.DQuat, rate: math.DVec3, acc: math.DVec3, dt: f64) {
+    // Backwards through the chain, so that every line still sees the old values it needs: place, speed, turn.
+    for i in 0u64..3 {
+        d.mix(3 + i, 6 + i, dt)
+    }
+    let back = q.conjugate()
+    // A turn error `v` changes the acceleration in table axes by back * (acc x v).
+    let x = back.mul_vec3(math.DVec3 { x: 0.0, y: acc.z, z: 0.0 - acc.y }).scale(dt)
+    let y = back.mul_vec3(math.DVec3 { x: 0.0 - acc.z, y: 0.0, z: acc.x }).scale(dt)
+    let z = back.mul_vec3(math.DVec3 { x: acc.y, y: 0.0 - acc.x, z: 0.0 }).scale(dt)
+    let cols: [math.DVec3; 3] = [x, y, z]
+    for j in 0u64..3 {
+        d.mix(6, j, cols[j].x)
+        d.mix(7, j, cols[j].y)
+        d.mix(8, j, cols[j].z)
+        d.mix(6 + j, 9 + j, 0.0 - dt)
+    }
+    // The axes turn with the camera.
+    let r = math.DMat3.from_quat(quat_of(rate.scale(0.0 - dt)))
+    let m: [math.DVec3; 3] = [r.x_axis, r.y_axis, r.z_axis]
+    for k in 0..N {
+        let v = math.DVec3 { x: d.p[k], y: d.p[N + k], z: d.p[2 * N + k] }
+        let w = m[0].scale(v.x).add(m[1].scale(v.y)).add(m[2].scale(v.z))
+        d.p[k] = w.x
+        d.p[N + k] = w.y
+        d.p[2 * N + k] = w.z
+    }
+    for k in 0..N {
+        let o = k * N
+        let v = math.DVec3 { x: d.p[o], y: d.p[o + 1], z: d.p[o + 2] }
+        let w = m[0].scale(v.x).add(m[1].scale(v.y)).add(m[2].scale(v.z))
+        d.p[o] = w.x
+        d.p[o + 1] = w.y
+        d.p[o + 2] = w.z
+    }
+}
+
+/// What a picture says about turn, shift and lens (as a logarithm) around a pose: least squares, `a` times change = `b`.
+@derive(Copy)
+pub struct Sight {
+    pose: Pose
+    a: [f64; 49]
+    b: [f64; 7]
+}
+
+/// Leaves only the share `keep` of what the marks say about a change along `d`; all they say about the rest stays.
+fn Sight.weaken(s: Sight, d: [f64; 7], keep: f64) -> Sight {
+    let v: [f64; 7] = [0.0; 7]
+    let all = 0.0f64
+    let along = 0.0f64
+    for i in 0u64..7 {
+        for j in 0u64..7 {
+            v[i] += s.a[i * 7 + j] * d[j]
+        }
+        all += v[i] * d[i]
+        along += s.b[i] * d[i]
+    }
+    if !(all > 1e-9) { return s }
+    let k = (1.0 - keep) / all
+    let r = s
+    for i in 0u64..7 {
+        for j in 0u64..7 {
+            r.a[i * 7 + j] = r.a[i * 7 + j] - v[i] * v[j] * k
+        }
+        r.b[i] = r.b[i] - v[i] * along * k
+    }
+    r
+}
+
+/// The marks' errors are alike, from mark to mark and from picture to picture, so they know less than they seem to.
+/// A longer lens from further away shows the same square with less perspective, a pixel or two on a small one: hardly
+/// anything of that counts, `perspective`. Of the distance alone the share `depth` counts, or it trembles.
+fn Sight.humbled(s: Sight, perspective: f64, depth: f64) -> Sight {
+    let t = s.pose.t
+    let r = s.weaken([0.0, 0.0, 0.0, 0.0, 0.0, t.z, 1.0], perspective)
+    r.weaken([0.0, 0.0, 0.0, t.x, t.y, t.z, 0.0], depth)
+}
+
+fn Sight.scaled(s: Sight, k: f64) -> Sight {
+    let r = s
+    for i in 0u64..49 {
+        r.a[i] = r.a[i] * k
+    }
+    for i in 0u64..7 {
+        r.b[i] = r.b[i] * k
+    }
+    r
+}
+
+/// Solves `m * x = v` for 15 right sides at once, `m` any 7x7 matrix; `v` becomes `x`.
+fn solve_all(mut m: [f64; 49], mut v: [f64; 105]) -> bool {
+    for j in 0u64..7 {
+        let top = j
+        for i in j + 1..7 {
+            if m[i * 7 + j].abs() > m[top * 7 + j].abs() { top = i }
+        }
+        let d = m[top * 7 + j]
+        if !(d.abs() > 1e-12) { return false }
+        for k in 0u64..7 {
+            let t = m[top * 7 + k]
+            m[top * 7 + k] = m[j * 7 + k]
+            m[j * 7 + k] = t / d
+        }
+        for k in 0u64..15 {
+            let t = v[top * 15 + k]
+            v[top * 15 + k] = v[j * 15 + k]
+            v[j * 15 + k] = t / d
+        }
+        for i in 0u64..7 {
+            if i == j { continue }
+            let f = m[i * 7 + j]
+            if f == 0.0 { continue }
+            for k in j..7 {
+                m[i * 7 + k] -= f * m[j * 7 + k]
+            }
+            for k in 0u64..15 {
+                v[i * 15 + k] -= f * v[j * 15 + k]
+            }
+        }
+    }
+    true
+}
+
+/// How the seven measured things depend on the unknowns: `z` = J * unknowns.
+struct Link {
+    j: [f64; 98]
+}
+
+/// `at` is the pose the unknowns say now, `speed` and `rate` how it moves.
+fn Link.of(at: Pose, speed: math.DVec3, rate: math.DVec3) -> Link {
+    let l = Link { j: [0.0; 98] }
+    for i in 0u64..3 {
+        l.j[i * N + i] = 1.0
+    }
+    // Shift = turn x t - q * place.
+    let t = at.t
+    l.j[3 * N + 1] = t.z
+    l.j[3 * N + 2] = 0.0 - t.y
+    l.j[4 * N] = 0.0 - t.z
+    l.j[4 * N + 2] = t.x
+    l.j[5 * N] = t.y
+    l.j[5 * N + 1] = 0.0 - t.x
+    let r = math.DMat3.from_quat(at.q)
+    let cols: [math.DVec3; 3] = [r.x_axis, r.y_axis, r.z_axis]
+    for k in 0u64..3 {
+        l.j[3 * N + 3 + k] = 0.0 - cols[k].x
+        l.j[4 * N + 3 + k] = 0.0 - cols[k].y
+        l.j[5 * N + 3 + k] = 0.0 - cols[k].z
+    }
+    // A longer delay means an earlier moment.
+    let w = rate.cross(t).add(at.q.mul_vec3(speed))
+    l.j[DELAY] = rate.x
+    l.j[N + DELAY] = rate.y
+    l.j[2 * N + DELAY] = rate.z
+    l.j[3 * N + DELAY] = w.x
+    l.j[4 * N + DELAY] = w.y
+    l.j[5 * N + DELAY] = w.z
+    l.j[6 * N + LENS] = 1.0
+    l
+}
+
+/// The change of the unknowns after a picture, and how surprising it was (1: as expected).
+@derive(Copy)
+struct Change {
+    x: [f64; 14]
+    surprise: f64
+}
+
+/// Brings in what the picture says. `off` is how far the unknowns' pose is from the pose in `s`. Without `keep` only
+/// tells the surprise.
+fn Doubt.learn(mut d: Doubt, l: Link, s: Sight, off: [f64; 7], keep: bool) -> Option<Change> {
+    // pj = P * J', 14 x 7.
+    let pj: [f64; 98] = [0.0; 98]
+    for i in 0..N {
+        for c in 0u64..7 {
+            let sum = 0.0f64
+            for k in 0..N {
+                sum += d.p[i * N + k] * l.j[c * N + k]
+            }
+            pj[i * 7 + c] = sum
+        }
+    }
+    // m = 1 + A J P J'; right sides: A * (J P), then b - A * off.
+    let jpj: [f64; 49] = [0.0; 49]
+    for r in 0u64..7 {
+        for c in 0u64..7 {
+            let sum = 0.0f64
+            for k in 0..N {
+                sum += l.j[r * N + k] * pj[k * 7 + c]
+            }
+            jpj[r * 7 + c] = sum
+        }
+    }
+    let m: [f64; 49] = [0.0; 49]
+    let v: [f64; 105] = [0.0; 105]
+    let g: [f64; 7] = [0.0; 7]
+    for r in 0u64..7 {
+        for c in 0u64..7 {
+            let sum = if r == c { 1.0f64 } else { 0.0 }
+            for k in 0u64..7 {
+                sum += s.a[r * 7 + k] * jpj[k * 7 + c]
+            }
+            m[r * 7 + c] = sum
+        }
+        for c in 0..N {
+            let sum = 0.0f64
+            for k in 0u64..7 {
+                sum += s.a[r * 7 + k] * pj[c * 7 + k]
+            }
+            v[r * 15 + c] = sum
+        }
+        let sum = s.b[r]
+        for k in 0u64..7 {
+            sum -= s.a[r * 7 + k] * off[k]
+        }
+        g[r] = sum
+        v[r * 15 + 14] = sum
+    }
+    if !solve_all(mut m, mut v) { return .None }
+    let c = Change { x: [0.0; 14], surprise: 0.0 }
+    // The measured difference, for the surprise.
+    let a = s.a
+    let y = g
+    for i in 0u64..7 {
+        a[i * 7 + i] = a[i * 7 + i] * 1.000001 + 1e-6
+    }
+    if !solve7(mut a, mut y) { return .None }
+    let sum = 0.0f64
+    for i in 0u64..7 {
+        sum += y[i] * v[i * 15 + 14]
+    }
+    c.surprise = (sum / 6.0).max(0.0)
+    for i in 0..N {
+        let x = 0.0f64
+        for k in 0u64..7 {
+            x += pj[i * 7 + k] * v[k * 15 + 14]
+        }
+        c.x[i] = x
+    }
+    if !keep { return .Some(c) }
+    for i in 0..N {
+        for j in 0..i + 1 {
+            let x = d.p[i * N + j]
+            for k in 0u64..7 {
+                x -= pj[i * 7 + k] * v[k * 15 + j]
+            }
+            d.p[i * N + j] = x
+            d.p[j * N + i] = x
+        }
+        d.p[i * N + i] = d.p[i * N + i].max(1e-14)
+    }
+    .Some(c)
+}
