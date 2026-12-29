@@ -101,20 +101,21 @@ await test('lobby', 'two phones by code and by link: names, skins, sizes, bots a
   await until('and here', async () => (await cells())[8][1] === 'true');
   assert.equal(await b.eval(`localStorage.getItem('ar-ena.color') + localStorage.getItem('ar-ena.pattern')`), '812');
   // Size: the host's own remembered one from the start, then the slider; it arrives while it moves.
-  const facts = p => p.text('facts');
-  await tab(b, 'people'); await tab(a, 'round');
-  await until('30 cm', async () => (await facts(b)).startsWith('Arena 30 cm'));
-  for (let cm = 31; cm <= 62; cm++) { await set(a, 'roomSize', cm); await sleep(16); }
-  assert.equal(await a.text('roomSizeText'), '62 cm');
-  await until('62 cm', async () => (await facts(b)).startsWith('Arena 62 cm'));
+  const facts = p => p.text('facts'), width = () => a.eval(`document.getElementById('roomWidth').previousElementSibling.textContent`);
+  await tab(b, 'people'); await tab(a, 'arena');
+  await until('30 cm', async () => (await facts(b)).startsWith('Arena 30 x 30 cm'));
+  for (let cm = 31; cm <= 62; cm++) { await set(a, 'roomWidth', cm); await sleep(16); }
+  assert.equal(await width(), '62 cm');
+  await until('62 cm', async () => (await facts(b)).startsWith('Arena 62 x 62 cm'));
   await sleep(400);
-  assert.equal(await a.text('roomSizeText'), '62 cm', 'no echo moves it back');
+  assert.equal(await width(), '62 cm', 'no echo moves it back');
   await b.click('menu');
-  assert.ok(await b.eval(`document.getElementById('size').disabled && document.getElementById('size').value === '62'`));
+  assert.ok(await b.eval(`document.getElementById('menuWidth').disabled && document.getElementById('menuWidth').value === '62'`));
   assert.equal(await b.text('ruled'), evil + ' sets the sizes, for everybody.');
   assert.equal(await b.shown('tuneOpen'), false);
   await b.click('close');
   // Bots and lives.
+  await tab(a, 'game');
   await a.click('roomMore'); await a.click('roomMore'); await a.click('livesMore');
   await a.eval(`document.querySelectorAll('#roomLevels button')[2].click()`);
   await until('bots and lives at the other', async () => (await facts(b)).includes('4 lives') && (await count(b)) === '5');
@@ -134,7 +135,7 @@ await test('lobby', 'two phones by code and by link: names, skins, sizes, bots a
 await test('round', 'start, round, winner on both, back to the lobby, again, somebody who comes late, host leaves', async () => {
   const a = await open({ name: 'Ada' }), c = await create(a), b = await open({ name: 'Bo', color: 3 }, { q: `?try&room=${c}` });
   await until('both', async () => (await count(a)) === '2');
-  await tab(a, 'round'); await a.click('livesFewer'); await a.click('livesFewer');
+  await tab(a, 'game'); await a.click('livesFewer'); await a.click('livesFewer');
   assert.equal(await a.text('roomLives'), '1 life');
   await sleep(1300);
   await a.click('startRound');
@@ -240,7 +241,7 @@ await test('refused', 'no such game, full, other version, no server: plain words
   for (let i = 0; i < 15; i++) {
     const w = new WebSocket(`wss://localhost:${PORT}/api/play?room=${c}`);
     others.push(w);
-    await new Promise((ok, no) => { w.onopen = () => { w.send(Buffer.concat([Buffer.of(1), Buffer.from(JSON.stringify({ v: 1, name: ['Ω' + i, 'محمد', '名前が長い人ですよ', 'WWWWWWWWWWWWWWWW'][i % 4], color: i, pattern: i, token: '' }))])); ok(); }; w.onerror = no; });
+    await new Promise((ok, no) => { w.onopen = () => { w.send(Buffer.concat([Buffer.of(1), Buffer.from(JSON.stringify({ v: 2, name: ['Ω' + i, 'محمد', '名前が長い人ですよ', 'WWWWWWWWWWWWWWWW'][i % 4], color: i, pattern: i, token: '' }))])); ok(); }; w.onerror = no; });
   }
   await until('16', async () => (await count(a)) === '16');
   await sleep(1500);
@@ -275,8 +276,8 @@ await test('ar', 'camera and WebXR in one room: sizes of arena and tracker chang
   // While all changes nobody loses the arena: the class goes the moment there is none.
   const watch = p => p.eval(`(() => { window.__lost = 0; const ar = document.getElementById('ar'); new MutationObserver(() => { if (!ar.classList.contains('arena')) window.__lost++; }).observe(ar, { attributes: true }); })()`);
   await Promise.all([watch(a), watch(x)]);
-  await tab(a, 'round');
-  for (const cm of [12, 80, 40]) { await set(a, 'roomSize', cm); await sleep(400); }
+  await tab(a, 'arena');
+  for (const cm of [12, 80, 40]) { await set(a, 'roomWidth', cm); await sleep(400); }
   await shot(a, 'camera-size-40');
   await a.click('menu');
   await set(a, 'tag', 60, 'change');

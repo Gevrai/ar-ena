@@ -1,5 +1,6 @@
 // Tests of the game on the screen: `node web/test/game.mjs` ($CHROMIUM must be set; port 20031). Options:
 //   --shots DIR   keep the screenshots there
+//   --only TEXT   only the tests with this in their name; all together take more than two minutes
 import assert from 'node:assert/strict';
 import { readFile, writeFile, mkdir, rm, mkdtemp } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
@@ -14,8 +15,10 @@ import { HIGH } from '../js/arena.js';
 
 const here = dirname(fileURLToPath(import.meta.url)), shotDir = process.argv.includes('--shots') ? process.argv[process.argv.indexOf('--shots') + 1] : null;
 const PORT = +process.env.TEST_PORT || 20031, BASE = `http://localhost:${PORT}/`, D = Math.PI / 180;
+const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : '';
 let failed = 0;
 const test = async (name, f, browser) => {
+  if (!name.includes(only)) return;
   const t = Date.now();
   try { await f(); console.log(`ok   ${name} (${Date.now() - t} ms)`); } catch (e) { failed++; console.log(`FAIL ${name}\n     ${e.stack}`); }
   if (browser) await browser.tidy();
@@ -204,7 +207,7 @@ const flat = async (b, srv) => {
       }
       played.push(title);
       const r = await until('the batch of the round', () => s.batches.filter(x => x.mode === 'round')[rounds - 1]);
-      assert.deepEqual(Object.keys(r.m).sort(), ['bot_level', 'bots', 'dashes', 'falls', 'hits', 'jumps', 'place', 'seconds']);
+      assert.deepEqual(Object.keys(r.m).sort(), ['bot_level', 'bots', 'dashes', 'falls', 'hits', 'jumps', 'minigame', 'place', 'seconds']);
       assert.equal(r.m.place, v[3] === 0 ? 1 : 2); assert.equal(r.m.bots, 1); assert.ok(r.m.seconds > 0.2 && r.m.seconds < 60, JSON.stringify(r.m));
     }
     console.log(`     ${rounds} rounds: ${played.join(', ')}`);
@@ -384,13 +387,13 @@ const flat2 = async (b, srv) => {
     const p = await b.page(BASE + 'h/', { inject: [spy] });
     // The real core and the real drawing, step by step; the ring is read right after each picture.
     const seen = await p.eval(`(async () => {
-      const [{ Arena }, { LocalGame }, { FlatView }] = await Promise.all(['arena', 'game', 'flat'].map(m => import('./js/' + m + '.js')));
+      const [{ Arena }, { LocalGame }, { FlatView }, { Table }] = await Promise.all(['arena', 'game', 'flat', 'table'].map(m => import('./js/' + m + '.js')));
       const c = document.createElement('canvas'); c.width = c.height = 800;
-      const gl = c.getContext('webgl2'), a = new Arena(gl), g = await LocalGame.load(), seen = [];
+      const gl = c.getContext('webgl2'), a = new Arena(gl), g = await LocalGame.load(), table = new Table(), seen = [];
       g.tune(13, 3); g.start(1);
       let v, i = 0, bright = 0;
       const host = { gl, canvas: c, size: () => 0.24, onFrame: f => {
-        a.draw(f.projection, f.view, 1, 0.12, v, -1, i * 33); // as another player sees it: without the white arrow and pattern
+        a.draw({ ...f, strength: 1 }, 0.12, table.fill(v, -1, i * 33)); // as another player sees it: without the white arrow and pattern
         const px = new Uint8Array(4); bright = 0;
         for (let w = 0; w < 72; w++) {
           const at = [(v[20] + v[5] * 2.17 * Math.cos(w * Math.PI / 36)) * 0.12, ${HIGH} * 0.12, (v[22] + v[5] * 2.17 * Math.sin(w * Math.PI / 36)) * 0.12, 1], q = [0, 1, 2, 3].map(r => at.reduce((n, e, k) => n + f.view[k * 4 + r] * e, 0)), o = [0, 1, 2, 3].map(r => q.reduce((n, e, k) => n + f.projection[k * 4 + r] * e, 0));
@@ -401,10 +404,10 @@ const flat2 = async (b, srv) => {
       let heavy = false, after = 0;
       for (; i < 1200 && after < 20; i++) {
         g.input(0, heavy ? 0 : 1, 0);
-        v = g.view(i * 33); g.events().forEach(e => { if (e.kind !== 1) a.event(e, i * 33); }); // hits flash as white as the ring
+        v = g.view(i * 33); g.events().forEach(e => { if (e.kind !== 1) a.event(e, i * 33, table.colors); }); // hits flash as white as the ring
         const state = v[19];
         if (state === 4) heavy = true;
-        if (!heavy) { a.fill(v, g.me, i * 33, null); continue; }
+        if (!heavy) { a.fill(table.fill(v, g.me, i * 33), 0.12); continue; }
         if (state !== 4) after++;
         view.frame(i * 33);
         if (v[21] < v[5] + 0.01) seen.push([state, v[31], bright]);
@@ -423,17 +426,17 @@ const flat2 = async (b, srv) => {
     await until('the card', () => p.shown('card'), 20000);
     for (const n of [8, 16]) {
       const r = await p.eval(`(async () => {
-        const [{ Arena }, { LocalGame }, { FlatView }] = await Promise.all(['arena', 'game', 'flat'].map(m => import('./js/' + m + '.js')));
+        const [{ Arena }, { LocalGame }, { FlatView }, { Table }] = await Promise.all(['arena', 'game', 'flat', 'table'].map(m => import('./js/' + m + '.js')));
         const c = document.createElement('canvas'); c.width = 824; c.height = 1830;
-        const gl = c.getContext('webgl2', { antialias: true }), a = new Arena(gl), g = await LocalGame.load(), ms = [];
+        const gl = c.getContext('webgl2', { antialias: true }), a = new Arena(gl), g = await LocalGame.load(), table = new Table(), ms = [];
         g.start(${n - 1});
-        for (let k = 0; k < 16; k++) a.look(k, 'Somebody ' + k, k, k);
-        const host = { gl, canvas: c, size: () => 0.24, onFrame: f => { const t = performance.now(); a.draw(f.projection, f.view, f.strength, 0.12, v, g.me, i * 33); ms.push(performance.now() - t); } }, view = new FlatView(host);
+        for (let k = 0; k < 16; k++) { table.names[k] = 'Somebody ' + k; table.patterns[k] = k; }
+        const host = { gl, canvas: c, size: () => 0.24, onFrame: f => { const t = performance.now(); a.draw(f, 0.12, table.fill(v, g.me, i * 66)); ms.push(performance.now() - t); } }, view = new FlatView(host);
         view.running = true; window.requestAnimationFrame = () => 0;
         let v, i = 0;
-        for (; i < 240; i++) { v = g.view(i * 33); g.events().forEach(e => a.event(e, i * 33)); view.frame(i * 33); }
+        for (; i < 120; i++) { v = g.view(i * 66); g.events().forEach(e => a.event(e, i * 66, table.colors)); view.frame(i * 66); }
         gl.finish(); ms.sort((x, y) => x - y);
-        return [ms[120], ms[228], a.calls, a.triangles, gl.getError()];
+        return [ms[60], ms[114], a.calls, a.triangles, gl.getError()];
       })()`);
       console.log(`     ${n} balls: median ${r[0].toFixed(2)} ms, 95% ${r[1].toFixed(2)} ms of JavaScript for drawing, ${r[2]} calls, ${Math.round(r[3])} triangles`);
       assert.equal(r[4], 0); assert.equal(r[2], 4, 'platform, balls, marks, names'); assert.ok(r[3] < 12000);

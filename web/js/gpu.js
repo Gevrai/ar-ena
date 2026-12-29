@@ -16,6 +16,59 @@ export const program = (gl, vs, fs, names) => {
   return { p, u };
 };
 
+// One mesh with its program, and numbers for each instance when `room` is given. cam: {proj, view, strength}.
+export class Mesh {
+  // names: uniforms besides the camera's. sizes: of the attributes in `mesh`; each: of those of an instance, `room` numbers in all.
+  constructor(gl, vs, fs, names, mesh, sizes, room = 0, each = []) {
+    const { p, u } = program(gl, vs, fs, ['proj', 'view', 'strength', ...names]), vao = gl.createVertexArray();
+    Object.assign(this, { gl, p, u, vao, n: 0 });
+    let loc = 0;
+    const attributes = (list, step) => {
+      const stride = list.reduce((a, b) => a + b, 0) * 4;
+      let at = 0;
+      for (const n of list) { gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, n, gl.FLOAT, false, stride, at); gl.vertexAttribDivisor(loc, step); at += n * 4; loc++; }
+      return stride / 4;
+    };
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, mesh, gl.STATIC_DRAW);
+    this.count = mesh.length / attributes(sizes, 0);
+    if (room) {
+      this.data = new Float32Array(room);
+      this.buf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
+      gl.bufferData(gl.ARRAY_BUFFER, this.data.byteLength, gl.DYNAMIC_DRAW);
+      this.stride = attributes(each, 1);
+    }
+    gl.bindVertexArray(null);
+  }
+
+  upload() {
+    const { gl } = this;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
+    gl.bufferData(gl.ARRAY_BUFFER, this.data.byteLength, gl.DYNAMIC_DRAW); // a new store: the chip may still read the old one
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.data, 0, this.n * this.stride);
+  }
+
+  use(cam) {
+    const { gl, u } = this;
+    gl.useProgram(this.p);
+    gl.uniformMatrix4fv(u.proj, false, cam.proj);
+    gl.uniformMatrix4fv(u.view, false, cam.view);
+    gl.uniform1f(u.strength, cam.strength);
+  }
+
+  draw() {
+    const { gl } = this;
+    if (this.data && !this.n) return;
+    gl.bindVertexArray(this.vao);
+    if (this.data) gl.drawArraysInstanced(gl.TRIANGLES, 0, this.count, this.n); else gl.drawArrays(gl.TRIANGLES, 0, this.count);
+    Mesh.calls++;
+    Mesh.triangles += this.count / 3 * (this.data ? this.n : 1);
+  }
+}
+Mesh.calls = Mesh.triangles = 0; // counted for the tests
+
 // One triangle that covers the target; no buffers needed.
 const COVER = `void main() { gl_Position = vec4(gl_VertexID == 1 ? 3. : -1., gl_VertexID == 2 ? 3. : -1., 0., 1.); }`;
 

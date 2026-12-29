@@ -18,7 +18,7 @@
 <body>
 <main id="start">
   <h1>ar-ena</h1>
-  <p class="quiet">Ball sumo on your table: push the others off the platform.</p>
+  <p class="quiet">Minigames with balls on your table, for everybody around it.</p>
   <button id="newVersion" class="main" hidden>New version, tap to load</button>
   <div id="homeHint" hidden>
     <b>Play in full screen:</b> tap Safari’s Share button, the square with the arrow, then “Add to Home Screen”. Start it from there. In that app, type the code of a game; links open in Safari.
@@ -56,9 +56,11 @@
       <div id="stick"><i></i></div>
       <div id="dashButton"><span>Dash</span></div>
       <div id="jumpButton" hidden><span>Jump</span></div>
+      <div id="throwButton" hidden><span>Throw</span></div>
     </div>
     <div id="lives">
       <div id="mine" hidden><b id="myLives"></b><small id="myLivesWord"></small></div>
+      <b id="clock" hidden></b>
       <div id="others" hidden></div>
     </div>
     <div id="words" role="status"><b id="big"></b><span id="small"></span></div>
@@ -71,25 +73,31 @@
         <span id="tabs">
           <button data-tab="people" aria-expanded="false">Players <b id="peopleCount"></b></button>
           <button data-tab="skin" aria-expanded="false">Skin</button>
-          <button data-tab="round" aria-expanded="false" hidden>Round</button>
+          <button data-tab="game" class="hostOnly" aria-expanded="false" hidden>Game</button>
+          <button data-tab="arena" class="hostOnly" aria-expanded="false" hidden>Arena</button>
         </span>
         <button id="startRound" class="main" hidden>Start</button>
         <span id="waiting"></span>
         <b id="lastResult"></b>
+        <p id="minigame"><b id="gameName"></b> <span id="gameHelp"></span></p>
       </div>
       <div id="sheet" hidden>
         <div data-sheet="people"><div id="people"></div><p class="quiet" id="facts"></p></div>
         <div data-sheet="skin"><div id="colors" class="cells" role="group" aria-label="Colour"></div><div id="patterns" class="cells" role="group" aria-label="Pattern"></div></div>
-        <div data-sheet="round">
+        <div data-sheet="game">
+          <div id="roomGames"></div>
           <div class="row"><button id="roomFewer" aria-label="Fewer bots">−</button><span id="roomBots"></span><button id="roomMore" aria-label="More bots">+</button></div>
           <div class="row" id="roomLevels" role="group" aria-label="How good the bots are"><button></button><button></button><button></button></div>
-          <div class="row"><button id="livesFewer" aria-label="Fewer lives">−</button><span id="roomLives"></span><button id="livesMore" aria-label="More lives">+</button></div>
-          <label>Size of the arena <b id="roomSizeText"></b><input id="roomSize" type="range" min="12" max="80" step="1"></label>
+          <div class="row" id="livesRow"><button id="livesFewer" aria-label="Fewer lives">−</button><span id="roomLives"></span><button id="livesMore" aria-label="More lives">+</button></div>
         </div>
+        <div data-sheet="arena" id="roomSizes"></div>
       </div>
     </div>
+    <div id="soloSheet" hidden><div id="soloGames"></div><div id="soloSizes"></div></div>
     <div id="card" hidden>
       <b id="title"></b><span id="place"></span>
+      <div id="scores" hidden></div>
+      <button id="choose" class="soloOnly" aria-expanded="false"></button>
       <div class="row soloOnly"><button id="fewer" aria-label="Fewer bots">−</button><span id="botCount"></span><button id="more" aria-label="More bots">+</button></div>
       <div class="row soloOnly" id="levels" role="group" aria-label="How good the bots are"><button></button><button></button><button></button></div>
       <button id="go" class="main"></button>
@@ -112,6 +120,7 @@
     <button id="inviteMore" class="roomOnly">Invite</button>
     <div class="gameOnly">
       <label class="check"><input id="left" type="checkbox"> Left-handed: joystick on the right</label>
+      <label class="check"><input id="figures" type="checkbox"> Show the other players at their phones</label>
       <button id="tuneOpen" class="soloOnly">Tune the game</button>
       <p></p>
     </div>
@@ -121,7 +130,8 @@
     <p class="quiet" id="tagFrom"></p>
     </div>
     <p class="quiet roomOnly" id="ruled"></p>
-    <label>Arena diameter <b id="sizeText"></b><input id="size" type="range" min="12" max="80" step="1"></label>
+    <div id="menuSizes" class="gameOnly"></div>
+    <label class="trackOnly">Arena diameter <b id="sizeText"></b><input id="size" type="range" min="12" max="80" step="1"></label>
     <div class="arOnly">
     <div id="lensBox">
       <label>Camera's angle of view <b id="lensText"></b><input id="lens" type="range" min="40" max="95" step="0.5"></label>

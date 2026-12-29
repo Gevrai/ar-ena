@@ -88,7 +88,7 @@ const playWith = (code, which = $('way').value === 'flat' ? 'flat' : 'game') => 
     first: first() };
   go(which, false, true);
 };
-const first = () => ({ diameter_cm: limit(set.size, 12, 80), tag_mm: limit(set.tag, 20, 200), bots: 0, bot_level: limit(net.load('level', 1), 1, 3), lives: 3 });
+const first = () => ({ tag_mm: limit(set.tag, 20, 200), bots: 0, bot_level: limit(net.load('level', 1), 1, 3), lives: 3 });
 $('together').onclick = () => { if (phoneRuns()) phones.host(); else playWith(''); };
 $('joinBox').onsubmit = e => { e.preventDefault(); const code = codeOf($('joinCode').value); if (code.length === 4 && !$('join').disabled) { $('joinCode').blur(); if (phoneRuns() || code === invited) phones.join(code); else playWith(code); } };
 // A link tells who runs the game: ?room= this server, ?join= a phone.
@@ -237,7 +237,8 @@ const host = {
   tag: () => (room() ? room().tag_mm : set.tag) / 1000,
   lens: () => set.lens,
   sizer: new Sizer(),
-  size: () => (room() ? room().diameter_cm : set.size) / 100, // the arena's diameter in metres
+  size: () => (game ? game.sides.width_cm : set.size) / 100, // the arena's width in metres
+  long: () => (game ? game.sides.length_cm / game.sides.width_cm : 1), // its length by its width
 
   // camera: its pose in XR space, only with WebXR.
   onDetect(found, out, ms, read, t, w, h, k, camera) {
@@ -252,7 +253,7 @@ const host = {
 
   onFrame(f) {
     if (view.mode !== 'webxr') resize();
-    if (game) game.frame(f, host.size()); else if (f.view) { scene.setSize(host.size(), host.tag()); scene.draw(f.projection, f.view, f.strength); }
+    if (game) game.frame(f); else if (f.view) { scene.setSize(host.size(), host.tag()); scene.draw(f.projection, f.view, f.strength); }
     stats.drawn(f.t, f.state, f.state ? f.view : null);
     stats.preview = !!f.preview;
   },
@@ -458,7 +459,8 @@ const showRules = () => {
   const cm = Math.round(host.size() * 100), other = rules(), r = room(), h = r && r.players.find(p => p.slot === r.host);
   if (+$('size').value !== cm) $('size').value = cm;
   $('sizeText').textContent = cm + ' cm';
-  $('size').disabled = $('tag').disabled = other;
+  if (game) game.panels();
+  $('tag').disabled = other;
   $('ruled').textContent = other ? `${h ? h.name : 'The host'} sets the sizes, for everybody.` : 'You set the sizes, for everybody.';
 };
 // A new size of the tracker, entered or heard from the tracker's phone. In a game with others the host's counts.
@@ -491,7 +493,7 @@ $('tag').onchange = () => {
   const v = parseFloat($('tag').value);
   if (v >= 10 && v <= 400) { tagFrom = 'Entered by hand.'; newTag(v); } else showSettings();
 };
-$('size').oninput = () => { const cm = +$('size').value; if (room()) game.remote.wish({ diameter_cm: cm }); else keep('size', cm); $('sizeText').textContent = cm + ' cm'; };
+$('size').oninput = () => { const cm = +$('size').value; keep('size', cm); $('sizeText').textContent = cm + ' cm'; };
 $('lens').oninput = () => { keep('lens', 0.5 / Math.tan($('lens').value * Math.PI / 360)); keep('lensFrom', 'hand'); showSettings(); };
 $('lensAuto').onclick = () => { keep('lensFrom', 'guess'); guesses = []; showSettings(); };
 $('grey').onchange = () => { keep('grey', +$('grey').value); host.sizer.fixed = set.grey; };

@@ -335,3 +335,35 @@ things by their kind. One line in `web/js/modes/list.js`.
 surfaces, no word of any theme. `look/themes/<key>.blood`: one theme each, one line in a list. `lk_build(theme, long, corner,
 detail) -> handle`, then meshes and surface pictures as bytes for WebGL. `web/js/look.js` draws them. A theme is told the
 shape of the arena, and the kinds, places and sizes of the things (`gm_things`); it knows no minigame.
+
+### The drawing (`web/js/arena.js`, `ground.js`, `table.js`)
+`Arena.draw(f, metres, scene)` makes one picture. `f`: `{projection, view, strength}`, the table to the camera in metres,
+below 1 see-through. `metres`: the game's unit, half the arena's width. The balls, their shadows and marks, the lobby's
+wall, the figures of the other phones and the names are the same in every look (`arena.js`). What the balls roll on and the
+things are a **ground**; today's is `ground.js`. A theme takes its place with one line, `Arena.themes.neon = gl => new …`,
+before the game opens; a theme without a line there keeps today's look. A ground has only
+- `draw(cam, scene)`: everything solid but the balls. `cam`: `{proj, view, strength}` with the game's unit and the platform's
+  top (y = 0) already in `view`; colours are written times `strength`, alpha too. When `strength` < 1 it is called twice, first
+  with colours masked. It leaves blending, depth test and culling as found. The table is `HIGH` = 0.1 below the top.
+- `light`: `{to, sun, sky}`, the direction to the light and two colours, by which the balls are lit.
+
+**The scene** (`Table.fill`), in the game's unit, used again for each picture, so nobody keeps it:
+- `shape` `{x, z, corner}`: half sides and corner now, `x` along the width. `full`: the same before it shrank. `shrinks`.
+- `things`: `{kind, state, x, y, z, hx, hy, hz, owner, progress, corner, extra}` as in `gm_things`; `y` is the middle, `owner` a
+  slot or -1. Flat ones (`hy` 0, such as the next place) are drawn as marks, not by the ground.
+- `balls`: `{slot, state, x, y, z, r, q, ready, left, floor}`, only those to be seen; `floor` is the height below the ball.
+- `phones`: `{slot, x, y, z, ax, ay, az}`; `names`, `colors` (into `COLORS`), `patterns`, `badges` by slot; `me`, `aim`, `now`
+  (ms), `phase`, `seconds`.
+
+`gpu.js` `Mesh` holds a mesh with its program and counts calls and triangles; `SHAPE_GLSL` and `outline()` of `ground.js` give
+a rounded rectangle of any size without a new mesh, so shrinking and sliders cost nothing. A minigame's module may add marks.
+
+### Messages, protocol version 2
+Differences from version 1; another version is refused with `version`, and the page says so.
+- Wishes: `mode`, `option`, `length_cm`, `width_cm` (12 to 150, the length at most 3 times the width; the side named counts, the
+  other follows), `corners` (0.1 to 1), `team`, and `own_size: true`: back to the minigame's own shape. The room tells all of
+  them but `team`. `own_size` holds until the host sets a side or the corners; then the size stays with every minigame.
+- Input: 16 bytes, or 40 with the phone's place (six f32: place and direction in the arena's unit), about 10 times a second.
+- Until the core has `gm_phone`, message 23 brings the others' places: for each, slot u8 and six f32.
+- **Stand-ins to delete** when the core has the functions: `room/missing.blood`, `web/js/missing.js` and what calls them.
+  `gm_save` has to carry the phones' places then.

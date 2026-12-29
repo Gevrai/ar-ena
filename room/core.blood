@@ -3,6 +3,8 @@ namespace room
 // Everything the room asks of the game core, in one place: `docs/plan.md` has the same calls as `gm_*`.
 
 priv const LIVES: u32 = 10
+/// The core's shapes are never longer than this times their width.
+priv const LONGEST: f64 = 3.0
 
 priv fn new_game(seed: u32) -> game.Game { game.Game.new(seed) }
 
@@ -32,6 +34,33 @@ priv fn is_out(g: game.Game, slot: u64) -> bool { g.phase is .Play && g.balls[sl
 priv fn set_lives(mut g: game.Game, lives: u32) {
     let _ = g.tune(LIVES, lives.to_f32())
 }
+
+priv fn mode_of(g: game.Game) -> u32 { g.mode }
+
+priv fn option_of(g: game.Game) -> u32 { g.option }
+
+/// False, and nothing changed, for one that doesn't exist or outside the lobby.
+priv fn choose_mode(mut g: game.Game, mode: u32, option: u32) -> bool { g.choose(mode, option) }
+
+/// The platform by its sides; in the lobby only.
+priv fn shape_arena(mut g: game.Game, length_cm: f64, width_cm: f64, corners: f64) {
+    let _ = g.shape((length_cm / width_cm).clamp(1.0, LONGEST).to_f32(), corners.to_f32())
+}
+
+/// What a minigame says about itself, as far as the room needs it.
+@derive(Copy, std.Json)
+priv struct About {
+    long: f64 = 1.0
+    corner: f64 = 1.0
+}
+
+priv fn about(mode: u32) -> About { std.json.decode<About>(about_text(mode)) ?? About {} }
+
+/// 0 none, 1 or 2. Not in the core yet.
+priv fn put_in_team(mut _g: game.Game, _slot: u32, _team: u32) {}
+
+/// Where the player's phone is. Not in the core yet: `missing.blood`.
+priv fn place_phone(mut _g: game.Game, _slot: u32, _place: Place) {}
 
 /// After a round, everybody back to the lobby. Nothing at any other time.
 priv fn back_to_lobby(mut g: game.Game) { let _ = g.lobby() }

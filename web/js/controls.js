@@ -1,4 +1,4 @@
-// Thumb joystick and round buttons on one surface, any thumb, all at once; arrows, space and Shift or J on a keyboard.
+// Thumb joystick and round buttons on one surface, any thumb, all at once; arrows, space, Shift or J, and K on a keyboard.
 
 // Turns directions on the screen into directions on the table, as the player sees them. The two axes of the screen,
 // laid on the table, get shorter and skewed when looking at a slant; the rotation nearest to them is the player's
@@ -19,12 +19,12 @@ export class Heading {
 const REACH = 52;  // pixels from the middle to full speed
 const DEAD = 0.14;
 const KEYS = { ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0], ArrowUp: [0, 1], KeyW: [0, 1], ArrowDown: [0, -1], KeyS: [0, -1] };
-const BUTTON_KEYS = { Space: 0, ShiftLeft: 1, ShiftRight: 1, KeyJ: 1 };
+const BUTTON_KEYS = { Space: 0, ShiftLeft: 1, ShiftRight: 1, KeyJ: 1, KeyK: 2 };
 
 export class Controls {
   // pad: the surface; stick with one child, the knob; buttons: their pictures, which the pad's touches hit.
   constructor(pad, stick, buttons) {
-    Object.assign(this, { pad, stick, knob: stick.firstElementChild, buttons, left: false, enabled: false, keys: new Set(), thumbs: new Map() });
+    Object.assign(this, { pad, stick, knob: stick.firstElementChild, buttons, left: false, enabled: false, still: false, keys: new Set(), thumbs: new Map() });
     this.reset();
     pad.addEventListener('pointerdown', e => this.down(e));
     pad.addEventListener('pointermove', e => { if (e.pointerId === this.stickId) this.move(e.clientX, e.clientY); else if (this.thumbs.has(e.pointerId)) this.over(e, 0.5); });
@@ -35,6 +35,9 @@ export class Controls {
     window.addEventListener('keyup', e => this.key(e, false));
     window.addEventListener('blur', () => this.keys.clear());
   }
+
+  // Which buttons there are, and whether there is a joystick: as the minigame says.
+  offer(stick, buttons) { this.still = !stick; this.stick.hidden = !stick; this.buttons.forEach((b, i) => { b.hidden = !buttons[i]; }); }
 
   reset() {
     this.stickId = null;
@@ -102,7 +105,9 @@ export class Controls {
     if (!down) { this.keys.delete(e.code); return; }
     if (!this.enabled || e.ctrlKey || e.metaKey || e.altKey) return;
     e.preventDefault();
-    if (button === undefined) this.keys.add(e.code); else if (!e.repeat) this.pressed[button] = true;
+    if (button !== undefined && this.buttons[button].hidden) return;
+    this.keys.add(e.code);
+    if (button !== undefined && !e.repeat) this.pressed[button] = true;
   }
 
   show() {
@@ -115,14 +120,16 @@ export class Controls {
   }
 
   // x right, y up, length up to 1; dx, dy: the same direction at full length, however little the thumb moved.
-  // pressed: for each button, whether it went down since the last call, so no short tap is lost.
+  // pressed: for each button, whether it went down since the last call, so no short tap is lost. held: whether it is down.
   read() {
     let { x, y } = this;
-    for (const k of this.keys) { x += KEYS[k][0]; y += KEYS[k][1]; }
+    const held = this.buttons.map((b, i) => [...this.thumbs.values()].includes(i));
+    for (const k of this.keys) if (KEYS[k]) { x += KEYS[k][0]; y += KEYS[k][1]; } else held[BUTTON_KEYS[k]] = true;
+    if (this.still) x = y = 0;
     const l = Math.hypot(x, y), { pressed } = this;
     this.rest();
-    if (l < DEAD) return { x: 0, y: 0, dx: 0, dy: 0, pressed };
+    if (l < DEAD) return { x: 0, y: 0, dx: 0, dy: 0, pressed, held };
     const size = Math.min(1, (l - DEAD) / (1 - DEAD)) / l;
-    return { x: x * size, y: y * size, dx: x / l, dy: y / l, pressed };
+    return { x: x * size, y: y * size, dx: x / l, dy: y / l, pressed, held };
   }
 }

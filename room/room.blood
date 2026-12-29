@@ -17,6 +17,11 @@ priv const MAX_PRESSES: u32 = 8
 /// The list of players goes out at most this often, in steps.
 priv const LIST_PACE: u64 = 3
 priv const NO_PEER: u32 = 0
+/// The arena's sides, in cm. The length is at most three times the width: the core knows no longer platform.
+priv const LEAST_SIDE: f64 = 12.0
+priv const MOST_SIDE: f64 = 150.0
+/// The width while the host hasn't set a size.
+priv const USUAL_WIDTH: f64 = 24.0
 
 /// A message to one connection.
 pub struct Out {
@@ -68,7 +73,14 @@ pub struct Room {
     priv game: game.Game
     priv seats: Vec<Seat>
     priv host: i32
-    priv diameter_cm: f64
+    priv length_cm: f64
+    priv width_cm: f64
+    priv corners: f64
+    /// The size follows the minigame until the host sets one.
+    priv own_size: bool
+    /// The core doesn't have the present shape yet: it takes one only in the lobby.
+    priv reshaped: bool
+    priv missing: Missing
     priv tag_mm: f64
     priv bots: u32
     priv bot_level: u32
@@ -86,12 +98,17 @@ pub fn Room.new(code: str, seed: u32) -> Room {
     for _ in 0..SEATS {
         seats.push(Seat {})
     }
-    Room {
+    let r = Room {
         code: code.clone(),
         game: new_game(seed),
         seats,
         host: -1,
-        diameter_cm: 24.0,
+        length_cm: USUAL_WIDTH,
+        width_cm: USUAL_WIDTH,
+        corners: 1.0,
+        own_size: true,
+        reshaped: true,
+        missing: new_missing(),
         tag_mm: 45.0,
         bots: 0,
         bot_level: 1,
@@ -101,6 +118,44 @@ pub fn Room.new(code: str, seed: u32) -> Room {
         empty_since: 0,
         events: [],
     }
+    fit_size(mut r)
+    r
+}
+
+/// The size that the minigame likes, unless the host has set one.
+priv fn fit_size(mut r: Room) {
+    if !r.own_size { return }
+    let liked = about(mode_of(r.game))
+    r.width_cm = USUAL_WIDTH
+    r.length_cm = (USUAL_WIDTH * liked.long.clamp(1.0, LONGEST)).round()
+    r.corners = liked.corner.clamp(0.1, 1.0)
+    r.reshaped = true
+}
+
+/// The host's size. The side that was named counts, and the other one follows when it has to; of both, the length.
+priv fn set_size(mut r: Room, wish: Wish) {
+    let length = within(wish.length_cm, LEAST_SIDE, MOST_SIDE)
+    let width = within(wish.width_cm, LEAST_SIDE, MOST_SIDE)
+    let corners = within(wish.corners, 0.1, 1.0)
+    if length is .None && width is .None && corners is .None { return }
+    if width is .Some(w) {
+        r.width_cm = w
+        r.length_cm = r.length_cm.clamp(w, (w * LONGEST).min(MOST_SIDE))
+    }
+    if length is .Some(l) {
+        r.length_cm = l
+        r.width_cm = r.width_cm.clamp((l / LONGEST).max(LEAST_SIDE), l)
+    }
+    if corners is .Some(c) { r.corners = c }
+    r.own_size = false
+    r.reshaped = true
+}
+
+/// What the host has chosen for the arena reaches the core as soon as it is possible.
+priv fn reshape(mut r: Room) {
+    if !r.reshaped || !is_lobby(r.game) { return }
+    shape_arena(mut r.game, r.length_cm, r.width_cm, r.corners)
+    r.reshaped = false
 }
 
 /// People with a place, their connection lost or not.
@@ -295,6 +350,10 @@ priv fn hear_input(mut r: Room, slot: u64, input: Input) {
         count_presses(mut r.seats[slot].jump, input.jumps)
     }
     r.seats[slot].input = input
+    if input.place is .Some(place) {
+        place_phone(mut r.game, slot.to_u32(), place)
+        keep_place(mut r.missing, slot, .Some(place), r.now)
+    }
 }
 
 priv fn hear_wish(mut r: Room, slot: u64, wish: Wish) {
@@ -306,19 +365,30 @@ priv fn hear_wish(mut r: Room, slot: u64, wish: Wish) {
         let _ = take_color(mut r, slot, c)
     }
     if whole(wish.pattern, 0, 15) is .Some(p) { r.seats[slot].pattern = p }
+    if whole(wish.team, 0, 2) is .Some(team) { put_in_team(mut r.game, slot.to_u32(), team) }
     r.news = true
     if r.host != slot.to_i32() { return }
-    if within(wish.diameter_cm, 12.0, 80.0) is .Some(v) { r.diameter_cm = v }
+    if wish.lobby is .Some(true) { back_to_lobby(mut r.game) }
+    let mode = whole(wish.mode, 0, 1000) ?? mode_of(r.game)
+    let option = whole(wish.option, 0, 1000) ?? (if mode == mode_of(r.game) { option_of(r.game) } else { 0 })
+    if (mode != mode_of(r.game) || option != option_of(r.game)) && choose_mode(mut r.game, mode, option) { fit_size(mut r) }
+    if wish.own_size is .Some(true) {
+        r.own_size = true
+        fit_size(mut r)
+    }
+    set_size(mut r, wish)
     if within(wish.tag_mm, 20.0, 200.0) is .Some(v) { r.tag_mm = v }
     if whole(wish.bots, 0, 15) is .Some(n) { r.bots = n }
     if whole(wish.bot_level, 1, 3) is .Some(n) { r.bot_level = n }
     if whole(wish.lives, 1, 9) is .Some(n) { set_lives(mut r.game, n) }
     if is_lobby(r.game) || wish.start is .Some(true) && !is_playing(r.game) { set_bots(mut r) }
     if wish.start is .Some(true) {
+        // Straight on to the next round, unless the arena is another one: that has to go through the lobby.
+        if r.reshaped { back_to_lobby(mut r.game) }
+        reshape(mut r)
         start_round(mut r.game)
-    } else if wish.lobby is .Some(true) {
-        back_to_lobby(mut r.game)
     }
+    reshape(mut r)
 }
 
 /// A message from a connection that has a place. False when it makes no sense.
@@ -371,7 +441,18 @@ priv fn listing(r: Room) -> Vec<u8> {
         let here = bot > 0 || s.peer != NO_PEER
         players.push(Player { slot: i.to_u32(), name: s.name.clone(), color: s.color, pattern: s.pattern, bot, here })
     }
-    let list = Listing { host: r.host, diameter_cm: r.diameter_cm, tag_mm: r.tag_mm, bot_level: r.bot_level, players }
+    let list = Listing {
+        host: r.host,
+        mode: mode_of(r.game),
+        option: option_of(r.game),
+        length_cm: r.length_cm,
+        width_cm: r.width_cm,
+        corners: r.corners,
+        own_size: r.own_size,
+        tag_mm: r.tag_mm,
+        bot_level: r.bot_level,
+        players,
+    }
     with_text(ROOM, std.json.encode(list))
 }
 
@@ -387,6 +468,7 @@ priv fn advance(mut r: Room, mut outs: Vec<Out>) {
     // Without anybody watching, the game rests.
     if here == 0 { return }
     if is_lobby(r.game) { set_bots(mut r) }
+    reshape(mut r)
     for i in 0..SEATS {
         if r.seats[i].sitter is .Person {
             let buttons = buttons_of(mut r.seats[i])
@@ -407,10 +489,12 @@ priv fn advance(mut r: Room, mut outs: Vec<Out>) {
         let state = saved(r.game)
         let events = if r.events.is_empty() { [] } else { events_message(r.events) }
         r.events.clear()
+        let places = places_message(r.missing, r.now)
         for s in r.seats {
             if s.peer == NO_PEER { continue }
             outs.push(Out { peer: s.peer, data: state_message(s.input.number, state), fleeting: true })
             if !events.is_empty() { outs.push(Out { peer: s.peer, data: events.clone(), fleeting: true }) }
+            if !places.is_empty() { outs.push(Out { peer: s.peer, data: places.clone(), fleeting: true }) }
         }
     }
 }

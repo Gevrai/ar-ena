@@ -10,11 +10,14 @@
 //
 // Events: hits, dashes, jumps and landings come from the forecast, at the moment they are seen; the server's report of
 // the same one is left out. What the forecast didn't foresee, such as the dash of somebody else, comes from the server.
-// Falls, lives, the end of a round and its winner come only from the server, since they must be true.
-import { CoreGame, blend, readEvents, HEAD, EACH, SLOTS, SIZE, STEP, LOBBY, COUNTDOWN, PLAY, PLAYING, FALLING, PROTECTED, HIT, DASH, BACK, JUMP, LAND, DASH_BIT, JUMP_BIT } from './game.js';
+// Falls, lives, scores, the end of a round and its winner come only from the server, since they must be true, and so do
+// the events that belong to a minigame. The things on the arena are forecast with the balls: a hill is solid and rises
+// here at the same step as there, and whose it is shows at once.
+import { CoreGame, blend, readEvents, HEAD, EACH, SLOTS, SIZE, PLACE, STEP, LOBBY, COUNTDOWN, PLAY, PLAYING, FALLING, PROTECTED, HIT, DASH, BACK, JUMP, LAND, DASH_BIT, JUMP_BIT, PRESSES } from './game.js';
 
 import { Connection, jsonOf } from './connection.js';
 import { INPUT, WISH, ROOM, STATE, EVENTS } from './link.js';
+import { shapeOf, USUAL } from './sides.js';
 
 const KEPT = 256;       // own inputs remembered; a power of 2
 const AHEAD = 45;       // steps; further than this from the last state nothing is forecast
@@ -23,6 +26,7 @@ const FADE = 90;        // ms in which a difference fades to 37 %
 const SAME = 20;        // steps apart that two reports of the same event can be
 const SAMPLES = 6;      // states that settle how far ahead to run
 const PACE = 100;       // ms between two sizes while a slider moves
+const SIZES = ['length_cm', 'width_cm', 'corners', 'tag_mm'];
 const FORESEEN = [HIT, DASH, BACK, JUMP, LAND];
 const now = () => performance.now();
 const middle = a => a.sort((x, y) => x - y)[a.length >> 1];
@@ -32,6 +36,7 @@ const onPlatform = s => s === PLAYING || s === PROTECTED;
 export class RemoteGame extends CoreGame {
   constructor(x) {
     super(x);
+    x = this.x;
     this.canPause = false;
     this.dataPtr = x.blood_alloc(2048, 16) >>> 0;
     this.h = x.gm_open(1);
@@ -40,11 +45,13 @@ export class RemoteGame extends CoreGame {
     this.off = new Float32Array(SLOTS * 3);
     this.turn = new Float32Array(SLOTS * 4);
     this.at = new Int32Array(KEPT); this.xs = new Float32Array(KEPT); this.zs = new Float32Array(KEPT); this.bits = new Uint8Array(KEPT);
-    this.packet = new DataView(new ArrayBuffer(16));
+    const bytes = new ArrayBuffer(16 + PLACE * 4);
+    this.packet = new DataView(bytes, 0, 16); this.longer = new DataView(bytes); // the second one with the phone's place
+    this.spot = null;
     this.packet.setUint8(0, INPUT);
     this.list = []; this.seen = [];
     this.number = 0; this.dashes = this.jumps = 0;
-    this.x_ = this.z_ = this.want = 0;
+    this.x_ = this.z_ = this.want = this.held = 0;
     this.me = 0;
     this.lives = 3;
     this.room = null;
@@ -85,14 +92,14 @@ export class RemoteGame extends CoreGame {
   get reconnects() { return this.line.reconnects; }
 
   // The page is about to be hidden: nobody steers.
-  sleep() { this.x_ = this.z_ = this.want = 0; if (this.line.welcomed) this.sendInput(); }
+  sleep() { this.x_ = this.z_ = this.want = this.held = 0; this.spot = null; if (this.line.welcomed) this.sendInput(); }
   wake() { this.line.wake(); }
 
   // A place, the first time or again.
   seated(w) {
     this.me = w.slot;
     this.stateAt = 0; this.known = false; this.state = null; this.newest = -1;
-    this.x_ = this.z_ = this.want = 0;
+    this.x_ = this.z_ = this.want = this.held = 0;
     this.sendInput(); // the first one tells the server where the counters stand
     this.onSeat(w.room, w.token);
   }
@@ -102,10 +109,11 @@ export class RemoteGame extends CoreGame {
     for (const k of ['name', 'color', 'pattern']) if (k in what) this.line.hello[k] = what[k];
     if (!this.line.welcomed) return;
     if ('lives' in what) { this.lives = what.lives; this.livedAt = now(); }
-    if (!('diameter_cm' in what || 'tag_mm' in what) || !this.isHost) { this.line.tell(WISH, what); return; }
+    if (what.own_size) { this.sizes = this.next = null; clearTimeout(this.pace); this.pace = null; } // what a slider still had to say
+    if (!SIZES.some(k => k in what) || !this.isHost) { this.line.tell(WISH, what); return; }
     // A moving slider: counts here at once, goes out at most every 100 ms, and always with its last value. The echo of
     // an earlier value doesn't move it back.
-    Object.assign(this.room, what);
+    Object.assign(this.room, what, 'length_cm' in what || 'corners' in what ? { own_size: false } : {});
     this.sizes = { ...this.sizes, ...what };
     this.sizedAt = now();
     this.next = { ...this.next, ...what };
@@ -130,22 +138,29 @@ export class RemoteGame extends CoreGame {
       this.room = jsonOf(buffer);
       if (this.isHost && this.sizedAt > t - 600) Object.assign(this.room, this.sizes); else this.sizes = null;
       this.onRoom(this.room);
-    }
+    } else if (kind === 23) this.x.heard(this.h, buffer); // missing.js
   }
 
   // ---- Inputs
   // Taken with the next step. Presses are counted, so none is lost with a message.
-  input(x, z, bits) { this.x_ = x; this.z_ = z; this.want |= bits; }
+  input(x, z, bits) { this.x_ = x; this.z_ = z; this.want |= bits & PRESSES; this.held = bits & ~PRESSES; }
+  place(p) { this.spot = p; }
 
   sendInput() {
     const p = this.packet, n = ++this.number, i = n & (KEPT - 1), { want } = this;
     this.want = 0;
     if (want & DASH_BIT) this.dashes = (this.dashes + 1) & 255;
     if (want & JUMP_BIT) this.jumps = (this.jumps + 1) & 255;
-    this.at[i] = this.tick; this.xs[i] = this.x_; this.zs[i] = this.z_; this.bits[i] = want;
+    this.at[i] = this.tick; this.xs[i] = this.x_; this.zs[i] = this.z_; this.bits[i] = want | this.held;
     p.setUint32(1, n, true); p.setFloat32(5, this.x_, true); p.setFloat32(9, this.z_, true);
-    p.setUint8(13, 0); p.setUint8(14, this.dashes); p.setUint8(15, this.jumps);
-    this.line.offer(p); // the next one says it all
+    p.setUint8(13, this.held); p.setUint8(14, this.dashes); p.setUint8(15, this.jumps);
+    const { spot } = this;
+    if (spot) {
+      for (let k = 0; k < PLACE; k++) this.longer.setFloat32(16 + k * 4, spot[k], true);
+      this.x.gm_phone(this.h, this.me, ...spot);
+      this.spot = null;
+    }
+    this.line.offer(spot ? this.longer : p); // the next one says it all
     return i;
   }
 
@@ -182,7 +197,9 @@ export class RemoteGame extends CoreGame {
     if (bytes.length > 2048) return;
     new Uint8Array(x.memory.buffer, this.dataPtr, bytes.length).set(bytes);
     if (x.gm_load(this.h, this.dataPtr, bytes.length) !== 1) { if (this.line.wanted) { this.close(); this.onRefused('version'); } return; }
+    this.reshape();
     this.read(this.truth);
+    this.fetch(x.gm_scores, this.scores);
     // In the lobby every ball shows with how many lives a round starts.
     const lives = this.truth[HEAD + this.me * EACH + 2];
     if (this.truth[1] === LOBBY && lives && lives !== this.lives && !(now() - this.livedAt < 600)) { this.lives = lives; if (this.room) this.onRoom(this.room); }
@@ -221,6 +238,15 @@ export class RemoteGame extends CoreGame {
     if (this.tick > tick) { this.read(this.new); if (this.tick === tick + 1) this.old.set(this.truth); }
     this.drain(null);
     this.ease(start);
+  }
+
+  // In the lobby the arena has the shape that belongs to the size in the list of players: the two come by different ways,
+  // and the host's slider counts here before the room has heard of it.
+  reshape() {
+    if (!this.room) return;
+    this.read(this.truth);
+    const { truth } = this, [long, corner] = shapeOf(this.room);
+    if (truth[1] === LOBBY && (Math.abs(truth[8] - long) > 0.01 || Math.abs(truth[9] - corner) > 0.01)) this.x.gm_shape(this.h, long, corner);
   }
 
   // The balls stay where they were drawn; the difference to where they should be fades.
@@ -274,6 +300,7 @@ export class RemoteGame extends CoreGame {
     if (ahead) this.go(passed);
     if (state) { this.state = null; this.adopt(state); }
     if (!ahead && this.known) this.go(passed);
+    this.fetch(this.x.gm_phones, this.phones);
     const out = blend(this.old, this.new, Math.min(1, this.rest), this.out), { off, turn, truth } = this, keep = Math.exp(-Math.min(passed, 1000) / FADE);
     for (let i = 0; i < SLOTS; i++) {
       const s = HEAD + i * EACH, o = i * 3, q = i * 4;
@@ -317,7 +344,7 @@ export class RemoteGame extends CoreGame {
 
   // For the telemetry, once a second. Corrections in mm at the present size of the arena.
   metrics() {
-    const mm = (this.room ? this.room.diameter_cm : 24) * 5, own = p95(this.wrongOwn.splice(0));
+    const mm = (this.room ? this.room.width_cm : USUAL) * 5, own = p95(this.wrongOwn.splice(0));
     return { ping_ms: this.trips.length ? middle(this.trips.splice(0)) : undefined, state_gap_ms_p95: p95(this.gaps.splice(0)), correction_mm_p95: mm * p95(this.wrong.splice(0)),
       correction_own_mm_p95: own === undefined ? undefined : mm * own, ahead_ms: this.lead ? this.lead * STEP * 1000 : undefined, reconnects: this.reconnects, room_players: this.people };
   }

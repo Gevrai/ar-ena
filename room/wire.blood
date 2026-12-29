@@ -1,8 +1,9 @@
 namespace room
 
-// The messages of `docs/plan.md`, "Playing together". The first byte is the kind, numbers are little-endian.
+// The messages of `docs/plan.md`, "Playing together" and "Groundwork for many minigames". The first byte is the kind,
+// numbers are little-endian.
 
-pub const VERSION: u32 = 1
+pub const VERSION: u32 = 2
 /// The longest message a phone may send, with its kind.
 pub const MAX_MESSAGE: u64 = 2049
 
@@ -33,7 +34,13 @@ priv struct Wish {
     pattern: Option<f64> = .None
     start: Option<bool> = .None
     lobby: Option<bool> = .None
-    diameter_cm: Option<f64> = .None
+    team: Option<f64> = .None
+    mode: Option<f64> = .None
+    option: Option<f64> = .None
+    length_cm: Option<f64> = .None
+    width_cm: Option<f64> = .None
+    corners: Option<f64> = .None
+    own_size: Option<bool> = .None
     tag_mm: Option<f64> = .None
     bots: Option<f64> = .None
     bot_level: Option<f64> = .None
@@ -61,7 +68,13 @@ priv struct Player {
 @derive(std.Json)
 priv struct Listing {
     host: i32
-    diameter_cm: f64
+    mode: u32
+    option: u32
+    length_cm: f64
+    width_cm: f64
+    corners: f64
+    /// The size comes from the minigame and not from the host.
+    own_size: bool
     tag_mm: f64
     bot_level: u32
     players: Vec<Player>
@@ -73,6 +86,13 @@ priv struct Refusal {
     text: str
 }
 
+/// Where a phone is and the direction it looks in, in the arena's unit.
+@derive(Copy)
+priv struct Place { numbers: [f32; 6] }
+
+/// Nobody at the table is further away than this.
+priv const FAR: f32 = 1000.0
+
 @derive(Copy)
 priv struct Input {
     number: u32
@@ -81,15 +101,27 @@ priv struct Input {
     held: u8
     dashes: u8
     jumps: u8
+    /// Only in some of the inputs.
+    place: Option<Place> = .None
 }
 
-/// None when the length is wrong or the direction isn't a number.
+/// None when the length is wrong, or something isn't a number or lies nowhere near.
 priv fn read_input(m: [u8]) -> Option<Input> {
-    if m.len() != 16 { return .None }
+    if m.len() != 16 && m.len() != 40 { return .None }
     let x = std.f32.from_bits(std.bytes.load_u32_le(m, 5))
     let z = std.f32.from_bits(std.bytes.load_u32_le(m, 9))
     if !x.is_finite() || !z.is_finite() { return .None }
-    .Some(Input { number: std.bytes.load_u32_le(m, 1), x, z, held: m[13], dashes: m[14], jumps: m[15] })
+    let place: Option<Place> = .None
+    if m.len() == 40 {
+        let numbers: [f32; 6] = [0.0; 6]
+        for k in 0u64..6 {
+            let v = std.f32.from_bits(std.bytes.load_u32_le(m, 16 + k * 4))
+            if !(v.abs() <= FAR) { return .None }
+            numbers[k] = v
+        }
+        place = .Some(Place { numbers })
+    }
+    .Some(Input { number: std.bytes.load_u32_le(m, 1), x, z, held: m[13], dashes: m[14], jumps: m[15], place })
 }
 
 priv fn with_text(kind: u8, text: str) -> Vec<u8> {
