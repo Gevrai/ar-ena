@@ -195,6 +195,6 @@ The host's own page is a peer like the others, without a network between.
 `quick` (unordered, no repeats) for inputs, states, events and pings. `RemoteGame` uses a link with `send`, `onmessage`,
 `onclose`; WebSocket and WebRTC are two of them.
 **Meeting** is apart from the link: something that carries an offer to the host and an answer back, as short text.
-First kind: by hand or QR, without any server. Second kind, a 4-character code through a broker: after the user's
-decision which broker.
+First kind: by hand or QR, without any server. Second kind, a 4-character code through PeerJS's
+public service (decided by the user), in part 2.
 **Part 2**: QR codes for wifi and lobby, installable page that works without internet, GitHub Pages.

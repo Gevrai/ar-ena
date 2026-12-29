@@ -131,3 +131,9 @@ decided. Never delete an entry; write a new one that replaces it.
 ## 2026-12-29 — First shared game (user)
 - **Playing together through the server works** on two real phones and with a bot: "a very nice base".
 - **Next: phone to phone** (orchestrator): the room runs in the host's phone, with the same messages over WebRTC.
+
+## 2026-12-29 — Meeting service (user)
+- **The 4-character code goes through PeerJS's free public service.** It only brings the phones together; the game
+  runs directly between them. The service sees the phones' internet addresses.
+- Details (orchestrator): nothing else is sent there, no names. The room's id there is the code with a prefix of our
+  own. Without internet, phones join by QR code. If the service is down, QR codes and the server still work.
