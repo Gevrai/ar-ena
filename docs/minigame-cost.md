@@ -19,3 +19,8 @@ tokens. A further theme: Birthday cake took 24 min, 15 of them waiting, so 9 min
 in the list and 4 shared; 4.5 kB more to download. Pop-up book: 35 min, 17 of them waiting, 173,000 tokens, 433 lines and 1 in the
 list, 7.0 kB more. Haunted night: 20 min, 6 of them waiting, 167,000 tokens, 462 lines and 1 in the list,
 6.9 kB more.
+
+The page, afterwards: Petanque and Goals together (turn board, line, steering by phone or thumb, tests of whole rounds) took
+111 min including waiting and 280,000 tokens; 195 lines in their two files, and hooks in the page's shared files. Both need a
+control or a board of their own; Tag and Zombies needed only a word file of 13 and 15 lines. So a minigame that uses the stick
+is cheap on both sides, and one with a new way of playing costs more in the page than in the core.

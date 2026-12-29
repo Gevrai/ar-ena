@@ -237,3 +237,4 @@ decided. Never delete an entry; write a new one that replaces it.
 - 8 s between two minigames, or at once when the host says so. Minigames that don't fit the number of players are left out.
 - The themed drawing goes live only when it is fast enough for weak phones: on the test machine it made 6 to 8 pictures a
   second where the plain one made 60.
+- In the look Ice, which is the ice stadium, the stadium's sounds play (whistle, crowd). The plain ice sounds stay in the list.
