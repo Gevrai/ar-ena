@@ -230,12 +230,19 @@ the seed of `rm_open` is ignored.
 - Open: a lost wire needs new texts, no inviting during a round, no moving of the host to another phone. Only real
   phones can show: screen lock, hotspot, iPhone, battery.
 
-## iPhone 6s in camera mode, first look, 2026-12-29
+## iPhone 8 (iOS 16.7) in camera mode, first look, 2026-12-29
 From the telemetry of about 100 s in the lobby, alone; no recording yet.
 - **The game connection works** in Safari with our own certificate: ping 64 ms (median), no reconnects.
 - 21 to 23 pictures a second, sensors 60 Hz, reading 8.5 ms, finding 4.5 ms (medians), drawing about 1 ms.
 - **Upright**: tracker found in nearly every picture, lens 0.89 to 0.90 and steady, delay 0 to 12 ms.
-- **Held sideways something is wrong**: lens runs to 0.57 and later 1.3, delay to its limit of -20 ms, distance reads 4
-  to 14 cm, and the wrong lens stays after turning back. Suspected: the axes of the sensors or the picture's turn on
-  iOS in landscape. Needs a recording of 10 s upright and 10 s sideways. Whatever the cause, the page should not believe
-  a lens that changes that much, and should go back to the last steady one.
+- **Held sideways the sensors were upside down**: this Safari's `screen.orientation.angle` says 270 where Android says
+  90, so all sensor axes were turned by 180 degrees; lens and delay ran away in the attempt to fit. Proven by replaying
+  the user's recordings with the axes turned back:
+
+| Prediction off, median / 95% (at 640 px) | As sent | Turned back |
+|---|---|---|
+| Sideways, 10 s | 230 / 1356 px, lens 0.75 | 2.7 / 20 px, lens 0.90 |
+| Switching between both, 10 s | 33 / 566 px | 5.4 / 46 px |
+| Upright, 10 s | 3.4 / 16 px, lens 0.90 | the same |
+
+The user: "it actually felt pretty good" upright. It is our own tracking; Safari gives pages no ARKit.
