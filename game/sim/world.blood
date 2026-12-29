@@ -2,11 +2,18 @@ namespace sim
 
 // All balls together, half a step at a time.
 
+@derive(Copy, Eq)
+pub enum What {
+    Hit
+    Landing
+    /// Ball `one` fell through ring number `other`, from above.
+    Through
+}
+
 /// What the world has to tell after a move; the rules decide what it means.
 @derive(Copy)
 pub struct Report {
-    /// A hit of two balls, else a landing.
-    pub hit: bool
+    pub what: What
     pub one: u64
     pub other: u64 = 0
     /// Closing speed, and the share of it that ball `one` brought; or the speed of the fall.
@@ -26,20 +33,32 @@ const HIT_LEAST: f32 = 0.2
 /// From the sky a ball bounces once: this share of its speed comes back, if it falls faster than this.
 const DROP_BOUNCE: f32 = 0.25
 const DROP_HARD: f32 = 2.0
+/// A loose ball that would come back more slowly than this stays down.
+const LAST_BOUNCE: f32 = 0.25
 /// So much of a block's push must go up to stand on it.
 const CARRIES: f32 = 0.7
 
 /// Half a step: everybody moves, then contacts are resolved, a few rounds because pushing one ball away may push it
 /// into the next. The order turns around with every `turn`, so that no slot has an advantage. The first block is the
-/// ground. With a wall nobody gets out of that shape. `reports` needs room for `MOST_REPORTS`; it isn't cleared.
-pub fn travel(mut bodies: Vec<Body>, blocks: Vec<Block>, wall: Option<Shape>, feel: Feel, turn: u32, mut reports: Vec<Report>) {
+/// ground. With a wall no fenced ball gets out of that shape. `reports` needs room for `MOST_REPORTS`; it isn't cleared.
+pub fn travel(mut bodies: Vec<Body>, blocks: Vec<Block>, rings: Vec<Ring>, wall: Option<Shape>, feel: Feel, turn: u32, mut reports: Vec<Report>) {
     let n = bodies.len()
     for i in 0..n {
         let b = bodies[i]
         if b.being is .Gone { continue }
         let touching = b.being is .Solid && b.stands(blocks, feel.radius)
         b.climbs = b.flying && b.is_beside(blocks, feel.radius)
+        if touching && blocks[0].dome > 0.0 { b.run_down(blocks[0], feel) }
+        let high = b.y
         b.move_on(feel, touching, HALF_STEP)
+        for k in 0..rings.len() {
+            let ring = rings[k]
+            // The whole ball, so that one on the rim doesn't count yet.
+            let falls = high > ring.y && b.y <= ring.y
+            if falls && length(b.x - ring.x, b.z - ring.z) < ring.radius - ring.tube && reports.len() < MOST_REPORTS {
+                reports.push(Report { what: .Through, one: i, other: k, speed: -b.vy, x: b.x, y: b.y, z: b.z })
+            }
+        }
         bodies[i] = b
     }
     for round in 0u32..4 {
@@ -56,7 +75,10 @@ pub fn travel(mut bodies: Vec<Body>, blocks: Vec<Block>, wall: Option<Shape>, fe
             for k in 1..blocks.len() {
                 let _ = bodies[i].rest_on(blocks[k], feel.radius)
             }
-            if wall is .Some(shape) { bodies[i].fence(shape, feel.wall_bounce) }
+            for ring in rings {
+                bodies[i].meet_ring(ring, feel.radius, feel.loose_bounce)
+            }
+            if wall is .Some(shape) && bodies[i].fenced { bodies[i].fence(shape, feel.wall_bounce) }
         }
     }
     for i in 0..n {
@@ -66,13 +88,15 @@ pub fn travel(mut bodies: Vec<Body>, blocks: Vec<Block>, wall: Option<Shape>, fe
         let lands = b.stands(blocks, feel.radius) && b.flying && fall >= 0.0 && b.being is .Solid
         if lands && b.dropping && fall > DROP_HARD {
             b.vy = fall * DROP_BOUNCE
+        } else if lands && b.loose && fall * feel.loose_bounce > LAST_BOUNCE {
+            b.vy = fall * feel.loose_bounce
         } else if lands {
             b.flying = false
             b.dropping = false
         }
         bodies[i] = b
         if lands && reports.len() < MOST_REPORTS {
-            reports.push(Report { hit: false, one: i, speed: fall, x: b.x, y: b.y, z: b.z })
+            reports.push(Report { what: .Landing, one: i, speed: fall, x: b.x, y: b.y, z: b.z })
         }
     }
 }
@@ -87,6 +111,14 @@ fn Body.stands(mut b: Body, blocks: Vec<Block>, radius: f32) -> bool {
     stands
 }
 
+/// A dome pushes the ball down its slope.
+fn Body.run_down(mut b: Body, ground: Block, feel: Feel) {
+    let edge = ground.shape.edge(b.x - ground.x, b.z - ground.z)
+    let push = feel.gravity * ground.slope(edge.out) * HALF_STEP
+    b.vx += edge.ux * push
+    b.vz += edge.uz * push
+}
+
 fn Body.is_beside(b: Body, blocks: Vec<Block>, radius: f32) -> bool {
     for k in 1..blocks.len() {
         let it = blocks[k]
@@ -95,9 +127,9 @@ fn Body.is_beside(b: Body, blocks: Vec<Block>, radius: f32) -> bool {
     false
 }
 
-/// Height of what is right under a place: 0, or the top of a block.
+/// Height of what is right under a place: the ground, which is 0 when it is flat, or the top of a block.
 pub fn floor_at(blocks: Vec<Block>, x: f32, z: f32) -> f32 {
-    let top: f32 = 0.0
+    let top: f32 = if blocks[0].dome > 0.0 { blocks[0].rise(blocks[0].shape.edge(x - blocks[0].x, z - blocks[0].z).out) } else { 0.0 }
     for k in 1..blocks.len() {
         let it = blocks[k]
         if it.shape.holds(x - it.x, z - it.z) { top = top.max(it.top) }
@@ -118,6 +150,10 @@ fn touch(mut bodies: Vec<Body>, i: u64, j: u64, blocks: Vec<Block>, feel: Feel, 
     }
     let hit = meet(mut a, mut b, feel, slides)
     let loud = hit.speed > HIT_LEAST
+    if hit.touch {
+        a.met = a.met | (1u64 << j.to_u32())
+        b.met = b.met | (1u64 << i.to_u32())
+    }
     if loud {
         a.coast = 0
         b.coast = 0
@@ -126,8 +162,8 @@ fn touch(mut bodies: Vec<Body>, i: u64, j: u64, blocks: Vec<Block>, feel: Feel, 
     bodies[j] = b
     if !loud || reports.len() >= MOST_REPORTS { return }
     if hit.first >= 0.5 {
-        reports.push(Report { hit: true, one: i, other: j, speed: hit.speed, share: hit.first, x: a.x, y: a.y, z: a.z })
+        reports.push(Report { what: .Hit, one: i, other: j, speed: hit.speed, share: hit.first, x: a.x, y: a.y, z: a.z })
     } else {
-        reports.push(Report { hit: true, one: j, other: i, speed: hit.speed, share: 1.0 - hit.first, x: b.x, y: b.y, z: b.z })
+        reports.push(Report { what: .Hit, one: j, other: i, speed: hit.speed, share: 1.0 - hit.first, x: b.x, y: b.y, z: b.z })
     }
 }

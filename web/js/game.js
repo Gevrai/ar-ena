@@ -15,15 +15,14 @@
 //   knows(what, value): has this core that number for gm_tune?
 // Only from the one on this phone: start(bots, level), pause(on), tune(what, value), choose(what). For the others see remote.js.
 
-import { complete } from './missing.js';
-
 export const HEAD = 16, EACH = 16, SLOTS = 16, VIEW = HEAD + SLOTS * EACH;
-export const THINGS = VIEW, THING = 12, MOST_THINGS = 16, SIZE = VIEW + 1 + MOST_THINGS * THING;
+export const THINGS = VIEW, THING = 12, MOST_THINGS = 48, SIZE = VIEW + 1 + MOST_THINGS * THING;
 export const PLACE = 6; // numbers for a phone
+export const HILL = 1, LOOSE = 2, RING = 3, MARK = 4, LINE = 5, BOARDS = 6, DOME = 7, WALL = 8; // kinds of things
 export const LOBBY = 0, COUNTDOWN = 1, PLAY = 2, OVER = 3;
 export const OUT = 0, PLAYING = 1, FALLING = 2, WAITING = 3, PROTECTED = 4;
-export const HIT = 1, DASH = 2, FALL = 3, BACK = 4, GONE = 5, WON = 6, START = 7, JUMP = 8, LAND = 9;
-export const DASH_BIT = 1, JUMP_BIT = 2, CHARGE_BIT = 16, PRESSES = DASH_BIT | JUMP_BIT, JUMP_SPEED = 18; // the last one is a number for gm_tune
+export const HIT = 1, DASH = 2, FALL = 3, BACK = 4, GONE = 5, WON = 6, START = 7, JUMP = 8, LAND = 9, THROWN = 30, TURN = 31, ROUND = 32;
+export const DASH_BIT = 1, JUMP_BIT = 2, CHARGE_BIT = 4, PRESSES = DASH_BIT | JUMP_BIT, JUMP_SPEED = 18; // the last one is a number for gm_tune
 
 const URL_WASM = new URL('../wasm/game.wasm', import.meta.url);
 export const STEP = 1 / 60;
@@ -43,9 +42,12 @@ export const blend = (a, b, k, out) => {
     for (let i = s + 10; i < s + 14; i++) out[i] /= len;
   }
   // A thing that stays where it is may rise or sink; one that is elsewhere is drawn there at once.
-  for (let s = THINGS + 1, n = Math.min(a[THINGS], b[THINGS]); n > 0; n--, s += THING) {
-    if (a[s] !== b[s] || Math.abs(a[s + 2] - b[s + 2]) + Math.abs(a[s + 4] - b[s + 4]) > 0.2) continue;
-    for (const i of [s + 2, s + 3, s + 4, s + 6]) out[i] = a[i] + (b[i] - a[i]) * k;
+  // Loose balls change places in the list, but keep their number (11).
+  for (let s = THINGS + 1, n = 0; n < b[THINGS]; n++, s += THING) {
+    let o = s;
+    if (b[s] === LOOSE) for (let i = 0, p = THINGS + 1; i < a[THINGS]; i++, p += THING) if (a[p] === LOOSE && a[p + 11] === b[s + 11]) { o = p; break; }
+    if (n >= a[THINGS] && o === s || a[o] !== b[s] || a[o + 11] !== b[s + 11] || Math.abs(a[o + 2] - b[s + 2]) + Math.abs(a[o + 4] - b[s + 4]) > 0.4) continue;
+    for (const i of [2, 3, 4, 6]) out[s + i] = a[o + i] + (b[s + i] - a[o + i]) * k;
   }
   return out;
 };
@@ -58,7 +60,11 @@ export const inside = (x, z, hx, hz, corner) => {
 // The height on which a ball at this place would lie: 0 for the platform, more on something raised.
 export const floorAt = (g, x, z) => {
   let y = 0;
-  for (let s = THINGS + 1, n = g[THINGS]; n > 0; n--, s += THING) if (g[s + 6] > 0 && inside(x - g[s + 2], z - g[s + 4], g[s + 5], g[s + 7], g[s + 10]) > 0) y = Math.max(y, g[s + 3] + g[s + 6]);
+  for (let s = THINGS + 1, n = g[THINGS]; n > 0; n--, s += THING) {
+    if (g[s] !== HILL && g[s] !== DOME && g[s] !== WALL || !(g[s + 6] > 0)) continue;
+    const deep = inside(x - g[s + 2], z - g[s + 4], g[s + 5], g[s + 7], g[s + 10]);
+    if (deep > 0) y = Math.max(y, g[s] === DOME ? 2 * g[s + 6] * (1 - (1 - deep / g[s + 5]) ** 2) : g[s + 3] + g[s + 6]);
+  }
   return y;
 };
 
@@ -74,7 +80,7 @@ export class CoreGame {
 
   constructor(x) {
     if (x.__wasm_call_ctors) x.__wasm_call_ctors();
-    x = this.x = complete(x);
+    this.x = x;
     this.viewPtr = x.blood_alloc(VIEW * 4, 16) >>> 0;
     this.textPtr = x.blood_alloc(TEXT, 16) >>> 0; // things, scores, phones and descriptions, one after the other
     this.eventPtr = x.blood_alloc(MOST_EVENTS * 32, 16) >>> 0;
@@ -98,6 +104,14 @@ export class CoreGame {
 
   // Numbers that a call of the core writes: gm_scores, gm_phones.
   fetch(call, into) { if (call(this.h, this.textPtr, into.length)) into.set(new Float32Array(this.x.memory.buffer, this.textPtr, into.length)); }
+
+  // Are all in one team, so that no round can start?
+  get oneSided() {
+    if (!this.about.teams || !this.x.gm_teams(this.h, this.textPtr, SLOTS)) return false;
+    const teams = new Uint32Array(this.x.memory.buffer, this.textPtr, SLOTS), sides = new Set();
+    for (let i = 0; i < SLOTS; i++) if (this.new[HEAD + i * EACH]) sides.add(teams[i] || 3 + i);
+    return sides.size === 1;
+  }
 
   knows(what, value) {
     const h = this.x.gm_open(1), yes = this.x.gm_tune(h, what, value) === 1;

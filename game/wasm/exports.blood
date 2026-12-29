@@ -101,6 +101,53 @@ pub fn gm_things(h: u64, mut out: [f32]) -> u32 {
     n
 }
 
+/// The numbers of all minigames, in the order of the list. Returns how many there are, 0 when `out` is too small.
+@export("gm_modes")
+pub fn gm_modes(mut out: [u32]) -> u32 {
+    let all = game.mode_numbers()
+    if out.len() < all.len() { return 0 }
+    for i in 0..all.len() {
+        out[i] = all[i]
+    }
+    all.len().to_u32()
+}
+
+@export("gm_about")
+pub fn gm_about(mode: u32, mut out: [u8]) -> u32 {
+    let text = game.about_text(mode)
+    if out.len() < text.len() { return 0 }
+    for i in 0..text.len() {
+        out[i] = text.byte(i)
+    }
+    text.len().to_u32()
+}
+
+@export("gm_phone")
+pub fn gm_phone(h: u64, slot: u32, x: f32, y: f32, z: f32, ax: f32, ay: f32, az: f32) -> u32 {
+    as_number(std.hot.try_with_box_mut<game.Game, bool>(h) { g => g.phone(slot, x, y, z, ax, ay, az) })
+}
+
+@export("gm_phones")
+pub fn gm_phones(h: u64, mut out: [f32]) -> u32 {
+    let .Some(g) = std.hot.try_box_take<game.Game>(h) else { return 0 }
+    let n = g.phones_of(mut out)
+    let _ = std.hot.try_box_put(h, move g)
+    n
+}
+
+@export("gm_team")
+pub fn gm_team(h: u64, slot: u32, team: u32) -> u32 {
+    as_number(std.hot.try_with_box_mut<game.Game, bool>(h) { g => g.join_team(slot, team) })
+}
+
+@export("gm_teams")
+pub fn gm_teams(h: u64, mut out: [u32]) -> u32 {
+    let .Some(g) = std.hot.try_box_take<game.Game>(h) else { return 0 }
+    let n = g.teams_of(mut out)
+    let _ = std.hot.try_box_put(h, move g)
+    n
+}
+
 @export("gm_scores")
 pub fn gm_scores(h: u64, mut out: [f32]) -> u32 {
     let .Some(g) = std.hot.try_box_take<game.Game>(h) else { return 0 }

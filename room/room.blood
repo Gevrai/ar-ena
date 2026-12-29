@@ -80,7 +80,6 @@ pub struct Room {
     priv own_size: bool
     /// The core doesn't have the present shape yet: it takes one only in the lobby.
     priv reshaped: bool
-    priv missing: Missing
     priv tag_mm: f64
     priv bots: u32
     priv bot_level: u32
@@ -108,7 +107,6 @@ pub fn Room.new(code: str, seed: u32) -> Room {
         corners: 1.0,
         own_size: true,
         reshaped: true,
-        missing: new_missing(),
         tag_mm: 45.0,
         bots: 0,
         bot_level: 1,
@@ -352,7 +350,6 @@ priv fn hear_input(mut r: Room, slot: u64, input: Input) {
     r.seats[slot].input = input
     if input.place is .Some(place) {
         place_phone(mut r.game, slot.to_u32(), place)
-        keep_place(mut r.missing, slot, .Some(place), r.now)
     }
 }
 
@@ -489,12 +486,10 @@ priv fn advance(mut r: Room, mut outs: Vec<Out>) {
         let state = saved(r.game)
         let events = if r.events.is_empty() { [] } else { events_message(r.events) }
         r.events.clear()
-        let places = places_message(r.missing, r.now)
         for s in r.seats {
             if s.peer == NO_PEER { continue }
             outs.push(Out { peer: s.peer, data: state_message(s.input.number, state), fleeting: true })
             if !events.is_empty() { outs.push(Out { peer: s.peer, data: events.clone(), fleeting: true }) }
-            if !places.is_empty() { outs.push(Out { peer: s.peer, data: places.clone(), fleeting: true }) }
         }
     }
 }

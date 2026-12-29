@@ -54,13 +54,16 @@ priv struct About {
     corner: f64 = 1.0
 }
 
-priv fn about(mode: u32) -> About { std.json.decode<About>(about_text(mode)) ?? About {} }
+priv fn about(mode: u32) -> About { std.json.decode<About>(game.about_text(mode)) ?? About {} }
 
-/// 0 none, 1 or 2. Not in the core yet.
-priv fn put_in_team(mut _g: game.Game, _slot: u32, _team: u32) {}
+/// 0 none, 1 or 2; in the lobby only.
+priv fn put_in_team(mut g: game.Game, slot: u32, team: u32) { let _ = g.join_team(slot, team) }
 
-/// Where the player's phone is. Not in the core yet: `missing.blood`.
-priv fn place_phone(mut _g: game.Game, _slot: u32, _place: Place) {}
+/// Where the player's phone is and looks. What can't be true changes nothing.
+priv fn place_phone(mut g: game.Game, slot: u32, place: Place) {
+    let n = place.numbers
+    let _ = g.phone(slot, n[0], n[1], n[2], n[3], n[4], n[5])
+}
 
 /// After a round, everybody back to the lobby. Nothing at any other time.
 priv fn back_to_lobby(mut g: game.Game) { let _ = g.lobby() }

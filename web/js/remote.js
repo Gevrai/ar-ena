@@ -36,7 +36,6 @@ const onPlatform = s => s === PLAYING || s === PROTECTED;
 export class RemoteGame extends CoreGame {
   constructor(x) {
     super(x);
-    x = this.x;
     this.canPause = false;
     this.dataPtr = x.blood_alloc(2048, 16) >>> 0;
     this.h = x.gm_open(1);
@@ -47,7 +46,7 @@ export class RemoteGame extends CoreGame {
     this.at = new Int32Array(KEPT); this.xs = new Float32Array(KEPT); this.zs = new Float32Array(KEPT); this.bits = new Uint8Array(KEPT);
     const bytes = new ArrayBuffer(16 + PLACE * 4);
     this.packet = new DataView(bytes, 0, 16); this.longer = new DataView(bytes); // the second one with the phone's place
-    this.spot = null;
+    this.spot = this.own = null; // the place to send, and the last one: the states bring it late
     this.packet.setUint8(0, INPUT);
     this.list = []; this.seen = [];
     this.number = 0; this.dashes = this.jumps = 0;
@@ -144,7 +143,7 @@ export class RemoteGame extends CoreGame {
   // ---- Inputs
   // Taken with the next step. Presses are counted, so none is lost with a message.
   input(x, z, bits) { this.x_ = x; this.z_ = z; this.want |= bits & PRESSES; this.held = bits & ~PRESSES; }
-  place(p) { this.spot = p; }
+  place(p) { this.spot = this.own = p; }
 
   sendInput() {
     const p = this.packet, n = ++this.number, i = n & (KEPT - 1), { want } = this;
@@ -198,6 +197,7 @@ export class RemoteGame extends CoreGame {
     new Uint8Array(x.memory.buffer, this.dataPtr, bytes.length).set(bytes);
     if (x.gm_load(this.h, this.dataPtr, bytes.length) !== 1) { if (this.line.wanted) { this.close(); this.onRefused('version'); } return; }
     this.reshape();
+    if (this.own) x.gm_phone(this.h, this.me, ...this.own);
     this.read(this.truth);
     this.fetch(x.gm_scores, this.scores);
     // In the lobby every ball shows with how many lives a round starts.

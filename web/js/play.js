@@ -1,8 +1,7 @@
 // The game on the screen: joins a source of the game (game.js), the thumbs, the drawing and the words around them.
-import { LocalGame, HEAD, EACH, SLOTS, LOBBY, COUNTDOWN, PLAY, OVER, PLAYING, PROTECTED, HIT, DASH, FALL, GONE, WON, START, JUMP, LAND, DASH_BIT, JUMP_BIT, CHARGE_BIT, floorAt } from './game.js';
+import { LocalGame, HEAD, EACH, SLOTS, LOBBY, COUNTDOWN, PLAY, OVER, PLAYING, PROTECTED, HIT, DASH, FALL, GONE, WON, START, JUMP, LAND, DASH_BIT, JUMP_BIT, CHARGE_BIT, TURN, ROUND, THINGS, floorAt } from './game.js';
 import { Controls, Heading } from './controls.js';
 import { Arena, HIGH } from './arena.js';
-import { Table } from './table.js';
 import { Minigames, Sizes } from './choice.js';
 import { USUAL, ownSize, shapeOf, withLength } from './sides.js';
 import { pageOf } from './modes/list.js';
@@ -55,7 +54,6 @@ export class GameScreen {
     this.root = root;
     this.on = on;
     this.arena = new Arena(gl);
-    this.table = new Table();
     this.heading = new Heading();
     this.controls = new Controls($('pad'), $('stick'), [$('dashButton'), $('jumpButton'), $('throwButton')]);
     this.tuning = new Tuning($('tuneList'), (what, v, normal) => { if (this.local) { if (v === null) this.local.tune(what, normal); this.local.tune(what, v); } });
@@ -69,7 +67,7 @@ export class GameScreen {
     $('go').onclick = () => { if (this.remote) this.remote.wish({ start: true }); else this.start(); };
     $('toLobby').onclick = () => this.remote.wish({ lobby: true });
     this.skin = { color: Math.min(15, Math.max(0, load('color', 0) | 0)), pattern: Math.min(15, Math.max(0, load('pattern', 0) | 0)) };
-    this.names = this.table.names; this.colors = this.table.colors;
+    this.names = new Array(SLOTS).fill(''); this.colors = Array.from({ length: SLOTS }, (_, i) => i);
     // What this player chose last, alone or as the host: the start of the next game.
     const arena = load('arena', undefined), old = load('size', 0); // the size alone is from before there were two sides
     this.choice = { mode: load('mode', 0), option: load('option', 0), ...(arena || (arena === undefined && old ? { ...withLength({ width_cm: old }, old), width_cm: Math.max(12, old), corners: 1 } : { length_cm: USUAL, width_cm: USUAL, corners: 1, own_size: true })) };
@@ -126,8 +124,9 @@ export class GameScreen {
     this.end();
     this.local.choose(this.ofChoice());
     this.source.open(this.bots, this.level);
-    this.dressBots();
     this.reset();
+    this.choose(this.bots);
+    this.dressBots();
   }
 
   // ---- The minigame and the arena
@@ -160,7 +159,7 @@ export class GameScreen {
     this.known(remote || this.local);
     save('mode', c.mode); save('option', c.option);
     save('arena', c.own_size ? null : { length_cm: c.length_cm, width_cm: c.width_cm, corners: c.corners });
-    if (remote) { this.lobby.show(remote); this.on.room(); } else { this.local.choose(this.ofChoice()); this.shown = ''; }
+    if (remote) { this.lobby.show(remote); this.on.room(); } else { this.local.choose(this.ofChoice()); this.choose(this.bots); }
     this.panels();
   }
 
@@ -180,8 +179,7 @@ export class GameScreen {
   // Another minigame: its buttons, its look, its module.
   turnTo(about) {
     this.about = about;
-    this.page = this.arena.page = pageOf(about.key);
-    this.arena.wear(about.theme);
+    this.page = pageOf(about.key);
     const has = c => about.controls.includes(c);
     this.controls.offer(has('stick'), [has('dash'), has('jump'), has('throw')]);
     $('pad').classList.toggle('nodash', !has('dash'));
@@ -207,7 +205,7 @@ export class GameScreen {
 
   // ---- Names and skins
   look(slot, name, color, pattern) {
-    this.names[slot] = name; this.colors[slot] = color; this.table.patterns[slot] = pattern;
+    this.names[slot] = name; this.colors[slot] = color; this.arena.look(slot, name, color, pattern);
     $('others').children[slot].style.color = wordCss(color);
     if (this.source && slot === this.source.me) $('mine').style.color = wordCss(color);
   }
@@ -235,7 +233,8 @@ export class GameScreen {
   hand(left) { $('left').checked = this.controls.left = left; $('game').classList.toggle('left', left); }
 
   choose(n, level = this.level) {
-    this.bots = Math.min(7, Math.max(1, n));
+    const { least, most } = this.source.about;
+    this.bots = Math.min(7, most - 1, Math.max(1, least - 1, n));
     this.level = level;
     save('bots', this.bots);
     save('level', level);
@@ -277,9 +276,11 @@ export class GameScreen {
 
   happened(e, g) {
     const { me } = this.source, mine = e.slot === me;
-    this.arena.event(e, this.now, this.colors);
+    this.arena.event(e, this.now);
     const words = this.page.says && this.phase === PLAY && !this.result ? this.page.says(e, me, i => this.names[i]) : null;
     if (words) { this.say(words.text, words.ms); if (words.buzz) buzz(words.buzz); }
+    if (e.kind === TURN && this.phase !== LOBBY) this.say(mine ? 'Your turn' : `${this.names[e.slot]}’s turn`, 1300);
+    if (e.kind === ROUND && g[13] < g[14]) this.say(e.slot >= 0 && e.slot < SLOTS ? `Round ${g[13]} of ${g[14]}: ${this.names[e.slot]}` : `Round ${g[13]} of ${g[14]}`, 4000);
     if (e.kind === START) { this.began(e.tick, g); this.say('Go!', 700); }
     if (e.kind === HIT && (mine || e.other === me)) { this.count.hits++; buzz(Math.round(15 + 45 * e.strength)); }
     if (e.kind === DASH && mine) this.count.dashes++;
@@ -329,7 +330,7 @@ export class GameScreen {
       if (playing) { this.began(tick, g); this.watching = !lives; }
     }
     if (playing) { if (lives) { this.alive = lives; this.watching = false; } else if (this.alive && !this.result) this.isOut(g); }
-    if (phase === OVER && before !== OVER) { this.won(g[3], g[0]); this.lobby.result(this.result.title, this.result.color); }
+    if (phase === OVER && before !== OVER && !(g[13] < g[14])) { this.won(g[3], g[0]); this.lobby.result(this.result.title, this.result.color); }
   }
 
   // How many take part, or still have lives.
@@ -340,16 +341,19 @@ export class GameScreen {
     const { source, controls } = this, now = this.now = performance.now();
     if (!source || !this.count) return;
     const metres = this.sides.width_cm / 200, placing = !$('hand').hidden;
-    const there = !!f.view && f.state > 0, seen = there && inPicture(f.projection, f.view, metres, metres * this.table.shape.z);
+    const there = !!f.view && f.state > 0, seen = there && inPicture(f.projection, f.view, metres, metres * (this.long || 1));
     const gap = this.lastFrame !== undefined && now - this.lastFrame > LOST;
     this.lastFrame = now;
     if (seen) this.seen = now;
     if (there) this.heading.look(f.view);
     this.there = there && !placing;
     // Others see it, and a minigame may need it. Only while the arena really is where it is drawn.
-    if (now - (this.placedAt || 0) >= PLACED) {
+    // A throw starts where the phone is at that moment: while charging and when letting go it goes with every picture.
+    // Without AR there is no true place, only the one a throw needs.
+    const throws = source.about.controls.includes('throw');
+    if (this.charging || now - (this.placedAt || 0) >= PLACED) {
       this.placedAt = now;
-      if (this.there && f.state === 1 && !f.flat) source.place(placeOf(f.view, metres)); else if (this.remote) source.place(null);
+      if (this.there && f.state === 1 && (!f.flat || throws)) source.place(placeOf(f.view, metres)); else if (this.remote) source.place(null);
     }
 
     const menu = !$('panel').hidden || !$('tune').hidden;
@@ -361,20 +365,23 @@ export class GameScreen {
     controls.enabled = !this.result && !this.watching && (this.phase === COUNTDOWN || this.phase === PLAY || (!!this.remote && this.phase === LOBBY && this.there));
     if (!this.paused) {
       const c = controls.read();
+      this.charging = c.held[2];
       if (controls.enabled) this.act(c); else source.input(0, 0, 0);
     } else { controls.rest(); this.wish = 0; }
     const g = source.view(f.t), list = source.events();
     const before = this.phase, { about } = source;
-    this.phase = g[1]; this.tick = g[0];
+    this.phase = g[1]; this.tick = g[0]; this.long = g[8];
     if (about !== this.about) this.turnTo(about);
     this.slots = this.taken(g);
     if (this.remote) this.follow(g, before);
+    else if (before === OVER && this.phase === COUNTDOWN) { this.reset(); this.phase = COUNTDOWN; } // the next round of a series
     list.forEach(e => this.happened(e, g));
     const t = performance.now();
     this.steps.push(t - now);
     if (f.view) {
-      const scene = this.table.fill(g, source.me, now, { aim: controls.enabled && about.controls.includes('dash') ? this.aim : null, scores: about.score === 'lives' ? null : source.scores, phones: $('figures').checked ? source.phones : null });
-      this.arena.draw(f, metres, scene);
+      this.arena.draw(f.projection, f.view, f.strength, metres, g, source.me, now, controls.enabled && about.controls.includes('dash') ? this.aim : null, {
+        things: g.subarray(THINGS + 1), n: g[THINGS], walls: this.phase === LOBBY, dark: 0,
+        scores: about.score === 'lives' ? null : source.scores, phones: $('figures').checked ? source.phones : null, page: this.page });
       this.draws.push(performance.now() - t);
     }
     this.balls = this.used(g); this.lives = g[HEAD + source.me * EACH + 2];
@@ -407,13 +414,17 @@ export class GameScreen {
 
   // The words and buttons. The page is touched only when something changed.
   show(g) {
-    const { me } = this.source, { now, phase } = this, round = phase === COUNTDOWN || phase === PLAY || phase === OVER;
+    const { me } = this.source, { now, phase, about } = this, round = phase === COUNTDOWN || phase === PLAY || phase === OVER;
     const own = HEAD + me * EACH, there = g[own + 3] === PLAYING || g[own + 3] === PROTECTED;
     const air = !there || g[own + 5] > g[5] + floorAt(g, g[own + 4], g[own + 6]) + 0.03, ready = Math.floor(g[own + 14] * 40) / 40;
     if (air !== this.air) { this.air = air; $('jumpButton').classList.toggle('ready', !air); } // neither works in the air
     const can = ready === 1 && !air;
     if (can !== this.can) { this.can = can; $('dashButton').classList.toggle('ready', can); }
     if (ready !== this.ready) { this.ready = ready; $('dashButton').style.setProperty('--k', ready * 360 + 'deg'); }
+
+    if (!about.controls.includes('stick')) $('throwButton').style.setProperty('--k', ready * 360 + 'deg');
+    const alike = !!this.remote && phase === LOBBY && this.remote.oneSided;
+    if (alike !== this.alike) { this.alike = alike; if (this.remote) this.lobby.show(this.remote); }
 
     let big = '', small = '';
     if (this.paused) {
@@ -426,11 +437,11 @@ export class GameScreen {
     if (this.paused) { /* said above */ } else if (phase === COUNTDOWN) big = String(Math.ceil(g[2])); else if (now < this.wordUntil) big = this.word;
     text($('big'), big);
     $('big').classList.toggle('word', big.length > 6);
-    const { about } = this, before = phase === COUNTDOWN && !this.paused;
+    const before = phase === COUNTDOWN && !this.paused;
     if (before && !small) small = `${about.name}: ${about.help}`; // what it is about, for the last time
     text($('small'), small);
 
-    const card = this.remote ? phase === OVER && !!this.result : this.there && !this.paused && (!round || !!this.result), lobby = !!this.remote && phase === LOBBY, host = !!this.remote && this.remote.isHost;
+    const between = phase === OVER && g[13] < g[14], card = this.remote ? phase === OVER && !!this.result && !between : this.there && !this.paused && (!round || !!this.result && !between), lobby = !!this.remote && phase === LOBBY, host = !!this.remote && this.remote.isHost;
     const counts = about.score === 'lives', scores = this.source.scores, goal = Math.round(scores[SLOTS]), left = phase === PLAY && g[12] > 0 ? Math.ceil(g[12]) : 0, choosing = !$('soloSheet').hidden;
     const lives = []; // or scores
     if (round) for (let i = 0; i < SLOTS; i++) lives.push(g[HEAD + i * EACH] ? (counts ? g[HEAD + i * EACH + 2] : Math.floor(scores[i] + 0.001)) : -1);
@@ -456,7 +467,7 @@ export class GameScreen {
     if (!card || this.remote) this.choosing(false);
     text($('title'), this.result ? this.result.title : about.name);
     $('title').style.color = (this.result && this.result.color) || '';
-    text($('place'), this.result ? (this.result.place > 1 ? `Place ${this.result.place} of ${this.playing + 1}` : '') : `${about.help} You are the ball under the arrow.`);
+    text($('place'), this.result ? (this.result.place > 1 ? `Place ${this.result.place} of ${this.playing + 1}` : '') : `${about.help}${about.controls.includes('stick') ? ' You are the ball under the arrow.' : ''}`);
     const list = (this.result && this.result.list) || [];
     $('scores').hidden = !list.length;
     $('scores').textContent = '';
@@ -464,8 +475,8 @@ export class GameScreen {
     text($('choose'), this.result ? 'Another minigame or arena' : 'Minigame and arena');
     text($('botCount'), this.bots === 1 ? '1 bot' : `${this.bots} bots`);
     [...$('levels').children].forEach((b, i) => { b.setAttribute('aria-pressed', String(i + 1 === this.level)); text(b, LEVELS[i]); });
-    $('fewer').disabled = this.bots <= 1;
-    $('more').disabled = this.bots >= 7;
+    $('fewer').disabled = this.bots <= Math.max(1, about.least - 1);
+    $('more').disabled = this.bots >= Math.min(7, about.most - 1);
     $('go').hidden = !!this.remote && !host;
     $('toLobby').hidden = !host;
     text($('go'), this.remote ? 'Again' : this.result ? 'Play again' : 'Start');

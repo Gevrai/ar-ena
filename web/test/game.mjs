@@ -387,13 +387,13 @@ const flat2 = async (b, srv) => {
     const p = await b.page(BASE + 'h/', { inject: [spy] });
     // The real core and the real drawing, step by step; the ring is read right after each picture.
     const seen = await p.eval(`(async () => {
-      const [{ Arena }, { LocalGame }, { FlatView }, { Table }] = await Promise.all(['arena', 'game', 'flat', 'table'].map(m => import('./js/' + m + '.js')));
+      const [{ Arena }, { LocalGame }, { FlatView }] = await Promise.all(['arena', 'game', 'flat'].map(m => import('./js/' + m + '.js')));
       const c = document.createElement('canvas'); c.width = c.height = 800;
-      const gl = c.getContext('webgl2'), a = new Arena(gl), g = await LocalGame.load(), table = new Table(), seen = [];
+      const gl = c.getContext('webgl2'), a = new Arena(gl), g = await LocalGame.load(), seen = [];
       g.tune(13, 3); g.start(1);
       let v, i = 0, bright = 0;
       const host = { gl, canvas: c, size: () => 0.24, onFrame: f => {
-        a.draw({ ...f, strength: 1 }, 0.12, table.fill(v, -1, i * 33)); // as another player sees it: without the white arrow and pattern
+        a.draw(f.projection, f.view, 1, 0.12, v, -1, i * 33, null); // as another player sees it: without the white arrow and pattern
         const px = new Uint8Array(4); bright = 0;
         for (let w = 0; w < 72; w++) {
           const at = [(v[20] + v[5] * 2.17 * Math.cos(w * Math.PI / 36)) * 0.12, ${HIGH} * 0.12, (v[22] + v[5] * 2.17 * Math.sin(w * Math.PI / 36)) * 0.12, 1], q = [0, 1, 2, 3].map(r => at.reduce((n, e, k) => n + f.view[k * 4 + r] * e, 0)), o = [0, 1, 2, 3].map(r => q.reduce((n, e, k) => n + f.projection[k * 4 + r] * e, 0));
@@ -404,10 +404,10 @@ const flat2 = async (b, srv) => {
       let heavy = false, after = 0;
       for (; i < 1200 && after < 20; i++) {
         g.input(0, heavy ? 0 : 1, 0);
-        v = g.view(i * 33); g.events().forEach(e => { if (e.kind !== 1) a.event(e, i * 33, table.colors); }); // hits flash as white as the ring
+        v = g.view(i * 33); g.events().forEach(e => { if (e.kind !== 1) a.event(e, i * 33); }); // hits flash as white as the ring
         const state = v[19];
         if (state === 4) heavy = true;
-        if (!heavy) { a.fill(table.fill(v, g.me, i * 33), 0.12); continue; }
+        if (!heavy) { view.frame(i * 33); continue; }
         if (state !== 4) after++;
         view.frame(i * 33);
         if (v[21] < v[5] + 0.01) seen.push([state, v[31], bright]);
@@ -426,15 +426,15 @@ const flat2 = async (b, srv) => {
     await until('the card', () => p.shown('card'), 20000);
     for (const n of [8, 16]) {
       const r = await p.eval(`(async () => {
-        const [{ Arena }, { LocalGame }, { FlatView }, { Table }] = await Promise.all(['arena', 'game', 'flat', 'table'].map(m => import('./js/' + m + '.js')));
+        const [{ Arena }, { LocalGame }, { FlatView }] = await Promise.all(['arena', 'game', 'flat'].map(m => import('./js/' + m + '.js')));
         const c = document.createElement('canvas'); c.width = 824; c.height = 1830;
-        const gl = c.getContext('webgl2', { antialias: true }), a = new Arena(gl), g = await LocalGame.load(), table = new Table(), ms = [];
+        const gl = c.getContext('webgl2', { antialias: true }), a = new Arena(gl), g = await LocalGame.load(), ms = [];
         g.start(${n - 1});
-        for (let k = 0; k < 16; k++) { table.names[k] = 'Somebody ' + k; table.patterns[k] = k; }
-        const host = { gl, canvas: c, size: () => 0.24, onFrame: f => { const t = performance.now(); a.draw(f, 0.12, table.fill(v, g.me, i * 66)); ms.push(performance.now() - t); } }, view = new FlatView(host);
+        for (let k = 0; k < 16; k++) a.look(k, 'Somebody ' + k, k, k);
+        const host = { gl, canvas: c, size: () => 0.24, onFrame: f => { const t = performance.now(); a.draw(f.projection, f.view, f.strength, 0.12, v, g.me, i * 66, null); ms.push(performance.now() - t); } }, view = new FlatView(host);
         view.running = true; window.requestAnimationFrame = () => 0;
         let v, i = 0;
-        for (; i < 120; i++) { v = g.view(i * 66); g.events().forEach(e => a.event(e, i * 66, table.colors)); view.frame(i * 66); }
+        for (; i < 120; i++) { v = g.view(i * 66); g.events().forEach(e => a.event(e, i * 66)); view.frame(i * 66); }
         gl.finish(); ms.sort((x, y) => x - y);
         return [ms[60], ms[114], a.calls, a.triangles, gl.getError()];
       })()`);

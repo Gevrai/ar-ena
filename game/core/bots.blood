@@ -33,9 +33,12 @@ fn Game.think(mut g: Game) {
         let b = g.balls[i]
         if !b.used || b.level == 0 { continue }
         let lobby = g.phase is .Lobby
-        let active = g.phase is .Play && b.state is .Playing | .Protected
+        let active = g.phase is .Play && if g.has_balls() { b.state is .Playing | .Protected } else { b.lives > 0 }
+        if g.uses(USES_THROW) && g.phones[i].age > 60 { g.stand(i) }
         g.act(i, active)
         let every = SKILLS[(b.level - 1).to_u64()].look + ((b.nature >> 4) & 3) * 2
+        // It is charging: the plan lets go at the right moment.
+        if g.balls[i].charge > 0 { continue }
         // When it looks depends on chance, not on the slot: whoever looks first after the start has an advantage.
         if g.tick.wrapping_add(b.nature + i.to_u32() * 5) % every != 0 { continue }
         if active { wish(mut g, i) } else if lobby { g.laze(i) } else { g.input(i.to_u32(), 0.0, 0.0, 0) }
@@ -169,4 +172,134 @@ fn Game.keeps_off_the_edge(mut g: Game, i: u64) -> bool {
     let panic = platform.edge(me.x, me.z).out > platform.hx - radius * 1.5 && outward > 0.9 && g.random() < 0.6 * skill.alert
     g.intend(i, skill.react, -soon.ux, -soon.uz, if panic { 1 } else { 0 })
     true
+}
+
+// Tools for the modes' `wish`.
+
+/// The nearest ball of another player in play for which `wanted` is true, or `NOBODY`.
+fn Game.nearest(g: Game, i: u64, wanted: u64 -> bool) -> u32 {
+    let best: f32 = 99.0
+    let found = NOBODY
+    // Counting from its own slot, so that of two equally near ones not every bot picks the lower.
+    for k in 1..SLOTS {
+        let j = (i + k) % SLOTS
+        let b = g.balls[j]
+        if !b.used || !(b.state is .Playing | .Protected) || !wanted(j) { continue }
+        let gap = sim.length(g.bodies[j].x - g.bodies[i].x, g.bodies[j].z - g.bodies[i].z)
+        if gap < best {
+            best = gap
+            found = j.to_u32()
+        }
+    }
+    found
+}
+
+/// Goes for ball `j`, to where it will be, as well as the bot can aim; with a dash when near, if `dashes`.
+fn Game.chase(mut g: Game, i: u64, j: u64, dashes: bool) {
+    let skill = g.skill(i)
+    let me = g.bodies[i]
+    let it = g.bodies[j]
+    let now = sim.length(it.x - me.x, it.z - me.z)
+    let lead = (now / 1.8).min(0.35)
+    let dx = it.x + it.vx * lead - me.x
+    let dz = it.z + it.vz * lead - me.z
+    let error = (skill.miss + 0.25 * part(g.balls[i].nature, 3)) * now
+    let wx = dx + (g.random() * 2.0 - 1.0) * error
+    let wz = dz + (g.random() * 2.0 - 1.0) * error
+    let size = sim.length(wx, wz).max(0.001)
+    let dash = dashes && now < 0.5 && g.balls[i].rest == 0 && g.random() < 0.4 * skill.alert
+    g.intend(i, skill.react, wx / size, wz / size, if dash { 1 } else { 0 })
+}
+
+/// Runs from every ball for which `danger` is true, along the edge rather than over it. Without one near it rests.
+fn Game.flee(mut g: Game, i: u64, danger: u64 -> bool) {
+    let skill = g.skill(i)
+    let me = g.bodies[i]
+    let platform = g.platform()
+    let free = platform.hx - g.radius() * 2.0
+    let nearest = g.nearest(i, danger)
+    let alarm = 0.6 + 0.4 * part(g.balls[i].nature, 1)
+    if nearest == NOBODY || sim.length(g.bodies[nearest.to_u64()].x - me.x, g.bodies[nearest.to_u64()].z - me.z) > alarm {
+        let (ox, oz) = platform.off(me.x, me.z)
+        g.intend(i, skill.react, ox * -0.5, oz * -0.5, 0)
+        return
+    }
+    let best: f32 = -99.0
+    let bx: f32 = 0.0
+    let bz: f32 = 0.0
+    let turn = g.random()
+    for k in 0u32..8 {
+        let angle = (turn + k.to_f32() / 8.0) * std.f32.TAU
+        let ux = std.f32.cos(angle)
+        let uz = std.f32.sin(angle)
+        let x = me.x + me.vx * 0.15 + ux * 0.35
+        let z = me.z + me.vz * 0.15 + uz * 0.35
+        let gap: f32 = 1.0
+        for j in 0..SLOTS {
+            let b = g.balls[j]
+            if j == i || !b.used || !(b.state is .Playing | .Protected) || !danger(j) { continue }
+            let it = g.bodies[j]
+            gap = gap.min(sim.length(it.x + it.vx * 0.3 - x, it.z + it.vz * 0.3 - z))
+        }
+        let score = gap - (platform.edge(x, z).out - free).max(0.0) * 3.0
+        if score > best {
+            best = score
+            bx = ux
+            bz = uz
+        }
+    }
+    let hurry = g.balls[i].rest == 0 && platform.edge(me.x + bx * 0.6, me.z + bz * 0.6).out < free && g.random() < 0.15 * skill.alert
+    g.intend(i, skill.react, bx, bz, if hurry { 1 } else { 0 })
+}
+
+/// Gives a bot a phone: outside the closed ring, each at its own place around the platform, looking at the middle.
+fn Game.stand(mut g: Game, i: u64) {
+    let ring = g.outline(1.0 + g.throwing().clear + 0.6)
+    let (x, z) = ring.around(i.to_f32() * 0.618)
+    let _ = g.set_phone(i, x, 1.6, z, -x, -1.6, -z)
+}
+
+/// A bot throws a ball so that it comes down at a place, as well as it can aim. False when it can't throw now.
+fn Game.throw_at(mut g: Game, i: u64, x: f32, y: f32, z: f32) -> bool {
+    if !g.may_throw(i) { return false }
+    let t = g.throwing()
+    let p = g.phones[i]
+    let skill = g.skill(i)
+    let wrong = (skill.miss + 0.1 * part(g.balls[i].nature, 3)) * 0.5
+    let tx = x + (g.random() * 2.0 - 1.0) * wrong
+    let tz = z + (g.random() * 2.0 - 1.0) * wrong
+    if !g.set_phone(i, p.x, p.y, p.z, tx - p.x, y - p.y, tz - p.z) { return false }
+    let (ux, uy, uz) = t.direction(g.phones[i])
+    let level = sim.length(ux, uz).max(0.05)
+    let before = g.radius() * 2.0
+    let far = (sim.length(tx - p.x, tz - p.z) - level * before).max(0.05)
+    let rise = y - p.y - uy * before
+    // far = speed * level * time, rise = speed * uy * time - gravity * time * (time + a half step) / 2.
+    let speed = t.fast
+    let time: f32 = 0.0
+    for _ in 0u32..3 {
+        let deep = (far * uy / level - rise - g.feel[GRAVITY] * time / 240.0).max(0.02)
+        speed = far / level * std.f32.sqrt(g.feel[GRAVITY] * 0.5 / deep)
+        time = far / (level * speed)
+    }
+    let share = (speed - t.slow) / (t.fast - t.slow).max(0.01)
+    let steps = (share * t.full().to_f32() + 0.5).max(1.0).min(t.full().to_f32()).to_u32()
+    g.input(i.to_u32(), 0.0, 0.0, 4)
+    g.balls[i].plan_x = 0.0
+    g.balls[i].plan_z = 0.0
+    g.balls[i].plan_buttons = 0
+    g.balls[i].plan_in = steps
+    true
+}
+
+/// Rolls to a place and stops there.
+fn Game.go_to(mut g: Game, i: u64, x: f32, z: f32) {
+    let me = g.bodies[i]
+    let skill = g.skill(i)
+    let dx = x - me.x
+    let dz = z - me.z
+    let error = (skill.miss + 0.25 * part(g.balls[i].nature, 3)) * 0.3
+    let wx = dx + (g.random() * 2.0 - 1.0) * error - me.vx * 0.2
+    let wz = dz + (g.random() * 2.0 - 1.0) * error - me.vz * 0.2
+    g.intend(i, skill.react, wx * 4.0, wz * 4.0, 0)
 }

@@ -1,12 +1,13 @@
-// The drawing of the game. What the balls roll on comes from a ground (ground.js, or a theme); the same everywhere are the
+// The drawing of the game. What the balls roll on and what stands on it is in ground.js; here are the
 // balls, flat or floating marks (shadows, rings, trails, flashes), the lobby's wall, the figures of the other players at
-// their phones, and the names. Lengths are in the game's unit, half the arena's width; y = 0 is the platform's top. What
-// goes in is a scene (table.js); docs/plan.md, "The drawing".
+// their phones, and the names. Lengths are in the game's unit, half the arena's width; y = 0 is the platform's top. The calls
+// from outside, which `Look` has too: constructor, look, clear, event, pictures, draw; docs/plan.md, "The drawing".
 import { Mesh } from './gpu.js';
 import { mul } from './mat.js';
-import { SLOTS, LOBBY, FALLING, PROTECTED, DASH, HIT, FALL, BACK, LAND, inside } from './game.js';
+import { SLOTS, FALLING, PROTECTED, DASH, HIT, FALL, BACK, LAND, LOOSE, RING, MARK, LINE, BOARDS, DOME, MOST_THINGS, inside } from './game.js';
 import { COLORS, PATTERN_GLSL } from './skins.js';
 import { Ground, HIGH, SHAPE_GLSL, outline } from './ground.js';
+import { Table } from './table.js';
 import { Labels } from './labels.js';
 
 export { HIGH };
@@ -79,21 +80,21 @@ const sphere = () => {
   return new Float32Array(v);
 };
 
-const BALL = 16, MARK = 10, MOST = 256, FIGURE = 3; // numbers of a ball and of a mark, most marks, balls that make a figure
+const BALL = 16, NUMBERS = 10, MOST = 256, FIGURE = 3; // numbers of a ball and of a mark, most marks, balls that make a figure
 const WHITE = [1, 1, 1], STEEL = [0.85, 0.92, 1], PINK = [1, 0.35, 0.8], AMBER = [1, 0.75, 0.2];
+const LOOKS = [AMBER, [1, 0.3, 0.1], [1, 0.85, 0.1], [1, 0.1, 0.3], [0.35, 0.8, 0.2]]; // of a mark, by its state: plain, bomb, crown, "it", zombie
 const TRAIL = 350, FLASH = 320; // ms
 const LEVEL = [0, 0, 0, 1];
 
 export class Arena {
   constructor(gl) {
     this.gl = gl;
-    this.plain = this.ground = new Ground(gl);
-    this.ball = new Mesh(gl, BALL_VS, BALL_FS, ['eye', 'to', 'sun', 'sky'], sphere(), [3], SLOTS * (1 + FIGURE) * BALL, [4, 4, 4, 4]);
-    this.marks = new Mesh(gl, MARK_VS, MARK_FS, ['shape', 'right', 'up'], new Float32Array([-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1]), [2], MOST * MARK, [4, 4, 2]);
+    this.ground = new Ground(gl);
+    this.table = new Table();
+    this.ball = new Mesh(gl, BALL_VS, BALL_FS, ['eye', 'to', 'sun', 'sky'], sphere(), [3], (SLOTS * (1 + FIGURE) + MOST_THINGS) * BALL, [4, 4, 4, 4]);
+    this.marks = new Mesh(gl, MARK_VS, MARK_FS, ['shape', 'right', 'up'], new Float32Array([-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1]), [2], MOST * NUMBERS, [4, 4, 2]);
     this.fence = new Mesh(gl, WALL_VS, WALL_FS, ['shape', 'high'], wall(), [4, 3]);
     this.labels = new Labels(gl);
-    this.worn = {}; // the grounds of the themes seen so far
-    this.page = {}; // the module of the minigame (modes/list.js), for marks of its own
     this.eye = new Float32Array(3); this.right = new Float32Array(3); this.up = new Float32Array(3);
     this.r = 0;    // a ball's radius
     this.high = 0; // how far up the wall is, 0 to 1
@@ -101,17 +102,14 @@ export class Arena {
     this.clear();
   }
 
-  // The look of a minigame, by its key. One that isn't built yet leaves today's.
-  wear(key) {
-    const make = Object.hasOwn(Arena.themes, key) && Arena.themes[key];
-    this.ground = make ? this.worn[key] = this.worn[key] || make(this.gl) : this.plain;
-  }
-
   clear() { this.trail = []; this.flashes = []; this.guard = new Array(SLOTS).fill(0); this.dashing = new Array(SLOTS).fill(0); this.hit = new Array(SLOTS).fill(0); }
 
-  // An event of the game, for what it leaves behind on the screen. colors: as in the scene.
-  event(e, now, colors) {
-    const own = COLORS[colors[e.slot]] || WHITE;
+  // How the ball of a slot looks, and the name over it ('' for none).
+  look(slot, name, color, pattern) { const { names, colors, patterns } = this.table; names[slot] = name; colors[slot] = color; patterns[slot] = pattern; }
+
+  // An event of the game, for what it leaves behind on the screen.
+  event(e, now) {
+    const own = COLORS[this.table.colors[e.slot]] || WHITE;
     if (e.kind === DASH) this.dashing[e.slot] = now + 260;
     if (e.kind === HIT) {
       this.hit[e.slot] = this.hit[e.other] = now + 140;
@@ -124,8 +122,8 @@ export class Arena {
 
   // One mark: its middle, size, colour with the part of it that hides what is below, kind and its number.
   mark(x, y, z, size, c, dim, a, kind, param) {
-    const p = this.marks, d = p.data, o = p.n * MARK;
-    if (o + MARK > d.length) return;
+    const p = this.marks, d = p.data, o = p.n * NUMBERS;
+    if (o + NUMBERS > d.length) return;
     p.n++;
     d[o] = x; d[o + 1] = y; d[o + 2] = z; d[o + 3] = size; d[o + 4] = c[0] * dim; d[o + 5] = c[1] * dim; d[o + 6] = c[2] * dim; d[o + 7] = a; d[o + 8] = kind; d[o + 9] = param;
   }
@@ -145,10 +143,18 @@ export class Arena {
     labels.begin(scene.names, scene.colors, scene.badges);
     for (const t of scene.things) {
       const size = Math.max(t.hx, t.hz);
-      if (t.hy <= 0.001) mark(t.x, 0.007, t.z, size, AMBER, 0.8 + 0.2 * Math.sin(now * 0.012), 0.5, 1, 0.86);
+      if (t.kind === LOOSE) this.loose(scene, t);
+      else if (t.kind === MARK) { // a small ball in the colour of its look, and a clock below when it runs
+        const c = LOOKS[t.state] || AMBER;
+        this.putBall(t.x, t.y, t.z, size, LEVEL, c, 0, 1, 1, 0.12 + 0.12 * Math.sin(now * 0.012), 0);
+        mark(t.x, t.y, t.z, size * 2.6, c, 0.6, 0, 4, 0);
+        if (t.progress > 0) mark(t.x, scene.floor(t.x, t.z) + 0.011, t.z, size * 3, c, 1, 0.8, 2, 1 - t.progress);
+      } else if (t.kind === LINE || t.kind === BOARDS || t.kind === DOME) continue;
+      else if (t.kind === RING) mark(t.x, scene.floor(t.x, t.z) + 0.006, t.z, size, AMBER, 0.15, 0.6, 1, 0.8); // its shadow
+      else if (t.hy <= 0.001) mark(t.x, 0.007, t.z, size, AMBER, 0.8 + 0.2 * Math.sin(now * 0.012), 0.5, 1, 0.86);
       else if (t.owner >= 0) mark(t.x, t.y + t.hy + 0.005, t.z, size * 0.92, WHITE, 0.9, 0.6, 1, 0.88);
     }
-    if (this.page.marks) this.page.marks(scene, mark);
+    if (scene.page && scene.page.marks) scene.page.marks(scene, mark);
     for (const b of scene.balls) {
       this.r = b.r;
       const { slot: i, x, y, z, r, state, floor } = b, color = COLORS[scene.colors[i]], high = y - r - floor;
@@ -189,6 +195,13 @@ export class Arena {
     for (const p of this.flashes) { const k = (now - p.t) / FLASH; mark(p.x, p.y, p.z, p.size * (0.5 + 0.7 * k), p.color, (p.dim || 1) * (1 - k), 0, p.ring ? 1 : 5, p.ring ? 0.85 : 0); }
   }
 
+  // A ball that isn't a player's own: in the colour of whoever threw it.
+  loose(scene, t) {
+    const own = t.owner >= 0, r = t.hx, floor = scene.floor(t.x, t.z), high = t.y - r - floor;
+    this.putBall(t.x, t.y, t.z, r, LEVEL, own ? COLORS[scene.colors[t.owner]] : WHITE, own ? scene.patterns[t.owner] : 0, 1, 0, 0, 0);
+    if (high > -r) this.mark(t.x, floor + 0.006, t.z, r * 1.25 / (1 + 1.2 * Math.max(0, high)), WHITE, 0.05, 0.8, 0, 0);
+  }
+
   drawBalls(cam, light = this.ground.light) {
     const { ball, gl } = this;
     ball.use(cam);
@@ -224,10 +237,12 @@ export class Arena {
     return new ImageData(up, size * SLOTS, size);
   }
 
-  // f: a picture from any of the views, {projection, view (table to camera, metres), strength: 1 fully visible, less is
-  // see-through}. metres: the game's unit. scene: from table.js.
-  draw(f, metres, scene) {
-    const { gl, ground, fence, marks, eye } = this, { view, projection: proj, strength } = f, { shape } = scene;
+  // view: table to camera, in metres. strength: 1 fully visible, less is see-through. metres: the game's unit. g: the view of
+  // the game. me: own slot. aim: where a dash would go, [x, z] of length 1, or null. more: {things: 12 numbers each as from
+  // gm_things, n: how many, walls: is the lobby's wall up, dark: 0 to 1, not used here}, and what only the page knows: {scores
+  // in place of lives or null, phones or null, page: the minigame's module}.
+  draw(proj, view, strength, metres, g, me, now, aim, more) {
+    const { gl, ground, fence, marks, eye } = this, scene = this.table.fill(g, me, now, aim, more), { shape } = scene;
     Mesh.calls = Mesh.triangles = 0;
     // The game's unit and the platform's top become part of the view.
     const v = mul(view, new Float32Array([metres, 0, 0, 0, 0, metres, 0, 0, 0, 0, metres, 0, 0, HIGH * metres, 0, 1])), cam = { proj, view: v, strength };
@@ -239,7 +254,7 @@ export class Arena {
     // The wall sinks when the round starts, and rises again for the lobby.
     const step = Math.min(1, Math.max(0, scene.now - this.drawn) / SINK || 0);
     this.drawn = scene.now;
-    this.high = Math.min(1, Math.max(0, this.high + (scene.phase === LOBBY ? step : -step)));
+    this.high = Math.min(1, Math.max(0, this.high + (scene.walls ? step : -step)));
     this.ball.upload(); marks.upload();
     gl.disable(gl.CULL_FACE);
     gl.enable(gl.DEPTH_TEST);
@@ -264,5 +279,4 @@ export class Arena {
     this.calls = Mesh.calls; this.triangles = Mesh.triangles;
   }
 }
-Arena.themes = {}; // key: gl => a ground
 const PLAIN = { to: [0.36, 0.9, 0.27], sun: [0.5, 0.5, 0.5], sky: [0.5, 0.5, 0.5] };

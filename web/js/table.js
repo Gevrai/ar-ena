@@ -1,6 +1,5 @@
-// What there is to draw at one moment, put together from a source of the game (game.js): the "scene" of docs/plan.md,
-// "The drawing". The objects are used again for every picture, so nobody may keep one.
-import { HEAD, EACH, SLOTS, THINGS, THING, MOST_THINGS, PLACE, OUT, WAITING, floorAt } from './game.js';
+// What there is to draw at one moment, put together for arena.js and ground.js from the game's numbers (game.js). The objects are used again for every picture, so nobody may keep one.
+import { HEAD, EACH, SLOTS, LOBBY, THINGS, THING, MOST_THINGS, PLACE, OUT, WAITING, floorAt } from './game.js';
 
 const pool = (n, make) => Array.from({ length: n }, make);
 
@@ -14,24 +13,27 @@ export class Table {
     this.me = 0; this.aim = null; this.now = 0;
   }
 
-  // g: a view. phones: the places of the phones, or null to leave them out. aim: [x, z] of length 1 where a dash would go, or null.
-  fill(g, me, now, { phones = null, aim = null, scores = null } = {}) {
+  // The height of the ground at a place.
+  floor(x, z) { return floorAt(this.g, x, z); }
+
+  // As in Arena.draw().
+  fill(g, me, now, aim, { things = g.subarray(THINGS + 1), n = g[THINGS], walls = g[1] === LOBBY, scores = null, phones = null, page = null } = {}) {
     const { shape, full } = this;
-    this.now = now; this.me = me; this.aim = aim;
+    this.g = g; this.now = now; this.me = me; this.aim = aim; this.walls = walls; this.page = page;
     this.phase = g[1]; this.seconds = g[2];
     shape.x = g[4]; shape.z = g[8]; shape.corner = g[9];
     // It shrinks by the same length on all sides; in the lobby and before that this is the shape itself.
     if (g[4] >= 1) { full.z = g[8]; full.corner = g[9]; } else if (full.z < g[8]) { full.z = g[8] + 1 - g[4]; full.corner = 1; }
     this.shrinks = g[4] < 1;
     this.things.length = this.balls.length = this.phones.length = 0;
-    for (let i = 0, s = THINGS + 1; i < g[THINGS]; i++, s += THING) {
+    for (let i = 0, s = 0; i < Math.min(n, MOST_THINGS); i++, s += THING) {
       const t = this.allThings[i];
-      t.kind = g[s]; t.state = g[s + 1]; t.x = g[s + 2]; t.y = g[s + 3]; t.z = g[s + 4]; t.hx = g[s + 5]; t.hy = g[s + 6]; t.hz = g[s + 7]; t.owner = g[s + 8]; t.progress = g[s + 9]; t.corner = g[s + 10]; t.extra = g[s + 11];
+      t.kind = things[s]; t.state = things[s + 1]; t.x = things[s + 2]; t.y = things[s + 3]; t.z = things[s + 4]; t.hx = things[s + 5]; t.hy = things[s + 6]; t.hz = things[s + 7]; t.owner = things[s + 8]; t.progress = things[s + 9]; t.corner = things[s + 10]; t.extra = things[s + 11];
       this.things.push(t);
     }
     for (let slot = 0, s = HEAD; slot < SLOTS; slot++, s += EACH) {
       this.badges[slot] = scores ? Math.floor(scores[slot] + 0.001) : g[s + 2];
-      if (!g[s] || g[s + 3] === OUT || g[s + 3] === WAITING) continue;
+      if (!g[s] || g[s + 3] === OUT || g[s + 3] === WAITING) continue; // also all of them in a minigame without a joystick
       const b = this.allBalls[slot];
       b.slot = slot; b.state = g[s + 3]; b.x = g[s + 4]; b.y = g[s + 5]; b.z = g[s + 6]; b.r = g[5]; b.ready = g[s + 14]; b.left = g[s + 15];
       for (let k = 0; k < 4; k++) b.q[k] = g[s + 10 + k];

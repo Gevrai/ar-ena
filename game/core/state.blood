@@ -6,6 +6,7 @@ pub const VIEW_SIZE: u64 = 272
 pub const EVENT_SIZE: u64 = 8
 pub const THING_SIZE: u64 = 12
 pub const SCORES_SIZE: u64 = 17
+pub const PHONES_SIZE: u64 = 96
 
 fn code(s: State) -> u32 {
     match s {
@@ -73,6 +74,12 @@ pub fn Game.view(g: Game, mut out: [f32]) -> u32 {
     out[11] = g.option.to_f32()
     let left = g.rules().left
     out[12] = left(g)
+    let playing = !(g.phase is .Lobby)
+    out[13] = if g.is_series() { g.round.to_f32() } else if playing { 1.0 } else { 0.0 }
+    out[14] = g.rounds().to_f32()
+    out[15] = number(g.turn).to_f32()
+    let rolls = g.has_balls()
+    let full = g.throwing().full().to_f32()
     let rest = sim.ticks(g.feel[DASH_REST]).to_f32()
     for i in 0..SLOTS {
         let b = g.balls[i]
@@ -82,7 +89,7 @@ pub fn Game.view(g: Game, mut out: [f32]) -> u32 {
         let values: [f32; 16] = [
             1.0, if b.level > 0 { 1.0 } else { 0.0 }, b.lives.to_f32(), code(b.state).to_f32(),
             o.x, o.y, o.z, o.vx, o.vy, o.vz, o.qx, o.qy, o.qz, o.qw,
-            (1.0 - b.rest.to_f32() / rest).max(0.0), b.left.to_f32() / 60.0,
+            if rolls { (1.0 - b.rest.to_f32() / rest).max(0.0) } else { (b.charge.to_f32() / full).min(1.0) }, b.left.to_f32() / 60.0,
         ]
         for k in 0u64..16 {
             out[at + k] = values[k]
@@ -91,20 +98,56 @@ pub fn Game.view(g: Game, mut out: [f32]) -> u32 {
     VIEW_SIZE.to_u32()
 }
 
-/// What is on the arena besides balls, as `docs/plan.md` describes it. Returns how many fit into `out`.
+/// What is on the arena besides the players' own balls, as `docs/plan.md` describes it: the mode's things first, the
+/// loose balls last. Returns how many fit into `out`.
 pub fn Game.things_of(g: Game, mut out: [f32]) -> u32 {
     let n = std.num.min(g.things.len(), out.len() / THING_SIZE)
     for i in 0..n {
         let t = g.things[i]
         let values: [f32; 12] = [
-            t.kind.to_f32(), t.state.to_f32(), t.x, t.high * 0.5, t.z, t.shape.hx, t.high * 0.5, t.shape.hz,
+            t.kind.to_f32(), t.state.to_f32(), t.x, t.y + t.high * 0.5, t.z, t.shape.hx, t.high * 0.5, t.shape.hz,
             number(t.owner).to_f32(), t.progress, t.shape.corner, 0.0,
         ]
         for k in 0..THING_SIZE {
             out[i * THING_SIZE + k] = values[k]
         }
     }
-    n.to_u32()
+    let balls = std.num.min(g.loose.len(), out.len() / THING_SIZE - n)
+    let r = g.radius()
+    for i in 0..balls {
+        let l = g.loose[i]
+        let o = g.bodies[SLOTS + i]
+        let values: [f32; 12] = [
+            BALL_THING.to_f32(), l.state.to_f32(), o.x, o.y, o.z, r, r, r, number(l.owner).to_f32(), 0.0, r, l.id.to_f32(),
+        ]
+        for k in 0..THING_SIZE {
+            out[(n + i) * THING_SIZE + k] = values[k]
+        }
+    }
+    (n + balls).to_u32()
+}
+
+/// Where the phones are: place and direction of every slot, all 0 where unknown. Returns the number of values, 0 when
+/// `out` is too small.
+pub fn Game.phones_of(g: Game, mut out: [f32]) -> u32 {
+    if out.len() < PHONES_SIZE { return 0 }
+    for i in 0..SLOTS {
+        let p = g.phones[i]
+        let values: [f32; 6] = [p.x, p.y, p.z, p.ax, p.ay, p.az]
+        for k in 0u64..6 {
+            out[i * 6 + k] = values[k]
+        }
+    }
+    PHONES_SIZE.to_u32()
+}
+
+/// The team of every slot. Returns their number, 0 when `out` is too small.
+pub fn Game.teams_of(g: Game, mut out: [u32]) -> u32 {
+    if out.len() < SLOTS { return 0 }
+    for i in 0..SLOTS {
+        out[i] = g.balls[i].team
+    }
+    SLOTS.to_u32()
 }
 
 /// The score of every slot and the one that wins, both 0 in a mode without. Returns their number, 0 when `out` is too
@@ -138,16 +181,24 @@ pub fn Game.take_events(mut g: Game, mut out: [f32]) -> u32 {
     n.to_u32()
 }
 
-const VERSION: u32 = 5
+const VERSION: u32 = 6
 /// Bytes before the slots, for each slot, and more for each bot and each changed number of `feel`.
-const HEAD: u64 = 26
+const HEAD: u64 = 27
 const SLOT: u64 = 32
 const BOT: u64 = 5
 const CHANGE: u64 = 5
 /// The mode's own block at the end is at most this long: its changed numbers, its memory and the scores.
-const MODE_BLOCK: u64 = 1 + MODE_NUMBERS * CHANGE + MEMO * 2 + SLOTS * 2
+const MODE_BLOCK: u64 = 1 + MODE_NUMBERS * CHANGE + MEMO * 2 + SLOTS * 4
+/// Then come these, each only when there is something to say; a byte of the head has a bit for each.
+const HAS_TEAMS: u32 = 1
+const HAS_PHONES: u32 = 2
+const HAS_TURNS: u32 = 4
+const HAS_LOOSE: u32 = 8
+const TEAMS: u64 = 4
+const TURNS: u64 = 6
+const MOST_MORE: u64 = TEAMS + 2 + SLOTS * PHONE_SIZE + TURNS + 1 + MOST_LOOSE * LOOSE_SIZE
 /// Enough for every possible state.
-pub const MAX_STATE: u64 = HEAD + SLOTS * (SLOT + BOT) + TUNABLES * CHANGE + MODE_BLOCK
+pub const MAX_STATE: u64 = HEAD + SLOTS * (SLOT + BOT) + TUNABLES * CHANGE + MODE_BLOCK + MOST_MORE
 
 /// Writes the whole state except events nobody fetched. Returns its length, 0 when `out` is too small.
 pub fn Game.save(g: Game, mut out: [u8]) -> u32 {
@@ -156,6 +207,7 @@ pub fn Game.save(g: Game, mut out: [u8]) -> u32 {
     for i in 0..SLOTS {
         if g.balls[i].used {
             size += if g.balls[i].level > 0 { SLOT + BOT } else { SLOT }
+            if !g.has_balls() { size -= sim.BODY_SIZE }
             used = used | (1u32 << i.to_u32())
         }
     }
@@ -171,6 +223,33 @@ pub fn Game.save(g: Game, mut out: [u8]) -> u32 {
         if g.own(k) != g.rules().numbers[k].start { own_changes += 1 }
     }
     if g.rules().has_block() { size += 1 + own_changes.to_u64() * CHANGE + g.rules().memo * 2 + if g.rules().scores { g.count().to_u64() * 2 } else { 0 } }
+    if g.uses(USES_THROW) { size += g.count().to_u64() * 2 }
+    let more: u32 = 0
+    let teams: u32 = 0
+    let phones: u32 = 0
+    for i in 0..SLOTS {
+        teams = teams | (g.balls[i].team << (i * 2).to_u32())
+        if g.phones[i].is_known() {
+            phones = phones | (1u32 << i.to_u32())
+            size += PHONE_SIZE
+        }
+    }
+    if teams != 0 {
+        more = more | HAS_TEAMS
+        size += TEAMS
+    }
+    if phones != 0 {
+        more = more | HAS_PHONES
+        size += 2
+    }
+    if g.has_turns() {
+        more = more | HAS_TURNS
+        size += TURNS
+    }
+    if !g.loose.is_empty() {
+        more = more | HAS_LOOSE
+        size += 1 + g.loose.len() * LOOSE_SIZE
+    }
     if out.len() < size { return 0 }
     let at: u64 = 0
     sim.put(mut out, mut at, 1, VERSION)
@@ -186,6 +265,7 @@ pub fn Game.save(g: Game, mut out: [u8]) -> u32 {
     sim.put(mut out, mut at, 1, g.mode | (g.option << 5))
     sim.put_grid(mut out, mut at, g.long, sim.PLACE_GRID)
     sim.put_grid(mut out, mut at, g.corner, sim.PLACE_GRID)
+    sim.put(mut out, mut at, 1, more)
     for k in 0..TUNABLES {
         if g.feel[k] != TABLE[k].start {
             sim.put(mut out, mut at, 1, k.to_u32())
@@ -193,7 +273,7 @@ pub fn Game.save(g: Game, mut out: [u8]) -> u32 {
         }
     }
     for i in 0..SLOTS {
-        if g.balls[i].used { g.balls[i].save(g.bodies[i], mut out, mut at) }
+        if g.balls[i].used { g.balls[i].save(g.bodies[i], g.has_balls(), mut out, mut at) }
     }
     if g.rules().has_block() {
         sim.put(mut out, mut at, 1, own_changes)
@@ -210,19 +290,47 @@ pub fn Game.save(g: Game, mut out: [u8]) -> u32 {
             if g.rules().scores && b.used { sim.put(mut out, mut at, 2, b.score) }
         }
     }
+    if g.uses(USES_THROW) {
+        for b in g.balls {
+            if !b.used { continue }
+            sim.put(mut out, mut at, 1, b.charge | (if b.charging { 128u32 } else { 0 }))
+            sim.put(mut out, mut at, 1, b.throws)
+        }
+    }
+    if teams != 0 { sim.put(mut out, mut at, 4, teams) }
+    if phones != 0 {
+        sim.put(mut out, mut at, 2, phones)
+        for p in g.phones {
+            if p.is_known() { p.save(mut out, mut at) }
+        }
+    }
+    if g.has_turns() {
+        sim.put(mut out, mut at, 1, g.round)
+        sim.put(mut out, mut at, 2, g.had)
+        sim.put(mut out, mut at, 1, g.turn)
+        sim.put(mut out, mut at, 2, g.turn_left)
+    }
+    if !g.loose.is_empty() {
+        sim.put(mut out, mut at, 1, g.loose.len().to_u32())
+        for k in 0..g.loose.len() {
+            g.loose[k].save(g.bodies[SLOTS + k], mut out, mut at)
+        }
+    }
     at.to_u32()
 }
+
+fn Game.has_turns(g: Game) -> bool { g.round > 0 || g.had != 0 || g.turn < NOBODY || g.turn_left > 0 }
 
 /// A mode that keeps nothing of its own adds nothing to the save.
 fn Mode.has_block(m: Mode) -> bool { m.scores || m.memo > 0 || m.numbers[0].most > 0.0 }
 
-fn Ball.save(b: Ball, o: sim.Body, mut out: [u8], mut at: u64) {
+fn Ball.save(b: Ball, o: sim.Body, rolls: bool, mut out: [u8], mut at: u64) {
     let marks = code(b.state) | (if b.level > 0 { 8u32 } else { 0 }) | (b.held << 4)
         | (if o.flying { 64u32 } else { 0 }) | (if o.dropping { 128u32 } else { 0 })
     sim.put(mut out, mut at, 1, marks)
     sim.put(mut out, mut at, 1, b.lives)
     sim.put(mut out, mut at, 2, b.left)
-    o.save(mut out, mut at)
+    if rolls { o.save(mut out, mut at) }
     sim.put(mut out, mut at, 1, b.want | (b.want_jump << 4))
     sim.put(mut out, mut at, 1, o.coast)
     sim.put(mut out, mut at, 1, b.rest)
@@ -255,6 +363,8 @@ pub fn Game.load(mut g: Game, data: [u8]) -> bool {
     let kind = sim.get(data, mut at, 1)
     let long = sim.get_grid(data, mut at, sim.PLACE_GRID)
     let corner = sim.get_grid(data, mut at, sim.PLACE_GRID)
+    let more = sim.get(data, mut at, 1)
+    if more > 15 { return false }
     let .Some(mode) = mode_of(kind & 31) else { return false }
     let option = kind >> 5
     if option >= mode.options || !(long >= 1.0 && long <= LONGEST && corner >= SHARPEST - 0.001 && corner <= 1.0) { return false }
@@ -282,7 +392,7 @@ pub fn Game.load(mut g: Game, data: [u8]) -> bool {
     for i in 0..SLOTS {
         if (used >> i.to_u32()) & 1 == 1 {
             let o = sim.Body {}
-            let .Some(b) = Ball.load(data, mut at, mut o) else { return false }
+            let .Some(b) = Ball.load(data, mode.uses(USES_STICK), mut at, mut o) else { return false }
             // In the lobby everybody is inside the wall or waits for a place; only there balls drop in.
             let fits = if phase is .Lobby {
                 b.state is .Waiting || b.state is .Playing && arena.holds(o.x, o.z)
@@ -294,6 +404,7 @@ pub fn Game.load(mut g: Game, data: [u8]) -> bool {
             bodies[i] = o
         }
     }
+    if used == 0 && !(phase is .Lobby) { return false }
     let own: [f32; 8] = [0.0; 8]
     for k in 0..MODE_NUMBERS {
         own[k] = mode.numbers[k].start
@@ -319,6 +430,62 @@ pub fn Game.load(mut g: Game, data: [u8]) -> bool {
             if mode.scores && balls[i].used { balls[i].score = sim.get(data, mut at, 2) }
         }
     }
+    if mode.uses(USES_THROW) {
+        for i in 0..SLOTS {
+            if !balls[i].used { continue }
+            let charge = sim.get(data, mut at, 1)
+            balls[i].charging = charge & 128 != 0
+            balls[i].charge = charge & 127
+            balls[i].throws = sim.get(data, mut at, 1)
+            if balls[i].charge > 60 { return false }
+        }
+    }
+    if more & HAS_TEAMS != 0 {
+        let teams = sim.get(data, mut at, 4)
+        if teams == 0 { return false }
+        for i in 0..SLOTS {
+            balls[i].team = (teams >> (i * 2).to_u32()) & 3
+            if balls[i].team == 3 || balls[i].team > 0 && !balls[i].used { return false }
+        }
+    }
+    let phones: [Phone; 16] = [Phone {}; 16]
+    if more & HAS_PHONES != 0 {
+        let known = sim.get(data, mut at, 2)
+        if known == 0 || known & ~used != 0 { return false }
+        for i in 0..SLOTS {
+            if (known >> i.to_u32()) & 1 == 0 { continue }
+            let .Some(p) = Phone.load(data, mut at) else { return false }
+            phones[i] = p
+        }
+    }
+    let round: u32 = 0
+    let had: u32 = 0
+    let turn = NOBODY
+    let turn_left: u32 = 0
+    if more & HAS_TURNS != 0 {
+        round = sim.get(data, mut at, 1)
+        had = sim.get(data, mut at, 2)
+        turn = sim.get(data, mut at, 1)
+        turn_left = sim.get(data, mut at, 2)
+        if turn > NOBODY || turn < NOBODY && (used >> turn) & 1 == 0 || had & ~used != 0 { return false }
+        if round == 0 && had == 0 && turn == NOBODY && turn_left == 0 { return false }
+        if phase is .Lobby || mode.rounds != 0 && had != 0 { return false }
+    }
+    // A series counts its rounds from the first countdown on.
+    if (round > 0) != (mode.rounds != 1 && !(phase is .Lobby)) { return false }
+    let loose: Vec<Loose> = []
+    let loose_bodies: Vec<sim.Body> = []
+    if more & HAS_LOOSE != 0 {
+        let n = sim.get(data, mut at, 1).to_u64()
+        if n == 0 || n > MOST_LOOSE { return false }
+        for _ in 0..n {
+            let o = sim.Body {}
+            let .Some(l) = Loose.load(data, mut at, mut o) else { return false }
+            if l.owner < NOBODY && (used >> l.owner) & 1 == 0 || [x.id for x in loose].contains(l.id) { return false }
+            loose.push(l)
+            loose_bodies.push(o)
+        }
+    }
     if at != data.len() { return false }
     for k in 0..TUNABLES {
         g.feel[k] = feel[k]
@@ -326,7 +493,16 @@ pub fn Game.load(mut g: Game, data: [u8]) -> bool {
     for i in 0..SLOTS {
         g.balls[i] = balls[i]
         g.bodies[i] = bodies[i]
+        g.phones[i] = phones[i]
     }
+    g.bodies.truncate(SLOTS)
+    g.bodies.append_copy(loose_bodies)
+    g.loose.clear()
+    g.loose.append_copy(loose)
+    g.round = round
+    g.had = had
+    g.turn = turn
+    g.turn_left = turn_left
     g.phase = phase
     g.left = left
     g.tick = tick
@@ -348,13 +524,13 @@ pub fn Game.load(mut g: Game, data: [u8]) -> bool {
     true
 }
 
-fn Ball.load(data: [u8], mut at: u64, mut o: sim.Body) -> Option<Ball> {
+fn Ball.load(data: [u8], rolls: bool, mut at: u64, mut o: sim.Body) -> Option<Ball> {
     let marks = sim.get(data, mut at, 1)
     let .Some(state) = state_of(marks & 7) else { return .None }
     let b = Ball { used: true, held: (marks >> 4) & 3, state }
     b.lives = sim.get(data, mut at, 1)
     b.left = sim.get(data, mut at, 2)
-    o = sim.Body.load(data, mut at)
+    if rolls { o = sim.Body.load(data, mut at) }
     o.flying = marks & 64 != 0
     o.dropping = marks & 128 != 0
     let wants = sim.get(data, mut at, 1)
@@ -381,6 +557,8 @@ fn Ball.load(data: [u8], mut at: u64, mut o: sim.Body) -> Option<Ball> {
     let good = o.is_sane() && b.lives <= 9 && b.left <= 3600 && sim.length(b.plan_x, b.plan_z) <= 1.001 && b.plan_in <= 60
         && b.want <= REMEMBER && b.want_jump <= REMEMBER && b.tired <= 60 && o.coast <= 60 && b.rest <= 240 && b.by <= NOBODY && b.by_left <= BLAME
         && b.target <= NOBODY && (o.y > 0.0 || !(state is .Playing | .Protected))
+    // Without a ball there is nothing to do but wait.
+    if !rolls && (!(state is .Waiting | .Out) || b.left > 0 || o.flying || o.dropping || o.coast > 0) { return .None }
     if o.dropping && !(o.flying && state is .Playing) { return .None }
     if good { .Some(b) } else { .None }
 }

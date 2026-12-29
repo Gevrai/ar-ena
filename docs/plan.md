@@ -210,7 +210,7 @@ Built. How it is laid out and how to add a minigame: `game/README.md`.
   Everything follows it. The size now, while it shrinks, stands in `gm_view` 4, 8 and 9.
 - **Mode**: `gm_mode(h, mode: u32, option: u32) -> u32`, in the lobby only: 0 sumo (option 0), 1 king of the hill
   (option 1: the hill moves). Anything else gives 0 and changes nothing.
-- **Things** on the arena that aren't balls: `gm_things(h, out: [f32]) -> u32` returns their number, at most 4, with 12
+- **Things** on the arena that aren't balls: `gm_things(h, out: [f32]) -> u32` returns their number, at most 48, with 12
   values each: 0 kind (1 hill), 1 state, 2-4 position x y z of the middle, 5-7 half sizes x y z, 8 owner's slot or -1,
   9 progress 0 to 1, 10 corner radius (as large as both half sizes: round), 11 free.
   **Hill states**: 0 free, 1 held by the owner, 2 contested, 3 the next place (flat, a second thing beside the hill), 4 sinks,
@@ -313,11 +313,11 @@ Three parts are built side by side. What stands here is fixed; whoever needs it 
 `gm_about(mode: u32, out: [u8]) -> u32`: length of a JSON text (0: no such mode, or no room):
 `{"mode":1,"key":"hill","name":"King of the hill","help":"one or two short sentences","least":2,"most":16,
 "options":["The hill moves"],"controls":["stick","dash","jump"],"score":"lives|seconds|points","teams":false,
-"rounds":1,"long":1.0,"corner":1.0,"theme":"volcano","trial":false}`. `long` and `corner` are the shape it likes best, and
+"rounds":1,"long":1.0,"corner":1.0,"theme":"neon","trial":false}`. `long` and `corner` are the shape it likes best, and
 `rounds` is 0 where every player has a turn. The page and the room show and allow what stands there and name no minigame
 themselves, except in the one page module that a minigame may have.
 - **Ball size** belongs to the minigame, as a share of `BALL`, smaller with many players. The page takes it from `gm_view` 5.
-- **Controls**: `stick`, `dash`, `jump`, and `throw`: hold to charge, let go to throw. Bit 4 of the buttons in `gm_input` is
+- **Controls**: `stick`, `dash`, `jump`, and `throw`: hold to charge, let go to throw. The value 4 in the buttons of `gm_input` is
   "charging".
 - **The phone's place**: `gm_phone(h, slot: u32, x, y, z, ax, ay, az: f32) -> u32`, in arena units, `a` the direction it looks
   in. The page sends it with the inputs, about 10 times a second, in every minigame. `gm_phones(h, out: [f32]) -> u32` gives
@@ -336,27 +336,28 @@ surfaces, no word of any theme. `look/themes/<key>.blood`: one theme each, one l
 detail) -> handle`, then meshes and surface pictures as bytes for WebGL. `web/js/look.js` draws them. A theme is told the
 shape of the arena, and the kinds, places and sizes of the things (`gm_things`); it knows no minigame.
 
-### The drawing (`web/js/arena.js`, `ground.js`, `table.js`)
-`Arena.draw(f, metres, scene)` makes one picture. `f`: `{projection, view, strength}`, the table to the camera in metres,
-below 1 see-through. `metres`: the game's unit, half the arena's width. The balls, their shadows and marks, the lobby's
-wall, the figures of the other phones and the names are the same in every look (`arena.js`). What the balls roll on and the
-things are a **ground**; today's is `ground.js`. A theme takes its place with one line, `Arena.themes.neon = gl => new …`,
-before the game opens; a theme without a line there keeps today's look. A ground has only
-- `draw(cam, scene)`: everything solid but the balls. `cam`: `{proj, view, strength}` with the game's unit and the platform's
-  top (y = 0) already in `view`; colours are written times `strength`, alpha too. When `strength` < 1 it is called twice, first
-  with colours masked. It leaves blending, depth test and culling as found. The table is `HIGH` = 0.1 below the top.
-- `light`: `{to, sun, sky}`, the direction to the light and two colours, by which the balls are lit.
+**Things, settled 2026-12-29.** The core's numbers hold: 1 hill, 2 loose ball, 3 ring in the air, 4 mark, 5 throwing line,
+6 boards, 7 dome, 8 wall; new ones from 9 on: 9 goal, 10 paddle. What a **mark** (4) looks like is its state: 0 plain, 1 bomb,
+2 crown, 3 "it", 4 zombie; new looks get the next number. With an owner it is on that ball, without one it lies at its place.
+Its progress runs from 0 to 1 (a fuse, time held). Themes may draw them their own way.
 
-**The scene** (`Table.fill`), in the game's unit, used again for each picture, so nobody keeps it:
-- `shape` `{x, z, corner}`: half sides and corner now, `x` along the width. `full`: the same before it shrank. `shrinks`.
-- `things`: `{kind, state, x, y, z, hx, hy, hz, owner, progress, corner, extra}` as in `gm_things`; `y` is the middle, `owner` a
-  slot or -1. Flat ones (`hy` 0, such as the next place) are drawn as marks, not by the ground.
-- `balls`: `{slot, state, x, y, z, r, q, ready, left, floor}`, only those to be seen; `floor` is the height below the ball.
-- `phones`: `{slot, x, y, z, ax, ay, az}`; `names`, `colors` (into `COLORS`), `patterns`, `badges` by slot; `me`, `aim`, `now`
-  (ms), `phase`, `seconds`.
+**Drawing, settled 2026-12-29.** `Look` (`web/js/look.js`) takes the place of `Arena` as a whole, with the same calls and one more
+argument for `draw`: `{things, n, walls, dark}`. `Arena` goes when that is done.
 
-`gpu.js` `Mesh` holds a mesh with its program and counts calls and triangles; `SHAPE_GLSL` and `outline()` of `ground.js` give
-a rounded rectangle of any size without a new mesh, so shrinking and sliders cost nothing. A minigame's module may add marks.
+### The drawing (`web/js/arena.js`)
+The calls from outside, which `Look` has to have too, since `play.js` uses no others:
+- `constructor(gl)`; `look(slot, name, color, pattern)`; `clear()`; `pictures(color, size)` for the page's buttons.
+- `event(e, now)`: every event of `events()`, for sparks, rings and trails.
+- `draw(projection, view, strength, metres, g, me, now, aim, more)`. `view`: the table to the camera in metres; `strength`:
+  below 1 see-through; `metres`: the game's unit, half the arena's width; `g`: the numbers of `gm_view`; `aim`: `[x, z]` or null.
+- `more`: `things` (12 numbers each, as `gm_things`), `n`, `walls` (true in the lobby: the wall is up, and it sinks by itself),
+  `dark` (0 to 1; always 0 so far), and `scores` (17 numbers in place of the lives over the balls, or null), `phones` (as
+  `gm_phones`, or null when figures are turned off), `page` (the minigame's module, whose `marks` may draw).
+- The platform's top is `HIGH` = 0.1 above the table. The arena's shape now: `g[4]`, `g[8]` half sides, `g[9]` corner.
+
+Inside, `table.js` turns the numbers into objects, `ground.js` draws platform and solid things, `labels.js` the names.
+`SHAPE_GLSL` and `outline()` of `ground.js` give a rounded rectangle of any size without a new mesh, so shrinking and sliders
+cost nothing. The theme's key is `about.theme` in `play.js`, `turnTo()`.
 
 ### Messages, protocol version 2
 Differences from version 1; another version is refused with `version`, and the page says so.
@@ -364,6 +365,4 @@ Differences from version 1; another version is refused with `version`, and the p
   other follows), `corners` (0.1 to 1), `team`, and `own_size: true`: back to the minigame's own shape. The room tells all of
   them but `team`. `own_size` holds until the host sets a side or the corners; then the size stays with every minigame.
 - Input: 16 bytes, or 40 with the phone's place (six f32: place and direction in the arena's unit), about 10 times a second.
-- Until the core has `gm_phone`, message 23 brings the others' places: for each, slot u8 and six f32.
-- **Stand-ins to delete** when the core has the functions: `room/missing.blood`, `web/js/missing.js` and what calls them.
-  `gm_save` has to carry the phones' places then.
+  The one that lets go of a throw always has it. The others' places come in the states (`gm_save`).

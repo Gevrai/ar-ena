@@ -38,6 +38,7 @@ const test = async (part, name, f) => {
     failed++;
     for (const [i, p] of browser.pages.entries()) if (shotDir) await p.shot().then(b => writeFile(join(shotDir, `failed-${part}-${i}.png`), b)).catch(() => {});
     console.log(`FAIL ${name}\n     ${e.stack}`);
+    browser.pages.forEach(p => p.errors.length && console.log('     the page: ' + p.errors.slice(0, 3).join('\n     ')));
   }
   browser.pages = [];
   await browser.tidy();

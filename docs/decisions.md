@@ -213,3 +213,6 @@ decided. Never delete an entry; write a new one that replaces it.
   on GitHub Pages, new outside services.
 - Themes: all eight, Volcano, Wooden toy (without figurines) and Neon first. Each minigame has a default theme, the host may
   pick another. Balls, names, own ring and arrow stay the same everywhere.
+- Order of the themes, changed by the user: "i prefer you work on the garden theme for petanque minigame instead of the
+  volcano, its my least favority i think. also i really like the ice stadium if you can do it !" So first: Wooden toy, Neon,
+  Garden, Ice stadium. Volcano comes last, if at all; king of the hill gets Neon until then.

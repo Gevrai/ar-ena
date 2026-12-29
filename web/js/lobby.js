@@ -86,8 +86,9 @@ export class Lobby {
     document.querySelectorAll('#tabs .hostOnly').forEach(b => { b.hidden = !game.isHost; });
     $('startRound').hidden = !game.isHost;
     if (!game.isHost && ['game', 'arena'].includes(this.tab)) this.open('');
-    $('startRound').disabled = room.players.length < 2;
-    text($('waiting'), game.isHost ? (room.players.length < 2 ? 'Waiting for others. Or add bots.' : '') : host ? `Waiting for ${host.name}` : 'Waiting for the others');
+    const n = room.players.length, { least, most } = this.about, short = n < Math.max(2, least) ? (n < 2 ? 'Waiting for others. Or add bots.' : `${this.about.name} needs ${least} players. Add bots, or wait.`) : n > most ? `${this.about.name} is for ${most} players at most.` : game.oneSided ? 'Everybody is in the same team.' : '';
+    $('startRound').disabled = !!short;
+    text($('waiting'), game.isHost ? short : host ? `Waiting for ${host.name}` : 'Waiting for the others');
     if (this.tab) this.draw();
   }
 

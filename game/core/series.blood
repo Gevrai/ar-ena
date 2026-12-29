@@ -1,0 +1,139 @@
+namespace game
+
+// Teams, several rounds in a row, and turns within a round.
+
+/// A team, 1 or 2, or 0 for none; in the lobby only. It counts in modes with teams.
+pub fn Game.join_team(mut g: Game, slot: u32, team: u32) -> bool {
+    if !(g.phase is .Lobby) || slot >= NOBODY || !g.balls[slot.to_u64()].used || team > 2 { return false }
+    g.balls[slot.to_u64()].team = team
+    true
+}
+
+/// Which side a player is on: 1 or 2 with a team, else one of its own.
+pub fn Game.side(g: Game, i: u64) -> u32 {
+    let team = g.balls[i].team
+    if g.rules().teams && team > 0 { team } else { 3 + i.to_u32() }
+}
+
+/// Points for a player.
+pub fn Game.award(mut g: Game, i: u64, points: u32) { g.balls[i].score = std.num.min(g.balls[i].score.saturating_add(points), 65535) }
+
+/// What the player's side has together.
+pub fn Game.total(g: Game, i: u64) -> u32 {
+    let sum: u32 = 0
+    for k in 0..SLOTS {
+        if g.balls[k].used && g.side(k) == g.side(i) { sum += g.balls[k].score }
+    }
+    sum
+}
+
+/// The best player of the side with the most points; nobody when two sides have the same.
+pub fn Game.leader(g: Game) -> Option<u32> {
+    let best = NOBODY
+    let most: u32 = 0
+    let tie = true
+    for i in 0..SLOTS {
+        if !g.balls[i].used { continue }
+        let total = g.total(i)
+        if best < NOBODY && g.side(best.to_u64()) == g.side(i) {
+            if g.balls[i].score > g.balls[best.to_u64()].score { best = i.to_u32() }
+            continue
+        }
+        if total < most { continue }
+        tie = total == most && best < NOBODY || total == 0
+        most = total
+        best = i.to_u32()
+    }
+    if tie { .None } else { .Some(best) }
+}
+
+/// How many sides are still in the round.
+fn Game.sides(g: Game) -> u32 {
+    let seen: u32 = 0
+    let n: u32 = 0
+    for i in 0..SLOTS {
+        if !g.balls[i].used || g.balls[i].lives == 0 { continue }
+        let mark = 1u32 << g.side(i)
+        if seen & mark == 0 { n += 1 }
+        seen = seen | mark
+    }
+    n
+}
+
+/// Is it one round of several?
+fn Game.is_series(g: Game) -> bool { g.rules().rounds != 1 }
+
+/// How many haven't had a turn in this series.
+fn Game.unserved(g: Game) -> u32 {
+    let n: u32 = 0
+    for i in 0u32..16 {
+        if g.is_unserved(i) { n += 1 }
+    }
+    n
+}
+
+fn Game.is_unserved(g: Game, slot: u32) -> bool { g.balls[slot.to_u64()].used && (g.had >> slot) & 1 == 0 }
+
+/// How many rounds the series has. It follows who comes and goes when everybody has a turn.
+pub fn Game.rounds(g: Game) -> u32 {
+    let rounds = g.rules().rounds
+    if rounds > 0 { return rounds }
+    g.round + g.unserved()
+}
+
+fn Game.is_last(g: Game) -> bool { !g.is_series() || g.round >= g.rounds() }
+
+/// Enough players on both sides, and not too many?
+fn Game.can_start(g: Game) -> bool {
+    let n = g.count()
+    let rules = g.rules()
+    if n < std.num.max(rules.least, 2) || n > rules.most { return false }
+    let first: u32 = 99
+    for i in 0..SLOTS {
+        if !g.balls[i].used { continue }
+        if first < 99 && g.side(i) != first { return true }
+        first = g.side(i)
+    }
+    false
+}
+
+/// The countdown to a new round. Where everybody has a turn, one of those who hadn't gets it, by chance.
+fn Game.next_round(mut g: Game) {
+    g.turn = NOBODY
+    g.turn_left = 0
+    if g.is_series() { g.round = std.num.min(g.round + 1, 255) }
+    if g.rules().rounds == 0 {
+        let left = g.unserved()
+        if left > 0 {
+            let k = g.draw() % left
+            for i in 0u32..16 {
+                if !g.is_unserved(i) { continue }
+                if k == 0 {
+                    g.turn = i
+                    g.had = g.had | (1u32 << i)
+                    break
+                }
+                k -= 1
+            }
+        }
+    }
+    g.phase = .Countdown
+    g.line_up()
+    g.left = sim.ticks(g.feel[COUNTDOWN])
+}
+
+/// Back to before the first round.
+fn Game.forget_series(mut g: Game) {
+    g.round = 0
+    g.had = 0
+    g.turn = NOBODY
+    g.turn_left = 0
+}
+
+/// It is this player's turn now, for at most so many seconds (0: no limit). `turn_left` counts down, and the mode has to
+/// look when it is 0: nobody else ends a turn.
+pub fn Game.give_turn(mut g: Game, slot: u32, seconds: f32) {
+    g.turn = slot
+    g.turn_left = if seconds > 0.0 { std.num.min(sim.ticks(seconds), 65535) } else { 0 }
+    if slot < NOBODY { g.tell(TURN, slot, NOBODY, 1.0) }
+}

@@ -197,9 +197,9 @@ h1 { margin: 0; font-size: 44px; line-height: 1.1; letter-spacing: 1px; color: #
 #scores span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #scores b { flex: none; margin-left: 12px; font-variant-numeric: tabular-nums; }
 /* Hold to charge, let go to throw. Alone it has the place of the dash, otherwise the one above. */
-#throwButton { position: absolute; right: calc(26px + var(--edge-right)); bottom: calc(170px + var(--edge-bottom)); width: 104px; height: 104px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 20px; pointer-events: none; border: 5px solid #ffc12e; background: rgba(48, 34, 4, .85); opacity: .9; }
+#throwButton { position: absolute; right: calc(26px + var(--edge-right)); bottom: calc(170px + var(--edge-bottom)); width: 104px; height: 104px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 20px; pointer-events: none; border: 5px solid #ffc12e; background: conic-gradient(#c98a10 var(--k, 0deg), rgba(48, 34, 4, .85) 0); opacity: .9; }
 #pad.nodash #throwButton { bottom: calc(54px + var(--edge-bottom)); }
-#throwButton.on { background: rgba(150, 100, 10, .95); }
+#throwButton.on { opacity: 1; box-shadow: 0 0 0 4px rgba(255, 193, 46, .5); }
 #game.left #throwButton { right: auto; left: calc(26px + var(--edge-left)); }
 #small { max-width: 440px; }
 @media (max-height: 480px) {
