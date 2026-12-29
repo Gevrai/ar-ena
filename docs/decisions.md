@@ -154,3 +154,7 @@ decided. Never delete an entry; write a new one that replaces it.
   all the stuff for AR, multiplayer etc"**
 - Details (orchestrator): `docs/architecture.md`. One repository for now. The engine never names anything of a game.
   The files move once the work running today is merged; until then new code already keeps to the boundary.
+
+## 2026-12-29 — Minigames are separate (user)
+- **"have the minigames separate in this project too, i expect to add more , delete some, change some in fast
+  iterations"**. The rules for it: `docs/architecture.md`, "Minigames are separate from each other".

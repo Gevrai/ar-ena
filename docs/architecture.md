@@ -20,6 +20,20 @@ Rule: **the game knows the engine, the engine never knows the game.** No word li
 What the engine carries for a game without understanding it: saves, inputs beyond the shared ones, settings, looks.
 What both use: the phones' places around the table, the size of the table, names.
 
+## Minigames are separate from each other
+The user adds, deletes and changes them in fast iterations. So:
+- **One minigame, one place**: its rules in one Blood file (tests in a second), its drawing, panel and words in one page
+  module. Final folders, after the move: `games/arena/modes/<name>/`.
+- **One line to add or remove it**: a list of modes, one in the core and one in the page. Deleting a minigame means
+  deleting its files and its line, and nothing else breaks.
+- **No minigame knows another.** What two of them need goes to the shared part (rolling balls, throwing, touching,
+  teams, scores), once the second one really needs it.
+- **It says for itself** its name, a sentence of explanation, players from and to, its options with limits, how it ends,
+  and its numbers of the feel, so that lobby, help and tuning panel show it without being changed.
+- **Its number in messages and saves stays its own**: a deleted number isn't used again.
+- **Changing one leaves the others' tests alone.** Each has a few of its own: starts, ends, is fair by slot, no trap.
+- A minigame in the works can be marked as a trial: playable, shown as such.
+
 ## Way there
 1. New code keeps to the boundary (from now on).
 2. After "Phone to phone" part 1 and king of the hill are merged: move the files into `engine/` and `games/arena/`, without
