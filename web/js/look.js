@@ -76,7 +76,7 @@ export class Look {
     this.values = { time: 0, dark: 0, dome: 0, arena: [1, 1, 1], eye: [0, 1, 0], cm: 0.08 };
     this.balls = this.instanced(sphere(24, 14), 3, [4, 4, 4, 4], MOST_BALLS);
     this.marks = this.instanced(square(4), 2, [4, 4, 4], MOST);
-    this.labels = new Labels(gl);
+    this.labels = new Labels(gl); this.names = new Array(SLOTS).fill(''); this.lives = new Array(SLOTS).fill(0);
     this.colors = Array.from({ length: SLOTS }, (_, i) => i);
     this.patterns = new Uint8Array(SLOTS);
     this.programs = {}; this.pictureOf = {}; this.shadowOf = {}; this.models = {};
@@ -107,7 +107,7 @@ export class Look {
   // The platform's top above the table, in half widths of the arena. Each theme has its own.
   get tall() { return this.now ? this.now.theme.about.numbers[0] : 0.1; }
 
-  look(slot, name, color, pattern) { this.colors[slot] = color; this.patterns[slot] = pattern; this.labels.name(slot, name, color); }
+  look(slot, name, color, pattern) { this.colors[slot] = color; this.patterns[slot] = pattern; this.names[slot] = name; }
 
   clear() { this.rolling.clear(); this.trail = []; this.flashes = []; this.guard = new Array(SLOTS).fill(0); this.dashing = new Array(SLOTS).fill(0); this.hit = new Array(SLOTS).fill(0); }
 
@@ -545,7 +545,13 @@ export class Look {
     // Names stand above what a ball carries.
     let named = g;
     for (const t of this.standing) if (t.slot >= 0 && (t.kind === MARKS + LOOKS.bomb || t.kind === MARKS + LOOKS.crown)) { if (named === g) named = g.slice(); named[HEAD + t.slot * EACH + 5] += t.hy * (t.kind === MARKS + LOOKS.bomb ? 1 : 0.7); }
-    if (this.labels.draw(proj, v, metres, strength, named, me, window.innerWidth, window.innerHeight)) this.calls++;
+    for (let i = 0; i < SLOTS; i++) this.lives[i] = named[HEAD + i * EACH + 2];
+    this.labels.begin(this.names, this.colors, this.lives);
+    for (let i = 0; i < SLOTS; i++) {
+      const s = HEAD + i * EACH, state = named[s + 3], y = named[s + 5], r = named[5];
+      if (named[s] && state !== OUT && state !== WAITING) this.labels.add(i, i, named[s + 4], y, named[s + 6], r, state === FALLING ? Math.min(1, Math.max(0, 1 + y)) : 1, i === me ? r * 3.4 : 0);
+    }
+    if (this.labels.draw(proj, v, metres, strength, window.innerWidth, window.innerHeight)) this.calls++;
     gl.depthMask(true); gl.enable(gl.DEPTH_TEST); gl.bindVertexArray(null); gl.activeTexture(gl.TEXTURE0);
   }
 

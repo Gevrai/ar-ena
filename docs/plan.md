@@ -33,7 +33,7 @@ draws it from `trk_tag_bits`.
 - `trk_frame(h, gray: [u8], w: u32, height: u32, fx, fy, cx, cy, tag_m: f32, t_ms: f64, mut out: [f32]) -> u32`:
   returns 1 when the tracker is found. `out` has 32 values: 0 id, 1-8 corners x,y (tracker's top left, top right,
   bottom right, bottom left), 9 reprojection error px, 10 mean brightness 0-255, 11 share of pixels at 250 or more,
-  12 contrast between black and white modules 0-255, 13 candidate squares looked at, 14 estimated fx (0 if unknown),
+  12 contrast between black and white modules 0-255, 13 candidate squares looked at, 14 fx that stayed within 3% for 1.5 s (0 if none),
   15 reserved, 16-31 raw `view`.
 - `trk_pose(h, t_ms: f64, mut out: [f32]) -> u32`: the smoothed `view` (16 values) for drawing at that time.
   Returns 0 none, 1 tracker seen recently, 2 predicted from the sensors.

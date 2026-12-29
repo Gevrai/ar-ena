@@ -12,8 +12,8 @@ libraries, what had to be written in another language and why.
 ## Totals
 | Measure | Value |
 |---|---|
-| Lines of Blood in the project (code / tests) | 8,068 / 4,281 (tests include a 404-line picture renderer) |
-| Lines of other code (shell, HTML, JavaScript) | about 4,000, of which about 2,000 tests and measuring |
+| Lines of Blood in the project (code / tests) | 13,727 / 4,790 without petanque and goals, 2026-12-29 |
+| JavaScript of the page | 7,119 lines, tests and measuring not counted |
 | Compiler or library bugs met | 0 (25 small gaps, below) |
 
 ## 2026-12-28: setup and feasibility test (Opus 5.6)
@@ -253,3 +253,28 @@ Not the same thing on both sides: the JavaScript is the mesh builder and one mod
 surfaces, the text of the shaders and Blood's runtime as well.
 Gaps: closures that capture can't be stored (met about 8 times); integers have no `.min` and `.max`; defaults of a struct can't
 be functions; `Vec.pop` must be handled where it can't fail.
+
+## 2026-12-29: a row of minigames, each by a fresh worker (Sonnet 5.6)
+Each worker got only the guide `game/README.md`. Times, tokens and lines are in `minigame-cost.md`; here what Blood did.
+
+| Minigame | Code / tests | Refused checks | Test runs that failed | Trouble with the language |
+|---|---|---|---|---|
+| Tag | 235 / 87 | 2 | 3 | a counter was `u32`, not `u16`; a closure can't read `g` while a method borrows it mutably |
+| Zombies, first version | 381 / 163 | 2 | 2 | the same borrowing; `a == b ?? c` groups as `(a == b) ?? c` |
+| Petanque, first version | 369 / 193 | 1 | 2 | `[1 for ...].len()` refused: the literal has no type |
+
+- Native and WebAssembly gave the same bytes in every long run of every minigame, with many bots and random input. The
+  same rules in the phone and in the server never had to be debugged twice.
+- Good: errors were clear and named the fix. Sonnet wrote each minigame with one or two refused checks.
+- Friction: when one file fails, every test is reported as "refused: same as above", which buries the real message.
+- Page and room: a method on a `priv struct` in another file isn't found; a vector of mixed tuples needs a written type;
+  there is no `fmt`.
+- Size: `game.wasm` went from 179 kB to 260 kB with five more minigames and the page's new needs (90 kB gzipped).
+
+## 2026-12-29: theme Birthday cake (Sonnet 5.6)
+293 lines in one file, 4.5 kB more to download, at most 21,156 triangles, 9 minutes of work.
+
+## 2026-12-29: finding a lost tag near the forecast (Sonnet 5.6)
+74 lines of code and 27 of tests more. In a recording from the iPhone 8 the tag is found in 105 of 109 pictures (before: 96).
+After a gap the forecast was off by 44 px (median) and 81 px (95%) at 640 px width, now by 13 and 45. An upright recording
+that wasn't used for tuning got slightly worse: 95% went from 16 to 18 px.
