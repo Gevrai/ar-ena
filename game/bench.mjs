@@ -108,7 +108,7 @@ function rounds(count) {
 // A scripted player against bots of one level. It sees everything `delay` seconds late and carries what it saw on by
 // the speed it saw, as people do. 10 times a second it decides: back when it would come near the edge; else to the
 // inner side of the nearest ball and from there against it; a dash when lined up outwards and near. Its thumb is up to
-// 15 degrees off. Slot 0 is the player.
+// 15 degrees off. It never jumps. Slot 0 is the player.
 function person(v, delay, held, miss) {
   const arena = v[4], r = v[5], mine = v.subarray(16, 32), on = 0.8 * delay
   const at = (s, t) => [s[4] + s[7] * t, s[6] + s[9] * t]
@@ -231,7 +231,7 @@ function same() {
     let c = seed, hash = 2166136261
     for (let k = 0; k < 4000; k++) {
       c = (Math.imul(c, 1664525) + 1013904223) >>> 0
-      if (people) x.gm_input(h, k % people, ((c >>> 8) % 255 - 127) / 127, ((c >>> 16) % 255 - 127) / 127, c >>> 31)
+      if (people) x.gm_input(h, k % people, ((c >>> 8) % 255 - 127) / 127, ((c >>> 16) % 255 - 127) / 127, c >>> 30)
       if (k % 900 === 899) x.gm_start(h)
       x.gm_step(h, 1)
       const n = x.gm_save(h, saved.at, saved.n)

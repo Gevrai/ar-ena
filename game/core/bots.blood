@@ -11,16 +11,20 @@ struct Skill {
     /// Steps from looking to acting, and between two looks for the quickest bot. The first is never longer.
     react: u32
     look: u32
+    /// How far it looks ahead for the edge, in seconds; careful bots add to it.
+    ahead: f32
     /// Error in aim, as a share of the distance.
     miss: f32
     /// Share of the chances to dash or to step aside that it takes.
     alert: f32
+    /// Share of the chances to jump over an attack that it takes.
+    hop: f32
 }
 
 const SKILLS: [Skill; 3] = [
-    Skill { react: 9, look: 11, miss: 0.3, alert: 0.75 },
-    Skill { react: 4, look: 9, miss: 0.15, alert: 0.85 },
-    Skill { react: 0, look: 8, miss: 0.1, alert: 1.0 },
+    Skill { react: 8, look: 11, ahead: 0.32, miss: 0.3, alert: 0.7, hop: 0.1 },
+    Skill { react: 4, look: 9, ahead: 0.32, miss: 0.15, alert: 0.85, hop: 0.25 },
+    Skill { react: 0, look: 8, ahead: 0.32, miss: 0.1, alert: 1.0, hop: 0.5 },
 ]
 
 fn Game.think(mut g: Game) {
@@ -60,22 +64,44 @@ fn Game.act(mut g: Game, i: u64, active: bool) {
     let b = g.balls[i]
     if b.plan_in == 0 { return }
     g.balls[i].plan_in = b.plan_in - 1
-    if b.plan_in == 1 && active { g.input(i.to_u32(), b.plan_x, b.plan_z, if b.plan_dash { 1 } else { 0 }) }
+    if b.plan_in == 1 && active { g.input(i.to_u32(), b.plan_x, b.plan_z, b.plan_buttons) }
 }
 
 /// Does it after the bot's time to react.
-fn Game.intend(mut g: Game, i: u64, react: u32, x: f32, z: f32, dash: bool) {
+fn Game.intend(mut g: Game, i: u64, react: u32, x: f32, z: f32, buttons: u32) {
     if react == 0 {
-        g.input(i.to_u32(), x, z, if dash { 1 } else { 0 })
+        g.input(i.to_u32(), x, z, buttons)
         return
     }
     let size = length(x, z).max(1.0)
     let b = g.balls[i]
     b.plan_x = down(x / size, STICK_GRID)
     b.plan_z = down(z / size, STICK_GRID)
-    b.plan_dash = dash
+    b.plan_buttons = buttons
     b.plan_in = react
     g.balls[i] = b
+}
+
+/// Is a ball about to hit me hard, or to push me over the near edge? Then a jump takes me over it.
+fn Game.is_attacked(g: Game, i: u64, me: Ball) -> bool {
+    let radius = g.radius()
+    if me.flying || me.tired > 0 || me.dash > 0 { return false }
+    let here = length(me.x, me.z)
+    let at_edge = here > g.arena() - radius * 2.5
+    // In the air it can't brake: no jump while rolling outwards.
+    if me.vx * me.x + me.vz * me.z > here * 0.25 { return false }
+    for j in 0..SLOTS {
+        let b = g.balls[j]
+        if j == i || !b.used || !(b.state is .Playing | .Protected) || b.flying { continue }
+        let dx = me.x - b.x
+        let dz = me.z - b.z
+        let gap = length(dx, dz).max(0.001)
+        let coming = (b.vx * dx + b.vz * dz) / gap
+        // Time until it is right below me: the jump needs a moment to get high enough.
+        let time = gap / coming.max(0.01)
+        if time > 0.15 && time < 0.4 && (coming > 1.5 || at_edge && coming > 0.8) { return true }
+    }
+    false
 }
 
 fn Game.decide(mut g: Game, i: u64, me: Ball) {
@@ -86,8 +112,14 @@ fn Game.decide(mut g: Game, i: u64, me: Ball) {
     let clumsy = part(me.nature, 3)
     let radius = g.radius()
     let arena = g.arena()
+    if skill.hop > 0.0 && g.is_attacked(i, me) && g.random() < skill.hop {
+        // Over it, and towards the middle.
+        let away = length(me.x, me.z).max(0.1)
+        g.intend(i, react, -(me.x / away), -(me.z / away), 2)
+        return
+    }
     // Too near to the edge, now or soon: back to the middle, in an emergency with a dash.
-    let ahead = 0.28 + 0.12 * careful
+    let ahead = skill.ahead + 0.12 * careful
     let ax = me.x + me.vx * ahead
     let az = me.z + me.vz * ahead
     let far = length(ax, az)
@@ -95,13 +127,13 @@ fn Game.decide(mut g: Game, i: u64, me: Ball) {
         let here = length(me.x, me.z).max(0.001)
         let outward = (me.vx * me.x + me.vz * me.z) / here
         let panic = here > arena - radius * 1.5 && outward > 0.9 && g.random() < 0.6 * skill.alert
-        g.intend(i, react, -(ax / far), -(az / far), panic)
+        g.intend(i, react, -(ax / far), -(az / far), if panic { 1 } else { 0 })
         return
     }
     let target = g.prey(i, me)
     g.balls[i].target = target
     if target == NOBODY {
-        g.intend(i, react, me.x * -1.5, me.z * -1.5, false)
+        g.intend(i, react, me.x * -1.5, me.z * -1.5, 0)
         return
     }
     let it = g.balls[target.to_u64()]
@@ -122,7 +154,7 @@ fn Game.decide(mut g: Game, i: u64, me: Ball) {
     let coming = -(it.vx * dx + it.vz * dz) / gap
     if coming > 1.2 && gap < 0.6 && good < 0.0 && g.random() < (0.3 + 0.6 * careful) * skill.alert {
         let side: f32 = if dx * me.z - dz * me.x > 0.0 { -1.0 } else { 1.0 }
-        g.intend(i, react, dz / gap * side, -(dx / gap) * side, false)
+        g.intend(i, react, dz / gap * side, -(dx / gap) * side, 0)
         return
     }
     let error = (skill.miss + 0.25 * clumsy) * gap
@@ -130,7 +162,7 @@ fn Game.decide(mut g: Game, i: u64, me: Ball) {
     let ez = (g.random() * 2.0 - 1.0) * error
     if good > 0.4 && gap < 0.4 + 0.25 * bold && me.rest == 0 && g.random() < (0.2 + 0.4 * bold) * skill.alert {
         let size = length(dx + ex, dz + ez).max(0.001)
-        g.intend(i, react, (dx + ex) / size, (dz + ez) / size, true)
+        g.intend(i, react, (dx + ex) / size, (dz + ez) / size, 1)
         return
     }
     // From the outer side, go around to its inner side first.
@@ -138,5 +170,5 @@ fn Game.decide(mut g: Game, i: u64, me: Ball) {
     let wx = dx - ux * back + ex
     let wz = dz - uz * back + ez
     let size = length(wx, wz).max(0.001)
-    g.intend(i, react, wx / size, wz / size, false)
+    g.intend(i, react, wx / size, wz / size, 0)
 }
