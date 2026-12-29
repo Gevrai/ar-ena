@@ -238,3 +238,17 @@ decided. Never delete an entry; write a new one that replaces it.
 - The themed drawing goes live only when it is fast enough for weak phones: on the test machine it made 6 to 8 pictures a
   second where the plain one made 60.
 - In the look Ice, which is the ice stadium, the stadium's sounds play (whistle, crowd). The plain ice sounds stay in the list.
+
+## 2026-12-29 — First try of petanque, goals and themes on the phone (user)
+- Speed: "it felt fine in all of them reaslly". No more work on the speed of the themes for now.
+- Goals: the phone as paddle "feels fine, a bit odd". The balls stay on the bot's side, because of the bump and too weak hits.
+  Wanted: hitting hard as a skill: press the button exactly when the ball touches the paddle; the further off the moment, the
+  weaker, "but with a minimum".
+- Sounds: "all sounds are annoying, and unecessary". Only the 3-2-1 countdown stays; they would come from every phone at once.
+- Throwing (all games with it): the ball one sees at the bottom is exactly the one that is launched, not one from above the
+  phone. A short dotted line shows the first part of its way, by direction and power. The power rises to full in 1 s and falls
+  back to zero in 1 s; then the ball shakes: missed, press again. So a throw can be called off.
+- Walls around the outside as an option in some games, and clutter as an option to make it harder (tag, crown, zombies).
+- Size: x and y, independent of each other (length needn't be the longer one), to fit any table. A third control "scale" for
+  balls, hoops, decoration and so on that leaves x and y alone. They stay as set over all minigames, so the table is set up once.
+- The sliders for size and scale belong at the bottom of the screen: at the top they hide the arena.
