@@ -704,12 +704,14 @@ if (PETANQUE) {
 
 // ---- Throwing, the same for every minigame: the ball in hand is the one that flies
 // Keeps for every picture the own balls as they are drawn, [x, y, pixels in radius, place], and the dots of the line.
-const balls = `(() => { const G = WebGL2RenderingContext.prototype, log = window.__balls = [], places = new WeakSet(); let now = null, pv = null, dots = [];
+// A picture brings its balls in two lots, those with blades apart, and then its marks.
+const balls = `(() => { const G = WebGL2RenderingContext.prototype, log = window.__balls = [], places = new WeakSet(); let now = null, pv = null, dots = [], open = false;
   const find = G.getUniformLocation, put = G.uniformMatrix4fv, fill = G.bufferSubData, draw = G.drawElementsInstanced;
   G.getUniformLocation = function (p, name) { const l = find.call(this, p, name); if (l && name === 'pv') places.add(l); return l; };
   G.uniformMatrix4fv = function (l, ...a) { if (l && places.has(l)) pv = Array.from(a[1]); put.call(this, l, ...a); };
   G.bufferSubData = function (t, o, d, ...a) { const n = a[1];
-    if (d.length === 96 * 16) { log.push(now = { t: performance.now(), own: [], dots: [], power: __gm.view ? __gm.view[16 + 16 * __gm.me + 14] : 0, thrown: false, screen: [] }); for (let i = 0; i < n; i += 16) if (d[i + 12] === 1 && d[i + 13] === 0) now.own.push(Array.from(d.subarray(i, i + 4))); const g = __gm.things; for (let i = 0; i < g.length; i += 12) if (g[i] === 2 && g[i + 8] === __gm.me) now.thrown = true; if (log.length > 900) log.shift(); }
+    if (d.length === 96 * 16) { if (!open) log.push(now = { t: performance.now(), own: [], dots: [], power: __gm.view ? __gm.view[16 + 16 * __gm.me + 14] : 0, thrown: false, screen: [] }); open = true; for (let i = 0; i < n; i += 16) if (d[i + 12] === 1 && d[i + 13] === 0) now.own.push(Array.from(d.subarray(i, i + 4))); const g = __gm.things; for (let i = 0; i < g.length; i += 12) if (g[i] === 2 && g[i + 8] === __gm.me) now.thrown = true; if (log.length > 900) log.shift(); }
+    if (d.length === 320 * 12) open = false;
     if (d.length === 320 * 12 && now) for (let i = 0; i < n; i += 12) if (d[i + 8] === 12) now.dots.push(Array.from(d.subarray(i, i + 3)));
     fill.call(this, t, o, d, ...a); };
   G.drawElementsInstanced = function (m, count, ...a) { if (count === 24 * 14 * 6 - 24 * 6 && now && pv) now.screen = now.own.map(([x, y, z, r]) => { const c = k => pv[k] * x + pv[4 + k] * y + pv[8 + k] * z + pv[12 + k], w = c(3); return [(c(0) / w + 1) / 2 * innerWidth, (1 - c(1) / w) / 2 * innerHeight, r / w]; }); draw.call(this, m, count, ...a); }; })();`;
