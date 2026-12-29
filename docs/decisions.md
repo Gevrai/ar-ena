@@ -262,3 +262,11 @@ decided. Never delete an entry; write a new one that replaces it.
   6 players in turns. One shoots from the edge with a larger marble, low and rolling, with the usual power button and dotted
   line. What leaves the circle is won; who won something and whose shooter stayed inside shoots again. Most marbles win.
   A short time limit for each turn. Built once the new throwing is in, since it uses the same aiming.
+
+## 2026-12-29 — Review of schoolyard and marbles (user)
+- Marbles: 5 of 5 for all 16 kinds, "i love it, especially the first one its so nostalgic". All of them are skins for players.
+- Schoolyard: "very nice, but chalk feels more like paint, its almost glowy". So real chalk: dull, dusty, broken by the grain.
+- Decoration around the arena: "too much clutter around the arena, or its too 'organized' and spaced equally maybe"; in the
+  dark it "looks out of place". For all arenas: they "should feel part of the world (AR) the clutter around migth help, but
+  right now its too organized and sterille". So less of it, scattered as by chance, and lying truly on the table.
+- Throwing and Goals: they will say after playing.
