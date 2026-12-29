@@ -1,0 +1,256 @@
+namespace game
+
+// Hot bomb: one ball is the bomb and passes it on by touching another. When the fuse has burnt down, who holds it is out
+// and the balls close by are pushed away. After a short pause somebody else gets it. The last one left wins. The fuse
+// gets shorter as fewer are left. Falling off costs only the way back, and saves nobody from the bomb.
+
+fn bomb() -> Mode {
+    let m = plain(2)
+    m.about = bomb_about
+    m.ball = bomb_ball
+    m.numbers = [
+        // Seconds that a round of two takes, and how many more for every further player.
+        Tunable { start: 22.0, least: 5.0, most: 60.0 },
+        Tunable { start: 4.0, least: 1.0, most: 6.0 },
+        // The bomb's push is this much stronger, and so its top speed.
+        Tunable { start: 0.2, least: 0.0, most: 0.6 },
+        // So long who just gave it can't get it back.
+        Tunable { start: 1.0, least: 0.1, most: 5.0 },
+        // From a blast to the next bomb.
+        Tunable { start: 1.2, least: 0.2, most: 5.0 },
+        // Speed at which a blast pushes the nearest away.
+        Tunable { start: 1.6, least: 0.0, most: 4.0 },
+        // With less than this left the fuse waits while somebody is off the arena.
+        Tunable { start: 3.0, least: 0.0, most: 10.0 },
+        UNUSED,
+    ]
+    m.memo = 7
+    m.trusts = bomb_trusts
+    m.begin = bomb_begin
+    m.play = bomb_play
+    m.show = bomb_show
+    m.wish = bomb_wish
+    m
+}
+
+fn bomb_about() -> About {
+    About {
+        key: "bomb",
+        name: "Hot bomb",
+        help: "Got the bomb? Touch somebody to pass it on before it blows up. The last one left wins.",
+        long: 1.3,
+        corner: 0.6,
+        theme: "cake",
+    }
+}
+
+const BOMB_FIRST: u64 = 0
+const BOMB_EACH: u64 = 1
+const BOMB_SPEED: u64 = 2
+const BOMB_BACK: u64 = 3
+const BOMB_PAUSE: u64 = 4
+const BOMB_BLAST: u64 = 5
+const BOMB_ALERT: u64 = 6
+
+/// Events: 10 got the bomb by a touch (`other` gave it), 11 it blew up (`slot` held it), 12 a new bomb, picked by chance.
+pub const BOMB_GOT: u32 = 10
+pub const BOMB_BLEW: u32 = 11
+pub const BOMB_NEW: u32 = 12
+
+/// The places in `memo`: who holds it, steps left and in all, who gave it and how long that one is safe, steps until the
+/// next bomb, and how many began the round.
+const BOMB_HOLDER: u64 = 0
+const BOMB_FUSE: u64 = 1
+const BOMB_WHOLE: u64 = 2
+const BOMB_GIVER: u64 = 3
+const BOMB_SAFE: u64 = 4
+const BOMB_NEXT: u64 = 5
+const BOMB_STARTERS: u64 = 6
+
+/// A blast reaches this far, in ball radii.
+const BOMB_REACH: f32 = 6.0
+
+fn bomb_ball(players: u32) -> f32 { 0.8 * usual_ball(players) }
+
+fn bomb_trusts(memo: [u32]) -> bool {
+    memo[BOMB_HOLDER] <= NOBODY && memo[BOMB_GIVER] <= NOBODY && memo[BOMB_STARTERS] <= NOBODY
+        && memo[BOMB_FUSE] <= memo[BOMB_WHOLE] && memo[BOMB_SAFE] <= 300 && memo[BOMB_NEXT] <= 300
+}
+
+/// No bomb yet: it comes with the first step of play.
+fn bomb_begin(mut g: Game) {
+    g.memo[BOMB_HOLDER] = NOBODY
+    g.memo[BOMB_GIVER] = NOBODY
+    g.memo[BOMB_NEXT] = 1
+}
+
+/// Who has the bomb, or `NOBODY`.
+fn bomb_holder(g: Game) -> u32 {
+    let h = g.memo[BOMB_HOLDER]
+    if h < NOBODY && g.balls[h.to_u64()].used && g.balls[h.to_u64()].lives > 0 { h } else { NOBODY }
+}
+
+fn bomb_alive(g: Game) -> u32 {
+    let n: u32 = 0
+    for b in g.balls {
+        if b.used && b.lives > 0 { n += 1 }
+    }
+    n
+}
+
+fn bomb_play(mut g: Game) {
+    if !(g.phase is .Play) { return }
+    let h = bomb_holder(g)
+    if h == NOBODY {
+        // Who held it has left: after the usual pause another one.
+        if g.memo[BOMB_HOLDER] != NOBODY {
+            g.memo[BOMB_HOLDER] = NOBODY
+            g.memo[BOMB_NEXT] = sim.ticks(g.own(BOMB_PAUSE))
+        }
+        g.memo[BOMB_NEXT] = g.memo[BOMB_NEXT].saturating_sub(1)
+        if g.memo[BOMB_NEXT] == 0 { bomb_light(mut g) }
+        return
+    }
+    g.memo[BOMB_SAFE] = g.memo[BOMB_SAFE].saturating_sub(1)
+    bomb_push_on(mut g, h.to_u64())
+    // Whoever just got it keeps it for this step at least.
+    if bomb_pass(mut g, h.to_u64()) { return }
+    if bomb_waits(g, h.to_u64()) { return }
+    g.memo[BOMB_FUSE] = g.memo[BOMB_FUSE].saturating_sub(1)
+    if g.memo[BOMB_FUSE] == 0 { bomb_blow(mut g, h.to_u64()) }
+}
+
+/// Picks one of those left and lights the fuse.
+fn bomb_light(mut g: Game) {
+    let n = bomb_alive(g)
+    if n < 2 { return }
+    if g.memo[BOMB_STARTERS] == 0 { g.memo[BOMB_STARTERS] = n }
+    let skip = std.num.min((g.random() * n.to_f32()).to_u32(), n - 1)
+    for i in 0..SLOTS {
+        if !g.balls[i].used || g.balls[i].lives == 0 { continue }
+        if skip > 0 {
+            skip -= 1
+            continue
+        }
+        let fuse = bomb_length(g, n, 0.85 + 0.3 * g.random())
+        g.memo[BOMB_HOLDER] = i.to_u32()
+        g.memo[BOMB_FUSE] = fuse
+        g.memo[BOMB_WHOLE] = fuse
+        g.memo[BOMB_GIVER] = NOBODY
+        g.memo[BOMB_SAFE] = 0
+        g.tell(BOMB_NEW, i.to_u32(), NOBODY, 1.0)
+        return
+    }
+}
+
+/// The steps of a fuse with `left` players: the round's time without the pauses, shared by its blasts, the first ones a
+/// quarter longer and the last ones a quarter shorter.
+fn bomb_length(g: Game, left: u32, chance: f32) -> u32 {
+    let n = std.num.max(std.num.max(g.memo[BOMB_STARTERS], left), 2)
+    let more = (n - 2).to_f32()
+    let burning = g.own(BOMB_FIRST) + more * (g.own(BOMB_EACH) - g.own(BOMB_PAUSE))
+    let share: f32 = if n > 2 { 0.75 + 0.5 * (left - 2).to_f32() / more } else { 1.0 }
+    sim.ticks((burning / (n - 1).to_f32() * share * chance).max(2.0).min(60.0))
+}
+
+/// The joystick pushes the bomb harder than others.
+fn bomb_push_on(mut g: Game, h: u64) {
+    let o = g.bodies[h]
+    if !g.is_up(h) || o.flying || o.coast > 0 { return }
+    let push = g.feel[ACCEL] * g.own(BOMB_SPEED) / 60.0
+    o.vx += o.sx * push
+    o.vz += o.sz * push
+    o.settle()
+    g.bodies[h] = o
+}
+
+/// Hands it on to a ball that the holder touches, one of them by chance. True when it did.
+fn bomb_pass(mut g: Game, h: u64) -> bool {
+    let to: [u64; 16] = [0; 16]
+    let n: u64 = 0
+    for t in g.touches {
+        let j = if t.one == h { t.other } else if t.other == h { t.one } else { continue }
+        if j >= SLOTS || !g.is_up(h) || !g.is_up(j) || j.to_u32() == g.memo[BOMB_GIVER] && g.memo[BOMB_SAFE] > 0 { continue }
+        if n < SLOTS {
+            to[n] = j
+            n += 1
+        }
+    }
+    if n == 0 { return false }
+    let j = to[std.num.min((g.random() * n.to_f32()).to_u32().to_u64(), n - 1)]
+    g.memo[BOMB_HOLDER] = j.to_u32()
+    g.memo[BOMB_GIVER] = h.to_u32()
+    g.memo[BOMB_SAFE] = sim.ticks(g.own(BOMB_BACK))
+    g.tell(BOMB_GOT, j.to_u32(), h.to_u32(), 1.0)
+    true
+}
+
+/// Nobody hides by falling off: near its end the fuse waits for those who are on their way back. Falling doesn't help the
+/// holder, whose fuse burns on.
+fn bomb_waits(g: Game, h: u64) -> bool {
+    if !g.is_up(h) || g.memo[BOMB_FUSE] > std.num.min(sim.ticks(g.own(BOMB_ALERT)), g.memo[BOMB_WHOLE] / 2) { return false }
+    for i in 0..SLOTS {
+        let b = g.balls[i]
+        if i != h && b.used && b.lives > 0 && !g.is_up(i) { return true }
+    }
+    false
+}
+
+/// The holder is out, and who is near is pushed away.
+fn bomb_blow(mut g: Game, h: u64) {
+    let at = g.bodies[h]
+    g.tell(BOMB_BLEW, h.to_u32(), NOBODY, 1.0)
+    g.tell(OUT, h.to_u32(), NOBODY, 1.0)
+    g.balls[h].lives = 0
+    g.balls[h].state = .Out
+    g.balls[h].left = 0
+    g.memo[BOMB_HOLDER] = NOBODY
+    g.memo[BOMB_GIVER] = NOBODY
+    g.memo[BOMB_FUSE] = 0
+    g.memo[BOMB_SAFE] = 0
+    g.memo[BOMB_NEXT] = sim.ticks(g.own(BOMB_PAUSE))
+    let reach = BOMB_REACH * g.radius()
+    for j in 0..SLOTS {
+        if j == h || !g.is_up(j) { continue }
+        let o = g.bodies[j]
+        let dx = o.x - at.x
+        let dz = o.z - at.z
+        let far = sim.length(dx, dz).max(0.001)
+        if far >= reach { continue }
+        let speed = g.own(BOMB_BLAST) * (1.0 - 0.5 * far / reach)
+        o.vx += dx / far * speed
+        o.vz += dz / far * speed
+        o.settle()
+        g.bodies[j] = o
+    }
+}
+
+/// The look of the mark: a bomb.
+const BOMB_MARK: u32 = 1
+
+/// The mark over the holder; its progress is the fuse.
+fn bomb_show(g: Game, mut things: Vec<Thing>) {
+    let h = bomb_holder(g)
+    if h == NOBODY || g.memo[BOMB_WHOLE] == 0 { return }
+    let burnt = 1.0 - g.memo[BOMB_FUSE].to_f32() / g.memo[BOMB_WHOLE].to_f32()
+    things.push(g.mark(h.to_u64(), BOMB_MARK, burnt))
+}
+
+/// The bomb goes for the nearest that can take it, the others run from it.
+fn bomb_wish(mut g: Game, i: u64) {
+    if g.keeps_off_the_edge(i) { return }
+    let h = bomb_holder(g)
+    if h == i.to_u32() {
+        let giver = g.memo[BOMB_GIVER]
+        let safe = g.memo[BOMB_SAFE] > 0
+        let j = g.nearest(i) { j => !(safe && j.to_u32() == giver) }
+        if j != NOBODY {
+            g.chase(i, j.to_u64(), true)
+            return
+        }
+        g.go_to(i, 0.0, 0.0)
+        return
+    }
+    if h != NOBODY && g.hops(i) { return }
+    g.flee(i) { j => j.to_u32() == h }
+}

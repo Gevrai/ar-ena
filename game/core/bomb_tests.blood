@@ -1,0 +1,133 @@
+namespace game
+
+/// A round with `n` people at rest, the bomb just given to slot 0.
+priv fn with_bomb(n: u32) -> Game {
+    let g = Game.new(5)
+    for _ in 0..n {
+        let _ = g.join(0)
+    }
+    assert g.choose(2, 0) && g.start()
+    run(mut g, 181)
+    assert events_of(mut g).contains(BOMB_NEW)
+    g.memo[BOMB_HOLDER] = 0
+    for i in 0..n.to_u64() {
+        let angle = i.to_f32() / n.to_f32() * std.f32.TAU
+        put_ball(mut g, i, std.f32.cos(angle) * 0.7, std.f32.sin(angle) * 0.7, 0.0, 0.0)
+    }
+    g
+}
+
+test "a touch hands the bomb on, and who gave it is safe for a moment" {
+    let g = with_bomb(3)
+    let r = g.radius()
+    put_ball(mut g, 0, 0.0, 0.0, 0.0, 0.0)
+    put_ball(mut g, 1, r * 2.1, 0.0, -0.3, 0.0)
+    run(mut g, 3)
+    assert bomb_holder(g) == 1 && events_of(mut g).contains(BOMB_GOT) && g.things[0].owner == 1 && g.things[0].state == 1
+    // Still together: it stays, until the moment is over.
+    for _ in 0u32..50 {
+        put_ball(mut g, 0, 0.0, 0.0, 0.0, 0.0)
+        put_ball(mut g, 1, r * 1.9, 0.0, 0.0, 0.0)
+        g.step()
+        assert bomb_holder(g) == 1
+    }
+    for _ in 0u32..20 {
+        put_ball(mut g, 0, 0.0, 0.0, 0.0, 0.0)
+        put_ball(mut g, 1, r * 1.9, 0.0, 0.0, 0.0)
+        g.step()
+    }
+    assert how_many(events_of(mut g), BOMB_GOT) == 1 && bomb_holder(g) == 0
+}
+
+test "who got it in the last step doesn't blow up in it" {
+    let g = with_bomb(3)
+    let r = g.radius()
+    put_ball(mut g, 0, 0.0, 0.0, 0.0, 0.0)
+    put_ball(mut g, 1, r * 1.9, 0.0, 0.0, 0.0)
+    g.memo[BOMB_FUSE] = 1
+    g.step()
+    assert bomb_holder(g) == 1 && g.balls[1].lives > 0 && g.memo[BOMB_FUSE] == 1
+}
+
+test "the blast puts the holder out and pushes the near ones; then another one gets it, and the last one wins" {
+    let g = with_bomb(3)
+    put_ball(mut g, 0, 0.0, 0.0, 0.0, 0.0)
+    put_ball(mut g, 1, g.radius() * 3.0, 0.0, 0.0, 0.0)
+    put_ball(mut g, 2, -0.7, 0.0, 0.0, 0.0)
+    g.memo[BOMB_FUSE] = 1
+    g.step()
+    let kinds = events_of(mut g)
+    assert kinds.contains(BOMB_BLEW) && kinds.contains(OUT) && g.balls[0].state is .Out && g.balls[0].lives == 0
+    assert g.bodies[1].vx > 0.5 && g.bodies[2].vx == 0.0 && g.things.len() == 0 && g.phase is .Play
+    run(mut g, sim.ticks(g.own(BOMB_PAUSE)) - 1)
+    assert bomb_holder(g) == NOBODY
+    g.step()
+    let next = bomb_holder(g)
+    assert (next == 1 || next == 2) && events_of(mut g).contains(BOMB_NEW)
+    g.memo[BOMB_FUSE] = 1
+    g.step()
+    assert g.phase is .Over && g.winner == 3 - next
+}
+
+test "the fuse is shorter with fewer left, and a round of two is long" {
+    let g = with_bomb(2)
+    assert g.memo[BOMB_WHOLE] > 17 * 60 && g.memo[BOMB_WHOLE] < 27 * 60
+    let many = with_bomb(16)
+    for left in 3u32..=16 {
+        assert bomb_length(many, left, 1.0) > bomb_length(many, left - 1, 1.0)
+    }
+}
+
+test "falling saves nobody: the holder's fuse burns on, and near its end it waits for who is away" {
+    let g = with_bomb(2)
+    put_ball(mut g, 0, 1.4, 0.0, 0.0, 0.0)
+    let before = g.memo[BOMB_FUSE]
+    run(mut g, 60)
+    assert !g.is_up(0) && g.memo[BOMB_FUSE] == before - 60 && g.balls[0].lives == 3
+    g.memo[BOMB_FUSE] = 2
+    run(mut g, 2)
+    assert g.balls[0].state is .Out && g.phase is .Over && g.winner == 1
+    let h = with_bomb(2)
+    h.memo[BOMB_FUSE] = 100
+    put_ball(mut h, 1, 1.4, 0.0, 0.0, 0.0)
+    run(mut h, 10)
+    assert !h.is_up(1)
+    let held = h.memo[BOMB_FUSE]
+    run(mut h, 50)
+    assert !h.is_up(1) && h.memo[BOMB_FUSE] == held && h.balls[1].lives == 3
+    run(mut h, 100)
+    assert h.is_up(1) && h.memo[BOMB_FUSE] < 100
+}
+
+test "the bomb is faster" {
+    let g = with_bomb(2)
+    put_ball(mut g, 0, -0.6, 0.3, 0.0, 0.0)
+    put_ball(mut g, 1, -0.6, -0.3, 0.0, 0.0)
+    g.input(0, 1.0, 0.0, 0)
+    g.input(1, 1.0, 0.0, 0)
+    run(mut g, 40)
+    assert g.bodies[0].x > g.bodies[1].x + 0.03
+}
+
+test "when the holder leaves, somebody else gets it" {
+    let g = with_bomb(3)
+    g.leave(0)
+    run(mut g, sim.ticks(g.own(BOMB_PAUSE)) + 1)
+    assert bomb_holder(g) == 1 || bomb_holder(g) == 2
+}
+
+test "broken data about the bomb is refused" {
+    let good = [3u32, 100, 200, 16, 0, 0, 4]
+    assert bomb_trusts(good)
+    for (at, value) in [(0u64, 17u32), (1, 201), (3, 17), (4, 301), (5, 301), (6, 17)] {
+        let bad = good
+        bad[at] = value
+        assert !bomb_trusts(bad)
+    }
+}
+
+test "native play of the bomb gives the recorded numbers" {
+    check_long_play(LongPlay { mode: 2, option: 0, long: 1.3, corner: 0.6, people: 0, bots: 2, sum: 2092238795 })
+    check_long_play(LongPlay { mode: 2, option: 0, long: 1.0, corner: 1.0, people: 3, bots: 5, sum: 3500251752 })
+    check_long_play(LongPlay { mode: 2, option: 0, long: 2.5, corner: 0.3, people: 2, bots: 14, sum: 3046097094 })
+}
