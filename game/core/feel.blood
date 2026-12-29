@@ -13,7 +13,7 @@ pub struct Tunable {
 /// Push of the joystick, and how strongly speed fades. Top speed is ACCEL / DRAG.
 pub const ACCEL: u64 = 0
 pub const DRAG: u64 = 1
-/// How much stronger the joystick is against the present movement.
+/// How much stronger the joystick is straight against the present movement; less and less towards the same direction.
 pub const BRAKE: u64 = 2
 pub const DASH_SPEED: u64 = 3
 /// For this long a dash neither slows down nor turns.
@@ -36,13 +36,20 @@ pub const SHRINK_SPEED: u64 = 15
 pub const OVER: u64 = 16
 /// Distance of the starting places from the middle.
 pub const START_RING: u64 = 17
+pub const JUMP_SPEED: u64 = 18
+/// Share of the joystick's push that is left in the air.
+pub const AIR_CONTROL: u64 = 19
+/// Time between landing and the next jump.
+pub const JUMP_REST: u64 = 20
+/// How heavy a protected ball is for a ball that pushes it.
+pub const HEAVY: u64 = 21
 
-pub const TUNABLES: u64 = 18
+pub const TUNABLES: u64 = 22
 
-pub const TABLE: [Tunable; 18] = [
+pub const TABLE: [Tunable; 22] = [
     Tunable { start: 2.8, least: 0.1, most: 20.0 },
     Tunable { start: 2.4, least: 0.0, most: 20.0 },
-    Tunable { start: 1.6, least: 1.0, most: 5.0 },
+    Tunable { start: 2.0, least: 1.0, most: 5.0 },
     Tunable { start: 2.3, least: 0.1, most: 4.5 },
     Tunable { start: 0.16, least: 0.02, most: 1.0 },
     Tunable { start: 1.8, least: 0.1, most: 4.0 },
@@ -58,6 +65,10 @@ pub const TABLE: [Tunable; 18] = [
     Tunable { start: 0.02, least: 0.005, most: 1.0 },
     Tunable { start: 5.0, least: 0.1, most: 60.0 },
     Tunable { start: 0.62, least: 0.3, most: 0.8 },
+    Tunable { start: 2.5, least: 0.5, most: 5.0 },
+    Tunable { start: 0.25, least: 0.0, most: 1.0 },
+    Tunable { start: 0.15, least: 0.02, most: 1.0 },
+    Tunable { start: 6.0, least: 1.0, most: 50.0 },
 ]
 
 pub fn is_allowed(what: u64, value: f32) -> bool {
