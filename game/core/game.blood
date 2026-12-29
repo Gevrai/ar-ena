@@ -395,7 +395,7 @@ pub fn Game.leave(mut g: Game, slot: u32) {
     let n = g.count()
     match g.phase {
         .Lobby => { g.seats = n }
-        .Countdown => if g.sides() < 2 { g.to_lobby() }
+        .Countdown => if g.sides() < g.sides_needed() { g.to_lobby() }
         .Play => if n == 0 { g.to_lobby() } else { g.judge() }
         .Over => if n == 0 { g.to_lobby() }
     }
@@ -958,7 +958,7 @@ fn Game.finish(mut g: Game, i: u64, radius: f32, platform: sim.Shape) {
 /// nobody wins.
 fn Game.judge(mut g: Game) {
     let winner = NOBODY
-    if g.sides() <= 1 {
+    if g.sides() < g.sides_needed() {
         for i in 0..SLOTS {
             if g.balls[i].used && g.balls[i].lives > 0 { winner = i.to_u32() }
         }

@@ -212,7 +212,7 @@ A native program uses `game.Game` with `Dep { name: "game" }`. `wasm/` holds the
 
 ## What the contract leaves open
 - **Lobby**: a wall on the rim, at every height, keeps the balls in; a hard touch ends a dash. It gives no event. States
-  are only playing, or waiting while no place is free. Everybody shows the full number of lives. `gm_start` needs two.
+  are only playing, or waiting while no place is free. Everybody shows the full number of lives. `gm_start` needs two, or one in a minigame with `least` 1.
 - **Dropping in**: 2.5 above a free place, 0.8 s to the platform, one small bounce, 1.2 s in all. Both contacts are landing
   events, the first with strength 1. Until the second the state is playing, the slot's bit in value 7 of `gm_view` is
   set, and joystick and buttons do nothing. After a round the slots drop one shortly after the other.

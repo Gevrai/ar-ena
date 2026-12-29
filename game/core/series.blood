@@ -83,11 +83,15 @@ pub fn Game.rounds(g: Game) -> u32 {
 
 fn Game.is_last(g: Game) -> bool { !g.is_series() || g.round >= g.rounds() }
 
+/// A round goes on with this many sides: two, or one in a minigame that one can play alone.
+fn Game.sides_needed(g: Game) -> u32 { if g.rules().least <= 1 { 1 } else { 2 } }
+
 /// Enough players on both sides, and not too many?
 fn Game.can_start(g: Game) -> bool {
     let n = g.count()
     let rules = g.rules()
-    if n < std.num.max(rules.least, 2) || n > rules.most { return false }
+    if n < std.num.max(rules.least, 1) || n > rules.most { return false }
+    if g.sides_needed() == 1 { return true }
     let first: u32 = 99
     for i in 0..SLOTS {
         if !g.balls[i].used { continue }
