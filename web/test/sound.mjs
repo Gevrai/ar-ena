@@ -158,7 +158,7 @@ async function game(b, port) {
     const hear = await __spy(), s = hear.sound, { LocalGame, WON, PLAY, OVER } = await import('./js/game.js'), core = await LocalGame.load(), out = [], assertStarted = (yes, key) => { if (!yes) throw new Error(key + ' does not start'); };
     let now = 1e6;
     for (const m of core.modes) {
-      core.choose({ mode: m.mode, option: 0, shape: [1, 1] }); assertStarted(core.start(Math.min(7, m.most - 1), 2), m.key);
+      core.choose({ mode: m.mode, option: 0, size: [24, 24, 1, 1] }); assertStarted(core.start(Math.min(7, m.most - 1), 2), m.key);
       const kinds = {}, heard = new Set(); let over = 0, rolls = 0, fuse = 0, t = 0;
       __log.length = 0; hear.hush();
       const roll = s.roll, burn = s.fuse;

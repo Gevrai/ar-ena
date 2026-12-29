@@ -452,7 +452,7 @@ const flat2 = async (b, srv) => {
       const gl = c.getContext('webgl2', { antialias: false }), a = new Look(gl, { theme: '${NEON}', level: 1, fixed: true }), g = await LocalGame.load(), seen = [];
       g.tune(13, 3); g.start(1);
       let v, i = 0, bright = 0;
-      const host = { gl, canvas: c, size: () => 0.24, onFrame: f => {
+      const host = { gl, canvas: c, half: () => [0.12, 0.12], onFrame: f => {
         a.draw(f.projection, f.view, 1, 0.12, v, -1, i * 33, null); // as another player sees it: without the white arrow and pattern
         const px = new Uint8Array(4); bright = 0;
         for (let w = 0; w < 72; w++) {
@@ -494,7 +494,7 @@ const flat2 = async (b, srv) => {
         const gl = c.getContext('webgl2', { antialias: true }), a = new Look(gl, { theme: '${NEON}', level: LEVEL, fixed: true }), g = await LocalGame.load(), ms = [];
         g.start(${n - 1});
         for (let k = 0; k < 16; k++) a.look(k, 'Somebody ' + k, k, k);
-        const host = { gl, canvas: c, size: () => 0.24, onFrame: f => { const t = performance.now(); a.draw(f.projection, f.view, f.strength, 0.12, v, g.me, i * 66, null); ms.push(performance.now() - t); } }, view = new FlatView(host);
+        const host = { gl, canvas: c, half: () => [0.12, 0.12], onFrame: f => { const t = performance.now(); a.draw(f.projection, f.view, f.strength, 0.12, v, g.me, i * 66, null); ms.push(performance.now() - t); } }, view = new FlatView(host);
         view.running = true; window.requestAnimationFrame = () => 0;
         let v = g.view(0), i = 0;
         while (!a.ready) { view.frame(0); await new Promise(r => setTimeout(r, 15)); }

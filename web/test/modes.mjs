@@ -694,7 +694,7 @@ const mineOf = async (p, kind) => { const me = await p.eval('__gm.me'); return (
 if (GOALS) {
   await test('floor-goals', 'the dome of Goals: the page counts its height as the core', async () => {
     const g = new LocalGame((await WebAssembly.instantiate(await readFile(join(here, '../wasm/game.wasm')), {})).instance.exports);
-    g.choose({ mode: GOALS.mode, option: 1, shape: [1.5, 0.5] });
+    g.choose({ mode: GOALS.mode, option: 1, size: [24, 36, 1, 0.5] });
     assert.equal(g.start(1, 3), true);
     let most = 0, n = 0;
     for (let t = 0; t < 40000; t += 16) { const v = g.view(t); for (let i = 0, s = THINGS + 1; i < v[THINGS]; i++, s += 12) if (v[s] === 2 && Math.abs(v[s + 4]) < 1.3) { const h = v[s + 3] - v[s + 5] - floorAt(v, v[s + 2], v[s + 4]); most = Math.max(most, -h); if (h < 0.01) n++; } }
@@ -722,7 +722,7 @@ if (GOALS) {
     const code = await readFile(join(here, '../wasm/game.wasm'));
     for (const deg of [0, 60, 120, 180, 240, 300]) for (let run = 0; run < 4; run++) {
       const g = new LocalGame((await WebAssembly.instantiate(code, {})).instance.exports), [x, z] = [1.8 * Math.sin(deg * D), 1.8 * Math.cos(deg * D)];
-      g.choose({ mode: GOALS.mode, option: 0, shape: [1.5, 0.5] }); g.open(1, 1);
+      g.choose({ mode: GOALS.mode, option: 0, size: [24, 36, 1, 0.5] }); g.open(1, 1);
       let v, t = 0; const go = ms => { for (const end = t + ms; t < end; t += 16) { g.place([x, 2.4, z, -x, -2.4, -z]); v = g.view(t); } };
       go(500 + 100 * run); g.start(1, 1); go(3500);
       const own = [...Array(v[THINGS]).keys()].map(i => THINGS + 1 + 12 * i).find(s => v[s] === OWN_GOAL && v[s + 8] === g.me);
@@ -730,8 +730,9 @@ if (GOALS) {
     }
   });
   await test('paddle', 'the phone slides the paddle: 15 cm to an end, to the same side of the screen from every side, and still when the tracker is lost', async () => {
-    for (const deg of [0, 45, 135, 180, -45]) {
-      const p = await xrGoals(deg * D);
+    // With X the longer side the game is turned by a right angle: from 90 degrees it is as from 0 otherwise.
+    for (const [deg, from, more] of [[0, 0], [45, 45], [135, 135], [180, 180], [-45, -45], ...[0, 135].map(d => [d, d + 90, { arena: { x_cm: 36, y_cm: 24, scale: 1 } }])]) {
+      const p = await xrGoals(from * D, more);
       await p.click('go'); await is(p, 1);
       assert.equal(await p.shown('stick'), false, 'no joystick');
       await is(p, 2); await sleep(600);
@@ -745,7 +746,7 @@ if (GOALS) {
       console.log(`     ${deg} degrees: 7.5 cm ${half.toFixed(2)}, 15 cm ${full.toFixed(2)}, -15 cm ${left.toFixed(2)}; the goal is ${(goal[5] * cos).toFixed(2)} to each side`);
       assert.ok(half > 0.1 && full > half && left < -0.1, `${deg}: to the side of the screen`);
       if (cos === 1) { assert.ok(full > 0.3 && left < -0.3, 'to the end'); near(half, full / 2, 0.08, 'half of it'); }
-      if (deg === 0) { // no jump when only the phone's own senses are left, or nothing at all
+      if (deg === 0 && !more) { // no jump when only the phone's own senses are left, or nothing at all
         await go(0); await p.eval('window.__path = []; window.__log = setInterval(() => { const t = __gm.things; for (let i = 0; i < t.length; i += 12) if (t[i] === 10 && t[i + 8] === __gm.me) __path.push([performance.now(), t[i + 2]]); }, 8)');
         await p.eval('__xr.emulated = true'); await shift(p, 0.12); await sleep(400);
         await p.eval('__xr.emulated = false'); await sleep(700);

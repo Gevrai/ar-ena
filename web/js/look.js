@@ -608,8 +608,9 @@ export class Look {
   // proj, view: the camera, the view from the table's frame in metres. strength: 1 fully visible, less is see-through.
   // metres: the game's unit. g: the view of the game (gm_view). me: own slot. now: ms. aim: where a dash would go,
   // [x, z] of length 1, or null. more: { things, n (of gm_things), walls (true: the lobby's wall also in a round, where the
-  // core puts no boards), arena (as gm_arena gives it: the full size, while g has it as it is now; without it that is the same), dark (0 bright room, 1 dark), scores (17 numbers in place of the lives beside the names, or null),
-  // phones (as gm_phones, or null), page (the minigame's module), hand ({ charge: 0 to 1 }: a ball to throw, or null),
+  // core puts no boards), arena (as gm_arena gives it: the full size, while g has the one of now, which counts without
+  // it), dark (0 bright room, 1 dark), scores (17 numbers in place of the lives beside the names, or null), phones (as
+  // gm_phones, or null), page (the minigame's module), hand ({ charge: 0 to 1 }: a ball to throw, or null),
   // port (the viewport, which is asked for otherwise: slow in Safari), still (nobody walks here: no wall on the line) }
   draw(proj, view, strength, metres, g, me, now, aim, more = {}) {
     const gl = this.gl, V = this.values;
