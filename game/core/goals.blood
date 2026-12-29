@@ -106,7 +106,7 @@ fn goals_about() -> About {
         options: ["Thumb"],
         long: 1.5,
         corner: 0.5,
-        theme: "stadium",
+        theme: "ice",
     }
 }
 
@@ -315,8 +315,9 @@ fn goals_move(mut g: Game) {
             let share = goals_from_phone(mut g, k, g.phones[i], s)
             want = std.f32.clamp((share * range - at) * GOALS_FOLLOW, -top, top)
         } else {
-            // It stays where it is.
-            speed = 0.0
+            // No phone is known, as where a page has no AR: the stick, which else is still, so that the paddle stays.
+            let (tx, tz) = s.right()
+            want = std.f32.clamp(g.bodies[i].sx * tx + g.bodies[i].sz * tz, -1.0, 1.0) * top
         }
         let most = GOALS_ACCEL / 60.0
         speed += std.f32.clamp(want - speed, -most, most)

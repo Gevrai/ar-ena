@@ -1,0 +1,96 @@
+namespace room
+
+// Teams. The core keeps everybody's team and counts it in the minigames with teams; the others leave it lying. Bots go
+// to the smaller side.
+
+/// Has a person chosen a side?
+priv fn teams_on(r: Room) -> bool {
+    for i in 0..SEATS {
+        if r.seats[i].sitter is .Person && team_of(r.game, i) > 0 { return true }
+    }
+    false
+}
+
+/// How many people are on each of the two sides.
+priv fn sides_of(r: Room) -> (u32, u32) {
+    let one: u32 = 0
+    let two: u32 = 0
+    for i in 0..SEATS {
+        if !(r.seats[i].sitter is .Person) { continue }
+        let team = team_of(r.game, i)
+        if team == 1 { one += 1 }
+        if team == 2 { two += 1 }
+    }
+    (one, two)
+}
+
+/// A wish for a team, one's own or, from the host, somebody's.
+priv fn hear_team(mut r: Room, slot: u64, wish: Wish, team: u32) {
+    if !has_teams(mode_of(r.game)) { return }
+    let whose = slot
+    if wish.slot is .Some(_) {
+        let .Some(other) = whole(wish.slot, 0, SEATS.to_u32() - 1) else { return }
+        whose = other.to_u64()
+        if whose != slot && (r.host != slot.to_i32() || !(r.seats[whose].sitter is .Person)) { return }
+    }
+    put_in_team(mut r.game, whose.to_u32(), team)
+    r.seats[whose].unplaced = false
+}
+
+/// In the lobby of a minigame with teams: newcomers and bots go where fewer are. Without any team, bots have none.
+priv fn tend_teams(mut r: Room) {
+    if !is_lobby(r.game) || !has_teams(mode_of(r.game)) { return }
+    let on = teams_on(r)
+    let (one, two) = sides_of(r)
+    for i in 0..SEATS {
+        if !on || !(r.seats[i].sitter is .Person) || !r.seats[i].unplaced { continue }
+        r.seats[i].unplaced = false
+        if team_of(r.game, i) > 0 { continue }
+        put_in_team(mut r.game, i.to_u32(), if one <= two { 1 } else { 2 })
+        if one <= two { one += 1 } else { two += 1 }
+        r.news = true
+    }
+    for i in 0..SEATS {
+        if !(r.seats[i].sitter is .Bot { .. }) { continue }
+        let want: u32 = 0
+        if on {
+            want = if one <= two { 1 } else { 2 }
+            if want == 1 { one += 1 } else { two += 1 }
+        }
+        if team_of(r.game, i) == want { continue }
+        put_in_team(mut r.game, i.to_u32(), want)
+        r.news = true
+    }
+}
+
+/// The next number of the room's own chance, below `n`.
+priv fn pick(mut r: Room, n: u64) -> u64 {
+    r.luck = r.luck.wrapping_mul(1664525).wrapping_add(1013904223)
+    (r.luck >> 8).to_u64() % n
+}
+
+priv fn shuffle(mut r: Room, mut list: Vec<u32>) {
+    let n = list.len()
+    for k in 1..n {
+        let i = n - k
+        let j = pick(mut r, i + 1)
+        let old = list[i]
+        list[i] = list[j]
+        list[j] = old
+    }
+}
+
+/// Everybody who is a person into one of two teams of the same size, by chance.
+priv fn mix_teams(mut r: Room) {
+    if !is_lobby(r.game) || !has_teams(mode_of(r.game)) { return }
+    let people: Vec<u32> = []
+    for i in 0..SEATS {
+        if r.seats[i].sitter is .Person { people.push(i.to_u32()) }
+    }
+    shuffle(mut r, mut people)
+    for k in 0..people.len() {
+        put_in_team(mut r.game, people[k], 1 + (k % 2).to_u32())
+        r.seats[people[k].to_u64()].unplaced = false
+    }
+    r.news = true
+}

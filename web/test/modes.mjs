@@ -3,7 +3,8 @@
 // SERVER_PORT (20032).
 // Parts, all by default: sides, solo, view, missing, room, figures, version, phone, panel, theme, round-<key> (every minigame in its
 // theme, a whole round; about a minute each), and for bomb, crown and hoops with real play near-<key> (camera and WebXR), room-<key> and
-// phone-<key> (two phones, over the server and phone to phone).
+// phone-<key> (two phones, over the server and phone to phone). petanque and goals have the same, and xr-petanque, teams-petanque and roomteams-petanque (four
+// players in two teams, alone with bots and over the server), four-petanque, floor-goals and sides-goals (without a browser), paddle (from the phone's movement to the drawn paddle, from every side) and delay.
 import assert from 'node:assert/strict';
 import { readFile, writeFile, mkdir, rm, mkdtemp, cp } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
@@ -49,6 +50,8 @@ const test = async (part, name, f) => {
 // Hears what the page and the core tell each other: the last view, things, scores and phones, and the shapes asked for.
 const spy = `(() => { const start = WebAssembly.instantiate, log = window.__gm = { me: -1, view: null, things: [], scores: [], loads: 0, input: null };
   WebAssembly.instantiate = async (...a) => { const r = await start.apply(WebAssembly, a), e = r.instance.exports; if (!e.gm_open) return r; const x = { ...e };
+    // There is no panel for teams yet: a test can set them, slot by slot.
+    x.gm_start = h => { (log.teams || []).forEach((t, i) => e.gm_team(h, i, t)); return e.gm_start(h); };
     x.gm_input = (h, s, ...i) => { log.me = s; log.input = i; return e.gm_input(h, s, ...i); };
     x.gm_load = (...i) => { log.loads++; return e.gm_load(...i); };
     x.gm_view = (h, p, n) => { const k = e.gm_view(h, p, n); log.view = Array.from(new Float32Array(e.memory.buffer, p, n)); if (log.view[1] === 3 && !document.getElementById('card').hidden) log.result = document.getElementById('title').textContent; return k; };
@@ -411,12 +414,14 @@ await test('theme', 'each minigame in its theme, another one picked by the host;
 
 for (const m of MODES) await test('round-' + m.key, `${m.name} in ${ownTheme(m)}: a whole round`, async () => {
   const [w, h, a] = m.mode % 2 ? [740, 360, 90] : [360, 640, 0];
-  const p = await open(FILES + 's/', { mode: m.mode, bots: Math.max(3, m.least - 1), level: 3, tune: { LIVES: 1, SHRINK_AFTER: 10, HILL_TIME: 25 } }, { inject: [faster(6)], width: w, height: h, angle: a, dpr: 1 });
+  const p = await open(FILES + 's/', { mode: m.mode, bots: m.key === 'petanque' ? 1 : Math.max(3, m.least - 1), level: 3, tune: { LIVES: 1, SHRINK_AFTER: 10, HILL_TIME: 25 } }, { inject: [faster(6)], width: w, height: h, angle: a, dpr: 1 });
   await p.click('flat');
   await until('the card', () => p.shown('card'), 15000);
   await dressed(p, ownTheme(m));
   await p.click('go');
   await is(p, 2);
+  // Who doesn't throw loses every turn's 15 s: here a thumb throws whenever it can.
+  if (m.key === 'petanque') await p.eval(`(() => { let held = false; setInterval(() => { const b = document.getElementById('throwButton'), r = b.getBoundingClientRect(); if (!held && b.hidden) return; document.getElementById('pad').dispatchEvent(new PointerEvent(held ? 'pointerup' : 'pointerdown', { clientX: r.x + r.width / 2, clientY: r.y + r.height / 2, pointerId: 41 })); held = !held; }, 350); })()`);
   for (let i = 0; i < 3; i++) { await sleep(500); await shot(p, `round-${m.key}-${i}`); }
   await until('the result', () => p.shown('card'), 90000); // it is short: the page may be back in the lobby already
   await shot(p, `round-${m.key}-end`);
@@ -535,6 +540,274 @@ for (const key of Object.keys(NAMES).filter(has)) {
     const { h, g } = await phones({ name: 'Ada' }, { name: 'Bo', color: 3 }, { width: 740, height: 360, angle: 90 });
     await until('the lobby', () => g.shown('lobby'));
     await pair(h, g, 'phone');
+  });
+}
+// ---- Petanque
+const PETANQUE = MODES.find(m => m.key === 'petanque'), GOALS = MODES.find(m => m.key === 'goals');
+const myTurn = async p => { const v = await view(p), me = await p.eval('__gm.me'); return v[1] === 2 && v[15] === me && v[16 + 16 * me + 7] > 0; };
+const bowl = async (p, name) => { // one ball, as soon as it is this player's turn
+  await until('my turn', () => myTurn(p), 60000);
+  const used = (await own(p))[9];
+  await until('the button', () => p.shown('throwButton'));
+  await press(p, 'throwButton', 'down');
+  await until('charged', async () => (await own(p))[14] > 0.5, 9000);
+  if (name) await shot(p, name);
+  await press(p, 'throwButton', 'up');
+  await until('thrown', async () => (await own(p))[9] === used + 1, 6000);
+};
+// Whoever has the turn throws, until the next end is in play.
+const endOf = async (pages, name) => {
+  const round = (await view(pages[0]))[13], end = Date.now() + 100000;
+  for (let i = 0; Date.now() < end; i++) {
+    const v = await view(pages[0]);
+    if (v[13] !== round || v[1] === 3) return;
+    for (const p of pages) if (await myTurn(p)) {
+      for (const q of pages) if (q !== p) await until('no button for the others', async () => !(await q.shown('throwButton')) || (await myTurn(q)));
+      await bowl(p); await sleep(500);
+      if (name && i < 40) await shot(p, `${name}-${i}`);
+    }
+    await sleep(100);
+  }
+  throw new Error('the end goes on');
+};
+
+if (PETANQUE) {
+  for (const name of ['camera', 'xr']) await test(name === 'xr' ? 'xr-petanque' : 'near-petanque', `Petanque in ${name === 'xr' ? 'WebXR' : 'the camera view'}: turns, the board, and which end to throw from`, async () => {
+    const inject = await XR(), other = await XR(Math.PI), spies = name === 'xr' ? inject.xr : inject.cam;
+    {
+      const p = await open(FILES + 'v/', { ...camera, mode: PETANQUE.mode, bots: 1, level: 2 }, { inject: [faster(3), ...spies], width: 360, height: 640 });
+      await p.eval(`document.getElementById('playGame').click()`);
+      await arena(p); await until('the card', () => p.shown('card')); await dressed(p, 'garden');
+      await shot(p, `${name}-petanque-card`);
+      await p.click('go'); await is(p, 2);
+      await until('the board', () => p.shown('board'));
+      assert.equal(await p.shown('mine'), false);
+      // The first end is thrown from the side where this phone isn't: said at once, and nothing charges in front of the line.
+      const go = async (views, i) => { const v = JSON.parse(/window.__xr = (.*);$/m.exec(views)[1]).views[0]; await p.eval(`(() => { __xr.views.push(${JSON.stringify(v)}); __xr.phase = ${i}; })()`); };
+      await until('my turn', () => myTurn(p), 60000);
+      await until('the warning', async () => /walk to the other end/i.test(await p.text('small')));
+      await press(p, 'throwButton', 'down'); await sleep(700);
+      assert.equal((await own(p))[14], 0, 'no charge in front of the line');
+      await press(p, 'throwButton', 'up');
+      await sleep(200); await shot(p, `${name}-petanque-front`);
+      if (name === 'xr') {
+        await go(other.xr[2], 1);
+        await until('free', async () => /^Your turn/.test(await p.text('small')), 20000);
+        await bowl(p, 'xr-petanque-other-end');
+        await endOf([p]);
+        await go(inject.xr[2], 2);
+      } else await until('the second end', async () => (await view(p))[13] === 2, 90000); // its throws are lost, one after the other
+      await shot(p, `${name}-petanque-points`);
+      await bowl(p, `${name}-petanque-charge`);
+      for (let i = 0; i < 3; i++) { await sleep(500); await shot(p, `${name}-petanque-thrown-${i}`); }
+      if (await myTurn(p)) await bowl(p);
+      await sleep(900); await shot(p, `${name}-petanque-later`);
+      quiet(p); await browser.tidy();
+    }
+  });
+
+  await test('teams-petanque', 'Petanque: two teams of two with bots, told apart on the board, upright and sideways', async () => {
+    const p = await open(FILES + 's/', { mode: PETANQUE.mode, bots: 3, level: 3 }, { inject: [faster(2)], width: 360, height: 640 });
+    await p.click('flat'); await until('the card', () => p.shown('card'));
+    await p.eval('__gm.teams = [1, 2, 1, 2]');
+    await p.click('go'); await is(p, 2);
+    await until('two sides', () => p.eval(`document.querySelectorAll('#board .side').length === 2`), 5000);
+    assert.match(await p.text('board'), /You/);
+    await bowl(p); await sleep(600); await shot(p, 'teams-petanque-small');
+    await p.screen(740, 360, 90); await sleep(400); await shot(p, 'teams-petanque-wide');
+    assert.ok(await nothingBeyond(p, 'board'));
+    quiet(p);
+  });
+
+  const petanquePair = async (list, name, teams) => {
+    const [a] = list;
+    for (const p of list) await until('all', async () => (await count(p)) === String(list.length));
+    await tab(a, 'game'); await mode(a, PETANQUE.mode, 'roomGames');
+    for (const p of list) await dressed(p, 'garden');
+    await a.eval(`document.querySelector('[data-tab=game]').click()`);
+    // There is no panel for teams yet: a new pattern is sent as a wish for a team.
+    if (teams) for (const [i, p] of list.entries()) { await p.eval(`(() => { const j = JSON.stringify; JSON.stringify = (o, ...r) => { if (o && Object.keys(o).join() === 'pattern') { o = { team: ${1 + i % 2} }; } return j(o, ...r); }; })()`); await tab(p, 'skin'); await p.eval(`document.querySelectorAll('#patterns button')[${4 + i}].click()`); await p.eval(`document.querySelector('[data-tab=skin]').click()`); }
+    await sleep(1300);
+    await a.click('startRound');
+    for (const p of list) await is(p, 2);
+    for (const p of list) await until('the sides', () => p.eval(`document.querySelectorAll('#board .side').length === ${teams ? 2 : list.length}`));
+    await endOf(list, name);
+    await sleep(600);
+    const points = await Promise.all(list.map(p => p.eval(`[...document.querySelectorAll('#board .points')].map(e => +e.textContent).sort().join()`)));
+    assert.ok(points.every(x => x === points[0]), 'the same points everywhere: ' + points);
+    for (const [i, p] of list.entries()) await shot(p, `${name}-end-${i}`);
+    quiet(...list);
+  };
+  await test('room-petanque', 'Petanque over the server: an end of two', async () => {
+    const a = await open(SERVER, { name: 'Ada' }, { width: 360, height: 640 });
+    await a.click('together');
+    const c = await code(a), b = await open(SERVER + '?room=' + c, { name: 'Bo', color: 3 }, { width: 740, height: 360, angle: 90 });
+    await b.click('join');
+    await petanquePair([a, b], 'room-petanque');
+  });
+  await test('phone-petanque', 'Petanque phone to phone: an end of two', async () => {
+    const { h, g } = await phones({ name: 'Ada' }, { name: 'Bo', color: 3 }, { width: 740, height: 360, angle: 90 });
+    await until('the lobby', () => g.shown('lobby'));
+    await petanquePair([h, g], 'phone-petanque');
+  });
+  for (const teams of [false, true]) await test(teams ? 'roomteams-petanque' : 'four-petanque', `Petanque over the server: an end of four${teams ? ' in two teams' : ''}`, async () => {
+    const list = [await open(SERVER + '?look=0', { name: 'Ada' }, { width: 360, height: 640, dpr: 1 })];
+    await list[0].click('together');
+    const c = await code(list[0]);
+    for (const [name, color] of [['Bo', 3], ['Cem', 6], ['Dora', 9]]) { const p = await open(SERVER + `?look=0&room=${c}`, { name, color }, { width: 360, height: 640, dpr: 1 }); await p.click('join'); list.push(p); }
+    await petanquePair(list, teams ? 'roomteams-petanque' : 'four-petanque', teams);
+  });
+}
+
+// ---- Goals
+const PADDLES = 10, OWN_GOAL = 9;
+const mineOf = async (p, kind) => { const me = await p.eval('__gm.me'); return (await marks(p, kind)).find(t => t[8] === me); };
+if (GOALS) {
+  await test('floor-goals', 'the dome of Goals: the page counts its height as the core', async () => {
+    const g = new LocalGame((await WebAssembly.instantiate(await readFile(join(here, '../wasm/game.wasm')), {})).instance.exports);
+    g.choose({ mode: GOALS.mode, option: 1, shape: [1.5, 0.5] });
+    assert.equal(g.start(1, 3), true);
+    let most = 0, n = 0;
+    for (let t = 0; t < 40000; t += 16) { const v = g.view(t); for (let i = 0, s = THINGS + 1; i < v[THINGS]; i++, s += 12) if (v[s] === 2 && Math.abs(v[s + 4]) < 1.3) { const h = v[s + 3] - v[s + 5] - floorAt(v, v[s + 2], v[s + 4]); most = Math.max(most, -h); if (h < 0.01) n++; } }
+    assert.ok(n > 2000 && most < 0.02, `${n} times on it, ${most} inside`);
+  });
+
+  // With the thumb, seen from behind the own goal: to the right is to the right.
+  const slides = async p => {
+    const side = Math.sign((await mineOf(p, OWN_GOAL))[4]), y = await p.eval('innerHeight') - 100, put = (kind, x) => p.eval(`document.getElementById('pad').dispatchEvent(new PointerEvent('pointer${kind}', { clientX: ${100 + x}, clientY: ${y}, pointerId: 5 }))`);
+    await put('down', 0); await put('move', 60);
+    await until('to the right', async () => (await mineOf(p, PADDLES))[2] * side > 0.2, 8000);
+    await put('move', -60);
+    await until('to the left', async () => (await mineOf(p, PADDLES))[2] * side < -0.2, 8000);
+    await put('up', 0);
+  };
+  // Moves the phone so many metres to its right.
+  const shift = (p, m) => p.eval(`(() => { __xr.noCamera = true; __xr.home = __xr.home || __xr.views[0].slice(); __xr.views[0][12] = __xr.home[12] - ${m}; })()`);
+  const xrGoals = async (turn, more = {}) => {
+    const inject = await XR(turn), p = await open(FILES + 'v/?look=0', { ...camera, mode: GOALS.mode, option: 0, bots: 1, level: 1, ...more }, { inject: inject.xr, width: 360, height: 640, dpr: 1 });
+    await p.eval(`document.getElementById('playGame').click()`);
+    await arena(p); await until('the card', () => p.shown('card'));
+    return p;
+  };
+  await test('sides-goals', 'Goals alone: the goal nearest the phone is one’s own', async () => {
+    const code = await readFile(join(here, '../wasm/game.wasm'));
+    for (const deg of [0, 60, 120, 180, 240, 300]) for (let run = 0; run < 4; run++) {
+      const g = new LocalGame((await WebAssembly.instantiate(code, {})).instance.exports), [x, z] = [1.8 * Math.sin(deg * D), 1.8 * Math.cos(deg * D)];
+      g.choose({ mode: GOALS.mode, option: 0, shape: [1.5, 0.5] }); g.open(1, 1);
+      let v, t = 0; const go = ms => { for (const end = t + ms; t < end; t += 16) { g.place([x, 2.4, z, -x, -2.4, -z]); v = g.view(t); } };
+      go(500 + 100 * run); g.start(1, 1); go(3500);
+      const own = [...Array(v[THINGS]).keys()].map(i => THINGS + 1 + 12 * i).find(s => v[s] === OWN_GOAL && v[s + 8] === g.me);
+      assert.ok(v[own + 4] * z > 0, `${deg} degrees`);
+    }
+  });
+  await test('paddle', 'the phone slides the paddle: 15 cm to an end, to the same side of the screen from every side, and still when the tracker is lost', async () => {
+    for (const deg of [0, 45, 135, 180, -45]) {
+      const p = await xrGoals(deg * D);
+      await p.click('go'); await is(p, 1);
+      assert.equal(await p.shown('stick'), false, 'no joystick');
+      await is(p, 2); await sleep(600);
+      const at = async () => { const t = await mineOf(p, PADDLES); assert.ok(t, 'an own paddle'); return t; };
+      const rest = await at(), a = deg * D, right = [Math.cos(a), -Math.sin(a)], goal = await mineOf(p, OWN_GOAL), end = goal[5] - rest[5] / 2;
+      near(rest[2], 0, 0.12, `${deg}: in the middle`);
+      assert.ok((goal[4] > 0) === (Math.cos(a) > 0), `${deg}: the near goal is one's own`);
+      const go = async m => { await shift(p, m); await sleep(900); return ((await at())[2] - rest[2]) * right[0]; };
+      const half = await go(0.075), full = await go(0.15), left = await go(-0.15);
+      const cos = Math.abs(Math.cos(a));
+      console.log(`     ${deg} degrees: 7.5 cm ${half.toFixed(2)}, 15 cm ${full.toFixed(2)}, -15 cm ${left.toFixed(2)}; the goal is ${(goal[5] * cos).toFixed(2)} to each side`);
+      assert.ok(half > 0.1 && full > half && left < -0.1, `${deg}: to the side of the screen`);
+      if (cos === 1) { assert.ok(full > 0.3 && left < -0.3, 'to the end'); near(half, full / 2, 0.08, 'half of it'); }
+      if (deg === 0) { // no jump when only the phone's own senses are left, or nothing at all
+        await go(0); await p.eval('window.__path = []; window.__log = setInterval(() => { const t = __gm.things; for (let i = 0; i < t.length; i += 12) if (t[i] === 10 && t[i + 8] === __gm.me) __path.push([performance.now(), t[i + 2]]); }, 8)');
+        await p.eval('__xr.emulated = true'); await shift(p, 0.12); await sleep(400);
+        await p.eval('__xr.emulated = false'); await sleep(700);
+        const path = await p.eval('__path'); let worst = 0;
+        for (let i = 1, last = path[0]; i < path.length; i++) if (path[i][1] !== last[1]) { worst = Math.max(worst, Math.abs(path[i][1] - last[1]) / Math.max(34, path[i][0] - last[0]) * 1000); last = path[i]; }
+        console.log(`     fastest after a lost tracker: ${worst.toFixed(2)} a second`);
+        assert.ok(worst < 4.5, 'a jump: ' + worst);
+        near((await at())[2], 0.12 / 0.15 * (goal[5] - rest[5]), 0.2, 'where the phone is again');
+      }
+      quiet(p); await browser.tidy();
+    }
+  });
+
+  // The phone swings to and fro; how much later the drawn paddle does the same.
+  const LAG = `new Promise(done => { const list = [], from = performance.now(), home = __xr.home = __xr.home || __xr.views[0].slice(); __xr.noCamera = true;
+    const go = () => { const t = performance.now() - from, u = Math.sin(t * 0.0045); __xr.views[0][12] = home[12] - 0.09 * u; const g = __gm.things; for (let i = 0; i < g.length; i += 12) if (g[i] === 10 && g[i + 8] === __gm.me) list.push([t, u, g[i + 2]]); if (t < 9000 && __gm.view[1] === 2) requestAnimationFrame(go); else done(list); }; go(); })`;
+  const lagOf = list => { // the shift of the sine that fits best
+    let best = 0, most = -1; const use = list.filter(l => l[0] > 700), mean = use.reduce((s, l) => s + l[2], 0) / use.length;
+    for (let d = 0; d < 400; d += 2) { let a = 0, b = 0, c = 0; for (const [t, , x] of use) { const u = Math.sin((t - d) * 0.0045); a += u * (x - mean); b += u * u; c += (x - mean) ** 2; } const r = a / Math.sqrt(b * c); if (r > most) { most = r; best = d; } }
+    return { ms: best, fit: most, frame: (list[list.length - 1][0] - list[0][0]) / (list.length - 1) };
+  };
+  await test('delay', 'Goals: the delay from the phone to the drawn paddle, alone and over the server', async () => {
+    const p = await xrGoals(0);
+    await p.click('go'); await is(p, 2); await sleep(500);
+    const alone = lagOf(await p.eval(LAG));
+    console.log(`     alone ${alone.ms} ms (fit ${alone.fit.toFixed(3)}, ${alone.frame.toFixed(0)} ms a picture)`);
+    quiet(p); await browser.tidy();
+    const inject = await XR(0), a = await open(SERVER + '?look=0', { name: 'Ada', ...camera }, { inject: inject.xr, width: 360, height: 640, dpr: 1 });
+    await a.click('together');
+    const c = await code(a); await arena(a);
+    await a.eval('__xr.noCamera = true'); // the pretended pictures take the time of two pages
+    const b = await open(SERVER + `?look=0&room=${c}`, { name: 'Bo', color: 3 }, { width: 200, height: 320, dpr: 1 });
+    await b.click('join'); await until('both', async () => (await count(a)) === '2');
+    await tab(a, 'game'); await mode(a, GOALS.mode, 'roomGames'); await a.eval(`document.querySelector('[data-tab=game]').click()`);
+    await sleep(1300); await a.click('startRound'); await is(a, 2); await sleep(500);
+    const far = lagOf(await a.eval(LAG));
+    console.log(`     over the server ${far.ms} ms (fit ${far.fit.toFixed(3)}, ${far.frame.toFixed(0)} ms a picture)`);
+    assert.ok(alone.fit > 0.95 && far.fit > 0.9 && far.ms - far.frame < 130, 'more than a picture and the paddle’s own weight: it has to run ahead of the server');
+    quiet(a, b);
+  });
+
+  await test('near-goals', 'Goals in the camera view and in WebXR, and with the thumb', async () => {
+    const inject = await XR();
+    for (const [name, spies] of [['camera', inject.cam], ['xr', inject.xr]]) {
+      const p = await open(FILES + 'v/', { ...camera, mode: GOALS.mode, bots: 1, level: 3 }, { inject: spies, width: 360, height: 640 });
+      await p.eval(`document.getElementById('playGame').click()`);
+      await arena(p); await until('the card', () => p.shown('card')); await dressed(p, 'ice');
+      await shot(p, `${name}-goals-card`);
+      await p.click('go'); await is(p, 1); await shot(p, `${name}-goals-countdown`);
+      assert.equal(await p.shown('stick'), false);
+      await is(p, 2);
+      for (let i = 0; i < 5; i++) { await sleep(900); await shot(p, `${name}-goals-${i}`); }
+      quiet(p); await browser.tidy();
+    }
+    const p = await open(FILES + 's/', { mode: GOALS.mode, bots: 1, level: 3 }, { width: 740, height: 360, angle: 90 });
+    await p.click('flat'); await until('the card', () => p.shown('card'));
+    await p.click('choose'); await shot(p, 'flat-goals-panel');
+    assert.deepEqual(await p.eval(`[...document.querySelectorAll('#soloGames [data-option]')].map(b => [b.textContent, b.hidden, b.getAttribute('aria-pressed')].join())`), ['Phone,true,false', 'Thumb,false,true']);
+    await p.click('go'); await is(p, 2);
+    assert.equal((await view(p))[11], 1);
+    await slides(p);
+    await shot(p, 'flat-goals-wide');
+    quiet(p);
+  });
+
+  const goalsPair = async (a, b, name) => {
+    await until('both', async () => (await count(a)) === '2' && (await count(b)) === '2');
+    await tab(a, 'game'); await mode(a, GOALS.mode, 'roomGames');
+    for (const p of [a, b]) await dressed(p, 'ice');
+    await shot(a, `${name}-panel`);
+    await a.eval(`document.querySelector('[data-tab=game]').click()`);
+    await sleep(1300); await a.click('startRound');
+    for (const p of [a, b]) await is(p, 2);
+    assert.equal((await view(b))[11], 1, 'a host without AR can only choose the thumb');
+    await slides(a); await slides(b);
+    await shot(a, `${name}-host`); await shot(b, `${name}-guest`);
+    for (const p of [a, b]) await until('the result', () => p.eval('__gm.result'), 110000);
+    await shot(b, `${name}-end`);
+    quiet(a, b);
+  };
+  await test('room-goals', 'Goals over the server', async () => {
+    const a = await open(SERVER, { name: 'Ada' });
+    await a.click('together');
+    const c = await code(a), b = await open(SERVER + '?room=' + c, { name: 'Bo', color: 3 }, { width: 360, height: 640 });
+    await b.click('join');
+    await goalsPair(a, b, 'room-goals');
+  });
+  await test('phone-goals', 'Goals phone to phone', async () => {
+    const { h, g } = await phones({ name: 'Ada' }, { name: 'Bo', color: 3 }, { width: 740, height: 360, angle: 90 });
+    await until('the lobby', () => g.shown('lobby'));
+    await goalsPair(h, g, 'phone-goals');
   });
 }
 };

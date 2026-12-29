@@ -79,7 +79,9 @@ pub fn Game.view(g: Game, mut out: [f32]) -> u32 {
     out[14] = g.rounds().to_f32()
     out[15] = number(g.turn).to_f32()
     let rolls = g.has_balls()
-    let full = g.throwing().full().to_f32()
+    let throws = g.uses(USES_THROW)
+    let throw = g.throwing()
+    let full = throw.full().to_f32()
     let rest = sim.ticks(g.feel[DASH_REST]).to_f32()
     for i in 0..SLOTS {
         let b = g.balls[i]
@@ -94,6 +96,11 @@ pub fn Game.view(g: Game, mut out: [f32]) -> u32 {
         for k in 0u64..16 {
             out[at + k] = values[k]
         }
+        if rolls || !throws { continue }
+        // Nobody rolls, so there is room to say what a player has left to throw.
+        out[at + 7] = g.in_hand(i, throw).to_f32()
+        out[at + 8] = throw.throws.to_f32()
+        out[at + 9] = b.throws.to_f32()
     }
     VIEW_SIZE.to_u32()
 }

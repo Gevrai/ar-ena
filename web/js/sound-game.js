@@ -26,7 +26,8 @@ const rolled = new Float32Array(SLOTS + 48), loose = new Map();
 if (sound) document.addEventListener('visibilitychange', () => { if (document.hidden) { for (const v of sound.voices.splice(0)) sound.stop(v); sound.roll([]); } else wake = true; });
 
 // The theme that is shown now, by the look's key; one without sounds of its own sounds neutral.
-export const theme = key => { if (sound) sound.load(key).catch(() => {}); }; // a phone without its sounds plays on
+// The look Ice is the ice stadium: it has the whistle and the crowd.
+export const theme = key => { if (sound) sound.load(key === 'ice' ? 'stadium' : key).catch(() => {}); }; // a phone without its sounds plays on
 
 // The AR view closes, or goes to the background.
 export const hush = () => { if (!sound) return; sound.roll([]); sound.fuse(null); sound.countdown(null); wake = true; };

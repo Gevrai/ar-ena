@@ -131,6 +131,10 @@ test "an unknown phone leaves the paddle where it is" {
     g.memo[GOALS_WAIT] = 600
     run(mut g, 200)
     assert !g.phones[0].is_known() && before > 0.1 && (goals_at(g, 0).0 - before).abs() < 0.01
+    // A page without AR has no phone's place: there the stick counts.
+    g.input(0, -1.0, 0.0, 0)
+    run(mut g, 10)
+    assert goals_at(g, 0).0 < before - 0.05
 }
 
 test "thumb and phone move a paddle equally fast, and a jump of the tracker can't throw it" {

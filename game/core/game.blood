@@ -422,6 +422,13 @@ pub fn Game.lobby(mut g: Game) -> bool {
     true
 }
 
+/// Gives up the round or series that is on: back to the lobby from any phase, and nobody has won. False in the lobby.
+pub fn Game.stop(mut g: Game) -> bool {
+    if g.phase is .Lobby { return false }
+    g.to_lobby()
+    true
+}
+
 /// Everybody drops in again, one shortly after the other.
 fn Game.to_lobby(mut g: Game) {
     g.phase = .Lobby

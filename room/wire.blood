@@ -17,6 +17,7 @@ priv const STATE: u8 = 19
 priv const EVENTS: u8 = 20
 priv const PONG: u8 = 21
 priv const REFUSED: u8 = 22
+priv const NIGHT: u8 = 23
 
 @derive(std.Json)
 priv struct Hello {
@@ -27,6 +28,13 @@ priv struct Hello {
     token: str = ""
 }
 
+/// One minigame of a night, as the host asks for it.
+@derive(Copy, std.Json)
+priv struct Pick {
+    mode: f64
+    option: f64 = 0.0
+}
+
 @derive(std.Json)
 priv struct Wish {
     name: Option<str> = .None
@@ -35,6 +43,14 @@ priv struct Wish {
     start: Option<bool> = .None
     lobby: Option<bool> = .None
     team: Option<f64> = .None
+    /// With `team`: whose, for the host.
+    slot: Option<f64> = .None
+    mix: Option<bool> = .None
+    night: Option<Vec<Pick>> = .None
+    night_random: Option<f64> = .None
+    night_end: Option<bool> = .None
+    /// The place in the night's list of the minigame to skip, so that two taps don't skip two.
+    skip: Option<f64> = .None
     mode: Option<f64> = .None
     option: Option<f64> = .None
     theme: Option<str> = .None
@@ -64,6 +80,7 @@ priv struct Player {
     pattern: u32
     bot: u32
     here: bool
+    team: u32
 }
 
 @derive(std.Json)
@@ -80,6 +97,42 @@ priv struct Listing {
     tag_mm: f64
     bot_level: u32
     players: Vec<Player>
+}
+
+@derive(Copy, std.Json)
+priv struct NightEntry {
+    mode: u32
+    option: u32
+    /// 0 to come or on, 1 played, 2 skipped.
+    done: u32
+}
+
+/// One line of the standing.
+@derive(std.Json)
+priv struct Row {
+    /// Where they sit now, -1 when they are gone.
+    slot: i32
+    name: str
+    color: u32
+    bot: u32
+    points: u32
+    wins: u32
+    /// Points from the last minigame.
+    last: u32
+    place: u32
+    here: bool
+}
+
+@derive(std.Json)
+priv struct NightList {
+    on: bool
+    stage: str
+    at: u32
+    /// Seconds until the next minigame starts by itself.
+    wait: u32
+    random: bool
+    list: Vec<NightEntry>
+    table: Vec<Row>
 }
 
 @derive(std.Json)

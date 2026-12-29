@@ -439,3 +439,14 @@ test "the wall holds with every extreme number" {
         }
     }
 }
+
+test "a round can be given up at any time; everybody is back in the lobby, teams kept" {
+    let g = Game.new(3)
+    assert g.join(0) is .Some(_) && g.join(1) is .Some(_) && g.join_team(1, 2)
+    assert !g.stop()
+    assert g.start()
+    assert g.stop() && g.phase is .Lobby && g.balls[1].team == 2
+    assert g.start()
+    run(mut g, 400)
+    assert g.phase is .Play && g.stop() && g.phase is .Lobby && g.winner == NOBODY
+}

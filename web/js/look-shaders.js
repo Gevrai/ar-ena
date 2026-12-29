@@ -74,8 +74,10 @@ const LIGHT = `
   #endif`;
 
 // Where a corner is: look/shape/mesh.blood explains the two ways. box: half sizes x y z and the radius of the bends.
-const RISE = `// The curved floor as the core has it: its slope along x and z, and its height.
+const RISE = `// The curved floor as the core has it: its slope along x and z, and its height. A ridge falls along z only.
+  uniform float ridge;
   vec3 rise(vec2 p, vec3 s, float high) {
+    if (ridge > 0.) { float z = clamp(p.y / s.y, -1., 1.); return vec3(0., 2. * high * z / s.y, high * (1. - z * z)); }
     vec2 i = s.xy - s.z, d = abs(p) - i, u = d.x >= 0. && d.y >= 0. ? d / max(length(d), 1e-6) : d.x > d.y ? vec2(1., 0.) : vec2(0., 1.);
     float o = clamp((dot(d, u) + i.x) / s.x, 0., 1.); return vec3(sign(p) * u * 2. * high * o / s.x, high * (1. - o * o));
   }`;
@@ -91,12 +93,12 @@ const PLACE = `layout(location=0) in vec4 hang; layout(location=1) in vec4 off; 
   }
   vec3 place() {
     int k = int(mat); vec2 q = spot(box); float y = off.y * 4. * grow;
-    if (dome > 0.) y += rise(q, box.xzw, dome).z;
+    if (dome > 0.) y += rise(q, box.xzw, dome).z * (1. + off.w); // share -1: the foot of a ridge's side
     l = vec3(q.x, y, q.y); if ((k & 64) == 0) y += off.w * box.y + mid.y;
     return vec3(turned(q) + mid.xz, y).xzy;
   }`;
 
-const SCENE = `p = place(); n = nor; if (dome > 0.) { n.xz = rise(l.xz, box.xzw, dome).xy; n = normalize(n); } n.xz = turned(n.xz); gl_Position = pv * vec4(p, 1.);`;
+const SCENE = `p = place(); n = nor; if (dome > 0. && nor.y > .5) { n.xz = rise(l.xz, box.xzw, dome).xy; n = normalize(n); } n.xz = turned(n.xz); gl_Position = pv * vec4(p, 1.);`;
 export const SCENE_VS = `${PLACE} out vec3 p, n; out vec4 tint;
   void main() { ${SCENE} tint = vec4(pow(col.rgb, vec3(2.2)), col.a); }`;
 // What has a painted picture. was: the arena for which it was painted, so that it stays at the edge while that moves;

@@ -52,6 +52,8 @@ priv fn shape_arena(mut g: game.Game, length_cm: f64, width_cm: f64, corners: f6
 priv struct About {
     long: f64 = 1.0
     corner: f64 = 1.0
+    /// Still being tried out: chance doesn't pick it.
+    trial: bool = false
 }
 
 priv fn about(mode: u32) -> About { std.json.decode<About>(game.about_text(mode)) ?? About {} }
@@ -81,4 +83,92 @@ priv fn news_of(mut g: game.Game) -> Vec<f32> {
     let n = g.take_events(mut numbers)
     numbers.truncate(n.to_u64() * game.EVENT_SIZE)
     numbers
+}
+
+/// Gives up the round or series that is on: back to the lobby from any phase.
+priv fn stop_game(mut g: game.Game) { let _ = g.stop() }
+
+/// Balls of people and bots.
+priv fn balls_on(g: game.Game) -> u32 { g.count() }
+
+priv fn team_of(g: game.Game, slot: u64) -> u32 { g.balls[slot].team }
+
+/// Do teams count in this minigame?
+priv fn has_teams(mode: u32) -> bool {
+    match game.mode_of(mode) {
+        .Some(m) => m.teams
+        .None => false
+    }
+}
+
+priv fn exists(mode: u32, option: u32) -> bool {
+    let .Some(m) = game.mode_of(mode) else { return false }
+    option < m.options
+}
+
+/// Can so many play it?
+priv fn fits(mode: u32, balls: u32) -> bool {
+    let .Some(m) = game.mode_of(mode) else { return false }
+    balls >= std.num.max(m.least, 1) && balls <= m.most
+}
+
+/// What chance may pick for so many.
+priv fn drawable(balls: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for id in game.mode_numbers() {
+        if fits(id, balls) && !about(id).trial { out.push(id) }
+    }
+    out
+}
+
+/// Has this ball gone out of the round that is on or just over?
+priv fn has_gone(g: game.Game, slot: u64) -> bool { g.phase is .Play | .Over && g.balls[slot].used && g.balls[slot].lives == 0 }
+
+/// Steps the round has been played.
+priv fn played_of(g: game.Game) -> u32 { g.played }
+
+/// The winner's slot, or one that is nobody's.
+priv fn winner_of(g: game.Game) -> u32 { g.winner }
+
+priv fn is_nobody(slot: u32) -> bool { slot >= game.NOBODY }
+
+/// Is the end of a minigame, with all its rounds, among these events?
+priv fn series_over(events: [f32]) -> bool {
+    for k in 0..events.len() / game.EVENT_SIZE {
+        if events[k * game.EVENT_SIZE] == game.WON.to_f32() { return true }
+    }
+    false
+}
+
+priv fn same_side(g: game.Game, i: u64, j: u64) -> bool { g.side(i) == g.side(j) }
+
+/// How good a place is: the winner's side first, then by score (and what breaks its ties), or in a minigame without
+/// scores by who went out later. Of a team, all together.
+@derive(Copy)
+priv struct Rank { top: bool, first: u32, second: u32 }
+
+priv fn beats(a: Rank, b: Rank) -> bool {
+    if a.top || b.top { return a.top && !b.top }
+    a.first > b.first || a.first == b.first && a.second > b.second
+}
+
+/// `out_at`: when each slot went out, in steps of play.
+priv fn rank_of(g: game.Game, i: u64, out_at: [u32]) -> Rank {
+    let winner = g.winner
+    let top = winner < game.NOBODY && g.side(winner.to_u64()) == g.side(i)
+    let first: u32 = 0
+    let second: u32 = 0
+    let scores = false
+    let ties = false
+    if game.mode_of(g.mode) is .Some(m) {
+        scores = m.scores
+        ties = m.ties
+    }
+    for k in 0..game.SLOTS {
+        if !g.balls[k].used || g.side(k) != g.side(i) { continue }
+        if ties { second += g.balls[k].tie }
+        if !scores { first = std.num.max(first, if g.balls[k].lives > 0 { std.u32.MAX } else { out_at[k] }) }
+    }
+    if scores { first = g.total(i) }
+    Rank { top, first, second }
 }

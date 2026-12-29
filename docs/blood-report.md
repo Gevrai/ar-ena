@@ -12,7 +12,7 @@ libraries, what had to be written in another language and why.
 ## Totals
 | Measure | Value |
 |---|---|
-| Lines of Blood in the project (code / tests) | 13,727 / 4,790 without petanque and goals, 2026-12-29 |
+| Lines of Blood in the project (code / tests) | 17,933 / 6,251, 2026-12-29 |
 | JavaScript of the page | 7,119 lines, tests and measuring not counted |
 | Compiler or library bugs met | 0 (25 small gaps, below) |
 
@@ -291,3 +291,12 @@ About 950 lines of Blood with 24 of tests render 23 sounds for six themes and a 
 ## 2026-12-29: theme Haunted night (Sonnet 5.6)
 462 lines, 6.9 kB more to download, at most 15,200 triangles of the arena, about 14 minutes of work. Refused once: a closure that
 is stored can't capture.
+
+## 2026-12-29: game night and teams (Opus 5.6)
+Room code only: 1,047 lines more, tests included, 28 fewer. Three refused checks. Points, places, pauses and teams are pure
+Blood, so the same code runs in the server and in the host's phone: same bytes over 7,500 turns with lost phones and junk input.
+Goals, first step: accepted by the first `check`; the linter objected to true/false parameters.
+
+## 2026-12-29: size so far
+17933 lines of Blood and 6251 of tests, against 7434 lines of JavaScript in the page. Gzipped: game 106 kB, room 217 kB (holds the
+game as well; loaded only by a phone that hosts), look 53 kB, sound 19 kB.

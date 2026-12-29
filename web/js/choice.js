@@ -3,6 +3,9 @@
 // gets the same words as the room's wishes: {mode}, {option}, {theme}, {length_cm, width_cm}, {corners}, {own_size: true}.
 import { LEAST, MOST, withLength, withWidth } from './sides.js';
 import { swatch } from './dress.js';
+import { pageOf } from './modes/list.js';
+
+const still = () => document.getElementById('ar').dataset.what === 'flat'; // no AR here
 
 const text = (e, t) => { if (e.textContent !== t) e.textContent = t; };
 const make = (tag, box, more = {}) => { const e = Object.assign(document.createElement(tag), more); box.append(e); return e; };
@@ -65,10 +68,13 @@ export class Minigames {
     if (this.of !== about) {
       this.of = about;
       while (this.options.firstChild !== this.theme) this.options.firstChild.remove();
-      // Tapped again it is off.
-      for (const [i, name] of (about ? about.options || [] : []).entries()) this.theme.before(Object.assign(document.createElement('button'), { textContent: name, onclick: () => this.act({ option: this.option === i + 1 ? 0 : i + 1 }) }));
+      // Tapped again it is off. Where the game without an option has a name of its own, that is one of them.
+      const { first } = about ? pageOf(about.key) : {};
+      for (const [i, name] of [first, ...(about ? about.options || [] : [])].entries()) if (name) { const b = Object.assign(document.createElement('button'), { textContent: name, onclick: () => { const { only } = pageOf(about.key); if (only && only(still())) return; this.act({ option: this.option === i ? 0 : i }); } }); b.dataset.option = i; this.theme.before(b); }
     }
-    [...this.options.children].forEach((b, i) => { if (b !== this.theme) b.setAttribute('aria-pressed', String(now.option === i + 1)); });
+    // Some play only one of them here.
+    const { only } = about ? pageOf(about.key) : {}, one = only && only(still());
+    for (const b of this.options.children) if (b !== this.theme) { const i = +b.dataset.option; b.hidden = one !== undefined && i !== one; b.setAttribute('aria-pressed', String((one ?? now.option) === i)); }
     const t = chosen || (about && this.themeOf(about));
     text(this.theme, `Theme: ${t ? t.name : '…'}`);
     if (this.lookButtons) this.lookButtons.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.theme === this.chosen)));

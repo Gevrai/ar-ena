@@ -26,6 +26,10 @@ pub const IT: u32 = 67
 pub const ZOMBIE: u32 = 68
 /// The hill's next place, flat on the ground.
 pub const PLACE: u32 = 80
+/// A line on the ground from side to side of its box: what the core calls a wall of state 1.
+pub const CHALK: u32 = 81
+/// The floor of a dome that falls towards the two short sides only (state 1).
+pub const RIDGE: u32 = 82
 
 pub fn plain(t: Theme, kind: u32, mut m: shape.Mesh) {
     match kind {
@@ -38,6 +42,8 @@ pub fn plain(t: Theme, kind: u32, mut m: shape.Mesh) {
         PADDLE => paddle(mut m)
         PLACE => place(mut m)
         DOME => dome(mut m)
+        RIDGE => ridge(mut m)
+        CHALK => chalk(mut m)
         BOMB => bomb(mut m)
         CROWN => crown(mut m)
         IT => it(mut m)
@@ -229,6 +235,49 @@ fn dome(mut m: shape.Mesh) {
             p0 = q0
             p1 = q1
         }
+    }
+}
+
+/// Strips across, since it curves along the length only, with a skirt down to the platform at the long sides.
+fn ridge(mut m: shape.Mesh) {
+    let rows = m.pick(8, 14, 20)
+    let across: [f32; 8] = [-1.0, -0.86, -0.72, -0.5, 0.5, 0.72, 0.86, 1.0]
+    m.ink(shape.WHITE, shape.OWN + shape.STANDS + shape.HELD, 0.0)
+    for i in 0..rows {
+        let near = 2.0 * i.to_f32() / rows.to_f32() - 1.0
+        let far = 2.0 * (i + 1).to_f32() / rows.to_f32() - 1.0
+        let up = shape.at(0.0, 1.0, 0.0)
+        for k in 1u64..8 {
+            let a = m.spot(on_ridge(across[k - 1], near, 0.0), up)
+            let b = m.spot(on_ridge(across[k - 1], far, 0.0), up)
+            let c = m.spot(on_ridge(across[k], far, 0.0), up)
+            let d = m.spot(on_ridge(across[k], near, 0.0), up)
+            m.face4(a, b, c, d)
+        }
+        for x in [-1.0f32, 1.0] {
+            let out = shape.at(x, 0.0, 0.0)
+            let a = m.spot(on_ridge(x, near, -1.0), out)
+            let b = m.spot(on_ridge(x, near, 0.0), out)
+            let c = m.spot(on_ridge(x, far, 0.0), out)
+            let d = m.spot(on_ridge(x, far, -1.0), out)
+            if x > 0.0 { m.face4(a, b, c, d) } else { m.face4(a, d, c, b) }
+        }
+    }
+}
+
+/// `low` is 0 on the curve and -1 on the platform below it.
+fn on_ridge(x: f32, z: f32, low: f32) -> shape.Spot { share(x, low, z, shape.at(0.0, 0.002, 0.0)) }
+
+/// White with a dark rim, so that it shows on every ground.
+fn chalk(mut m: shape.Mesh) {
+    let up = shape.at(0.0, 1.0, 0.0)
+    for (ink, wide, y) in [(shape.color(0x23262c), 0.01f32, -0.003f32), (shape.WHITE, 0.0, 0.0)] {
+        m.ink(ink, shape.MATT, 0.0)
+        let a = m.spot(share(-1.0, 1.0, -1.0, shape.at(0.0, y, -wide)), up)
+        let b = m.spot(share(-1.0, 1.0, 1.0, shape.at(0.0, y, wide)), up)
+        let c = m.spot(share(1.0, 1.0, 1.0, shape.at(0.0, y, wide)), up)
+        let d = m.spot(share(1.0, 1.0, -1.0, shape.at(0.0, y, -wide)), up)
+        m.face4(a, b, c, d)
     }
 }
 

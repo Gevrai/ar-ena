@@ -62,6 +62,8 @@ priv struct Seat {
     lost_at: u64 = 0
     /// Who came first becomes the host first.
     rank: u64 = 0
+    /// Came while there were teams and hasn't got one yet.
+    unplaced: bool = false
     /// The last input. `fresh` until the first one after connecting, which only tells where the counters stand.
     fresh: bool = true
     input: Input = Input { number: 0, x: 0.0, z: 0.0, held: 0, dashes: 0, jumps: 0 }
@@ -94,6 +96,9 @@ pub struct Room {
     priv news: bool
     priv empty_since: u64
     priv events: Vec<f32>
+    priv night: Night
+    /// The room's own chance, for teams and drawn minigames.
+    priv luck: u32
 }
 
 pub fn Room.new(code: str, seed: u32) -> Room {
@@ -120,6 +125,8 @@ pub fn Room.new(code: str, seed: u32) -> Room {
         news: false,
         empty_since: 0,
         events: [],
+        night: no_night(),
+        luck: seed,
     }
     fit_size(mut r)
     r
@@ -231,6 +238,7 @@ priv fn free_seat(mut r: Room, slot: u64) {
     free_ball(mut r.game, slot.to_u32())
     if r.seats[slot].sitter is .Person && r.people() == 1 { r.empty_since = r.now }
     r.seats[slot] = Seat {}
+    r.night.taking = r.night.taking & ~(1u32 << slot.to_u32())
     r.news = true
 }
 
@@ -315,7 +323,10 @@ priv fn sit_down(mut r: Room, peer: u32, hello: Hello, token: str, mut outs: Vec
         let shown = if name.is_empty() { "Player ${s + 1}" } else { name }
         let first = free_color(r, color)
         r.ranks += 1
-        r.seats[i] = Seat { sitter: .Person, name: shown, color: first, token: token.clone(), rank: r.ranks }
+        // Who was gone for long gets the points of the night back with the old token.
+        let kept = if is_gone_card(r, hello.token) { hello.token.clone() } else { token.clone() }
+        let unplaced = teams_on(r)
+        r.seats[i] = Seat { sitter: .Person, name: shown, color: first, token: kept, rank: r.ranks, unplaced }
         let _ = take_color(mut r, i, color)
         place = .Some(i)
     }
@@ -376,13 +387,17 @@ priv fn hear_wish(mut r: Room, slot: u64, wish: Wish) {
         let _ = take_color(mut r, slot, c)
     }
     if whole(wish.pattern, 0, 15) is .Some(p) { r.seats[slot].pattern = p }
-    if whole(wish.team, 0, 2) is .Some(team) { put_in_team(mut r.game, slot.to_u32(), team) }
+    if whole(wish.team, 0, 2) is .Some(team) { hear_team(mut r, slot, wish, team) }
     r.news = true
     if r.host != slot.to_i32() { return }
-    if wish.lobby is .Some(true) { back_to_lobby(mut r.game) }
-    let mode = whole(wish.mode, 0, 1000) ?? mode_of(r.game)
-    let option = whole(wish.option, 0, 1000) ?? (if mode == mode_of(r.game) { option_of(r.game) } else { 0 })
-    if (mode != mode_of(r.game) || option != option_of(r.game)) && choose_mode(mut r.game, mode, option) { fit_size(mut r) }
+    // During a minigame of a night this would give it up: that is what `skip` is for.
+    if wish.lobby is .Some(true) && !(r.night.stage is .Playing) { back_to_lobby(mut r.game) }
+    // While a night runs, its list says what is played.
+    if !is_running(r.night) {
+        let mode = whole(wish.mode, 0, 1000) ?? mode_of(r.game)
+        let option = whole(wish.option, 0, 1000) ?? (if mode == mode_of(r.game) { option_of(r.game) } else { 0 })
+        if (mode != mode_of(r.game) || option != option_of(r.game)) && choose_mode(mut r.game, mode, option) { fit_size(mut r) }
+    }
     if wish.theme is .Some(key) && is_key(key) { r.theme = key.clone() }
     if wish.own_size is .Some(true) {
         r.own_size = true
@@ -393,14 +408,28 @@ priv fn hear_wish(mut r: Room, slot: u64, wish: Wish) {
     if whole(wish.bots, 0, 15) is .Some(n) { r.bots = n }
     if whole(wish.bot_level, 1, 3) is .Some(n) { r.bot_level = n }
     if whole(wish.lives, 1, 9) is .Some(n) { set_lives(mut r.game, n) }
-    if is_lobby(r.game) || wish.start is .Some(true) && !is_playing(r.game) { set_bots(mut r) }
-    if wish.start is .Some(true) {
-        // Straight on to the next round, unless the arena is another one: that has to go through the lobby.
-        if r.reshaped { back_to_lobby(mut r.game) }
-        reshape(mut r)
-        start_round(mut r.game)
-    }
+    if is_lobby(r.game) || wish.start is .Some(true) && !is_playing(r.game) && !is_running(r.night) { set_bots(mut r) }
+    if wish.mix is .Some(true) { mix_teams(mut r) }
+    tend_teams(mut r)
+    hear_night(mut r, wish)
+    if wish.start is .Some(true) { hear_start(mut r) }
     reshape(mut r)
+}
+
+priv fn hear_start(mut r: Room) {
+    match r.night.stage {
+        .Ready => begin_night(mut r)
+        .Pause => play_next(mut r)
+        // The next round of a series; the arena stays.
+        .Playing => start_round(mut r.game)
+        .Off | .Over => {
+            if r.night.stage is .Over { clear_night(mut r) }
+            // Straight on to the next round, unless the arena is another one: that has to go through the lobby.
+            if r.reshaped { back_to_lobby(mut r.game) }
+            reshape(mut r)
+            start_round(mut r.game)
+        }
+    }
 }
 
 /// A message from a connection that has a place. False when it makes no sense.
@@ -451,7 +480,8 @@ priv fn listing(r: Room) -> Vec<u8> {
             .Bot { level } => level
         }
         let here = bot > 0 || s.peer != NO_PEER
-        players.push(Player { slot: i.to_u32(), name: s.name.clone(), color: s.color, pattern: s.pattern, bot, here })
+        let team = team_of(r.game, i)
+        players.push(Player { slot: i.to_u32(), name: s.name.clone(), color: s.color, pattern: s.pattern, bot, here, team })
     }
     let list = Listing {
         host: r.host,
@@ -469,6 +499,12 @@ priv fn listing(r: Room) -> Vec<u8> {
     with_text(ROOM, std.json.encode(list))
 }
 
+priv fn tell_all(r: Room, message: Vec<u8>, mut outs: Vec<Out>) {
+    for s in r.seats {
+        if s.peer != NO_PEER { outs.push(Out { peer: s.peer, data: message.clone() }) }
+    }
+}
+
 /// One step of 1/60 s.
 priv fn advance(mut r: Room, mut outs: Vec<Out>) {
     r.now += 1
@@ -480,7 +516,10 @@ priv fn advance(mut r: Room, mut outs: Vec<Out>) {
     choose_host(mut r)
     // Without anybody watching, the game rests.
     if here == 0 { return }
-    if is_lobby(r.game) { set_bots(mut r) }
+    if is_lobby(r.game) {
+        set_bots(mut r)
+        tend_teams(mut r)
+    }
     reshape(mut r)
     for i in 0..SEATS {
         if r.seats[i].sitter is .Person {
@@ -490,13 +529,16 @@ priv fn advance(mut r: Room, mut outs: Vec<Out>) {
         }
     }
     step_game(mut r.game)
-    r.events.append_copy(news_of(mut r.game))
-    if r.news && r.now % LIST_PACE == 0 {
+    let fresh = news_of(mut r.game)
+    tend_night(mut r, fresh)
+    r.events.append_copy(fresh)
+    if (r.news || r.night.news) && r.now % LIST_PACE == 0 {
+        // Without a night nothing is said about one, but its end is.
+        let night = r.night.news || r.news && !(r.night.stage is .Off)
+        if r.news { tell_all(r, listing(r), mut outs) }
+        if night { tell_all(r, night_message(mut r), mut outs) }
         r.news = false
-        let list = listing(r)
-        for s in r.seats {
-            if s.peer != NO_PEER { outs.push(Out { peer: s.peer, data: list.clone() }) }
-        }
+        r.night.news = false
     }
     if r.now % 2 == 0 {
         let state = saved(r.game)

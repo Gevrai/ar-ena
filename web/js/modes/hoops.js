@@ -6,7 +6,6 @@ const GOLD = [1, 0.8, 0.25], WHITE = [1, 1, 1];
 
 export const hoops = {
   key: 'hoops',
-  hands: 1, // balls that one player can have in the air
 
   says(e, me) {
     // The strength of an event stays within 1, so the points come from the ring: 1, 3 and 5.

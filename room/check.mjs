@@ -104,7 +104,7 @@ if (wanted('same')) {
   add();
   for (const p of [2, 3]) { connect(h, p, code); receive(h, p, hello(p)); }
   add();
-  for (let i = 1; i <= 3000; i++) {
+  for (let i = 1; i <= 7500; i++) {
     for (let peer = 1; peer <= 3; peer++) {
       const r = next();
       if (r % 90 === 0) dashes = (dashes + 1) & 255;
@@ -112,9 +112,16 @@ if (wanted('same')) {
     }
     if (i === 10) receive(h, 1, json(3, '{"bots":3,"bot_level":3,"lives":2,"width_cm":33.3}'));
     if (i === 20) receive(h, 1, json(3, '{"mode":1,"option":1,"length_cm":51.5,"corners":0.4}'));
+    if (i === 2010) receive(h, 1, json(3, '{"night":[{"mode":6},{"mode":7},{"mode":2}],"lives":1}'));
+    if (i === 2020) receive(h, 1, json(3, '{"start":true}'));
+    if (i === 6900) receive(h, 1, json(3, '{"skip":1}'));
+    if (i === 6300) receive(h, 1, json(3, '{"mix":true}'));
+    if (i === 7100) receive(h, 1, json(3, '{"skip":2}'));
+    if (i === 5260) receive(h, 1, json(3, '{"night":[{"mode":9},5],"skip":-1}'));
+    if (i === 7440) receive(h, 1, json(3, '{"night_end":true}'));
     if (i % 400 === 200) receive(h, 1, json(3, '{"start":true}'));
     if (i % 100 === 50) receive(h, 2, json(4, '12345678'));
-    if (i % 80 === 0) { const junk = []; for (let n = next() % 40; n > 0; n--) junk.push(next() & 255); receive(h, 3, Uint8Array.from(junk)); }
+    if (i % 80 === 0 && i < 3000) { const junk = []; for (let n = next() % 40; n > 0; n--) junk.push(next() & 255); receive(h, 3, Uint8Array.from(junk)); }
     if (i === 1500) x.rm_gone(h, 2);
     if (i === 1600) { connect(h, 2, code); receive(h, 2, hello(2, TOKEN2)); }
     x.rm_step(h, i % 7 === 0 ? 40.25 : STEP);
@@ -124,13 +131,13 @@ if (wanted('same')) {
   if (x.rm_people(h) !== 3) fail('somebody is missing after the round');
   if (sum !== known) fail(`other bytes than the native room: ${sum} and not ${known} (code ${code}, token ${TOKEN2})`);
   x.rm_close(h);
-  console.log('same bytes as the native room over 3,000 turns with 3 phones, 3 bots, junk and a lost phone');
+  console.log('same bytes as the native room over 7,500 turns with 3 phones, 3 bots, junk and a lost phone');
 }
 
 // ---- fuzz
 if (wanted('fuzz')) {
   const texts = ['{"v":2}', '{"v":1}', '{"v":1e999}', '{"mode":1,"option":1}', '{"mode":0,"length_cm":150,"width_cm":12,"corners":0.1}', '{"width_cm":150,"own_size":true,"team":2,"mode":4294967296}', '{"v":2,"name":"\\ud800","color":-1,"pattern":1e300,"token":null}', '{"bots":15,"bot_level":3,"lives":9,"start":true}', '{"bots":1e308,"length_cm":-0,"option":-1,"lobby":true}',
-    '{"name":"' + 'a\u0301'.repeat(900) + '"}', '['.repeat(2000), '{"start":true}', '{"lobby":true}', '{"bots":0}', '{"v":2,"name":"\\u0000\\u202e<b>"}'];
+    '{"name":"' + 'a\u0301'.repeat(900) + '"}', '['.repeat(2000), '{"start":true}', '{"lobby":true}', '{"bots":0}', '{"night":[{"mode":0},{"mode":7}],"start":true}', '{"night_random":10,"bots":2}', '{"skip":0}', '{"skip":1}', '{"night_end":true}', '{"mix":true,"team":1,"slot":3}', '{"night":[{"mode":1e99},{}],"skip":-1}', '{"v":2,"name":"\\u0000\\u202e<b>"}'];
   const end = Date.now() + 15000, size = x.memory.buffer.byteLength;
   let sent = 0, taken = 0, rooms = 0, most = 0, id = 1;
   while (Date.now() < end) {

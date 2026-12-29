@@ -1,0 +1,361 @@
+namespace room
+
+// Game night: several minigames in a row, points by place after each, and a standing with a winner at the end.
+// `docs/plan.md`, "Game night and teams", has the points and the messages.
+
+priv const LEAST_GAMES: u64 = 2
+priv const MOST_GAMES: u64 = 10
+/// The result stays for this long before the next minigame starts by itself.
+priv const PAUSE: u32 = 480
+/// After a skip.
+priv const SHORT_PAUSE: u32 = 180
+priv const PLAYED: u32 = 1
+priv const SKIPPED: u32 = 2
+
+@derive(Copy, Eq)
+priv enum Stage {
+    Off
+    /// The list is there, the host hasn't started.
+    Ready
+    Playing
+    /// Between two minigames; `at` is the coming one.
+    Pause
+    Over
+}
+
+/// What one player has of the night. People are known by their token, so that they keep it while they are gone.
+priv struct Card {
+    key: str
+    name: str
+    color: u32
+    bot: u32
+    points: u32 = 0
+    wins: u32 = 0
+    last: u32 = 0
+}
+
+priv struct Night {
+    stage: Stage
+    list: Vec<NightEntry>
+    at: u64
+    /// Steps of the pause that are left.
+    wait: u32
+    /// Drawn by the room.
+    random: bool
+    cards: Vec<Card>
+    /// The slots that play the minigame that is on, a bit for each, how many began it, and when each went out.
+    taking: u32
+    began: u32
+    out_at: Vec<u32>
+    news: bool
+}
+
+priv fn no_night() -> Night {
+    Night { stage: .Off, list: [], at: 0, wait: 0, random: false, cards: [], taking: 0, began: 0, out_at: Vec.filled<u32>(SEATS, 0), news: false }
+}
+
+priv fn is_running(n: Night) -> bool { n.stage is .Playing | .Pause }
+
+priv fn clear_night(mut r: Room) {
+    if r.night.stage is .Off { return }
+    r.night = no_night()
+    r.night.news = true
+}
+
+/// So many minigames by chance for who is there, none twice while others are left.
+priv fn draw_list(mut r: Room, n: u64) -> Vec<NightEntry> {
+    let kinds = drawable(balls_on(r.game))
+    let out: Vec<NightEntry> = []
+    if kinds.is_empty() { return out }
+    let left: Vec<u32> = []
+    while out.len() < n {
+        if left.is_empty() {
+            left = kinds.clone()
+            shuffle(mut r, mut left)
+            // Not the same twice in a row where one bag ends and the next begins.
+            if left.len() > 1 && !out.is_empty() && left[left.len() - 1] == out[out.len() - 1].mode {
+                left[left.len() - 1] = left[0]
+                left[0] = out[out.len() - 1].mode
+            }
+        }
+        let mode = left.pop() catch { std.NotFound {} => return out }
+        out.push(NightEntry { mode, option: 0, done: 0 })
+    }
+    out
+}
+
+/// A drawn minigame that no longer fits makes way for another, one not in the list if there is one.
+priv fn redraw(mut r: Room, at: u64) {
+    let kinds = drawable(balls_on(r.game))
+    if kinds.is_empty() { return }
+    let unused: Vec<u32> = [m for m in kinds if (r.night.list.find_index { e => e.mode == m }) is .None]
+    let from = if unused.is_empty() { kinds.clone() } else { unused }
+    let k = pick(mut r, from.len())
+    r.night.list[at] = NightEntry { mode: from[k], option: 0, done: 0 }
+}
+
+/// The host's list, or nothing when a minigame in it doesn't exist or there are too few or too many.
+priv fn listed(picks: Vec<Pick>) -> Vec<NightEntry> {
+    let out: Vec<NightEntry> = []
+    if picks.len() < LEAST_GAMES || picks.len() > MOST_GAMES { return out }
+    for p in picks {
+        let .Some(mode) = whole(.Some(p.mode), 0, 1000) else { return [] }
+        let .Some(option) = whole(.Some(p.option), 0, 1000) else { return [] }
+        if !exists(mode, option) { return [] }
+        out.push(NightEntry { mode, option, done: 0 })
+    }
+    out
+}
+
+priv fn set_up(mut r: Room, list: Vec<NightEntry>, random: bool) {
+    if list.is_empty() || is_running(r.night) { return }
+    r.night = no_night()
+    r.night.stage = .Ready
+    r.night.list = list.clone()
+    r.night.random = random
+    r.night.news = true
+}
+
+/// The host's wishes about the night, but `start`.
+priv fn hear_night(mut r: Room, wish: Wish) {
+    if wish.night is .Some(picks) { set_up(mut r, listed(picks), false) }
+    if whole(wish.night_random, LEAST_GAMES.to_u32(), MOST_GAMES.to_u32()) is .Some(n) && !is_running(r.night) {
+        set_up(mut r, draw_list(mut r, n.to_u64()), true)
+    }
+    if whole(wish.skip, 0, MOST_GAMES.to_u32() - 1) is .Some(at) && is_running(r.night) && at.to_u64() == r.night.at {
+        stop_game(mut r.game)
+        pass_over(mut r)
+    }
+    if wish.night_end is .Some(true) {
+        match r.night.stage {
+            .Off => {}
+            .Ready | .Over => clear_night(mut r)
+            .Playing => {
+                stop_game(mut r.game)
+                end_night(mut r)
+            }
+            .Pause => end_night(mut r)
+        }
+    }
+}
+
+/// The night is over and its standing stays, unless nothing was played.
+priv fn end_night(mut r: Room) {
+    if (r.night.list.find_index { e => e.done == PLAYED }) is .None {
+        clear_night(mut r)
+        return
+    }
+    r.night.stage = .Over
+    r.night.wait = 0
+    r.night.news = true
+}
+
+/// On to the one after `at`.
+priv fn go_on(mut r: Room, done: u32, wait: u32) {
+    r.night.list[r.night.at].done = done
+    r.night.at += 1
+    if r.night.at >= r.night.list.len() {
+        end_night(mut r)
+        return
+    }
+    r.night.stage = .Pause
+    r.night.wait = wait
+    r.night.news = true
+}
+
+priv fn pass_over(mut r: Room) { go_on(mut r, SKIPPED, SHORT_PAUSE) }
+
+priv fn begin_night(mut r: Room) {
+    // With nothing to play for who is there, the list stays as it is.
+    let n = balls_on(r.game)
+    let any = r.night.random && !drawable(n).is_empty() || (r.night.list.find_index { e => fits(e.mode, n) }) is .Some(_)
+    if any { play_next(mut r) }
+}
+
+/// Starts the minigame at `at`, or the first after it that can be played. Nothing during a round.
+priv fn play_next(mut r: Room) {
+    back_to_lobby(mut r.game)
+    if !is_lobby(r.game) { return }
+    set_bots(mut r)
+    r.night.news = true
+    loop {
+        if r.night.at >= r.night.list.len() {
+            end_night(mut r)
+            return
+        }
+        let at = r.night.at
+        if r.night.random && !fits(r.night.list[at].mode, balls_on(r.game)) { redraw(mut r, at) }
+        if begin_game(mut r, r.night.list[at]) { break }
+        r.night.list[at].done = SKIPPED
+        r.night.at += 1
+    }
+    r.night.stage = .Playing
+    r.night.wait = 0
+    r.night.taking = 0
+    r.night.began = 0
+    for i in 0..SEATS {
+        r.night.out_at[i] = 0
+        if r.seats[i].sitter is .Nobody { continue }
+        r.night.taking = r.night.taking | (1u32 << i.to_u32())
+        r.night.began += 1
+        let _ = card_of(mut r, i)
+    }
+    for k in 0..r.night.cards.len() {
+        r.night.cards[k].last = 0
+    }
+}
+
+/// The lobby takes the shape of a minigame of the night.
+priv fn show_game(mut r: Room, e: NightEntry) {
+    if e.mode == mode_of(r.game) && e.option == option_of(r.game) { return }
+    if choose_mode(mut r.game, e.mode, e.option) {
+        fit_size(mut r)
+        r.news = true
+    }
+}
+
+priv fn begin_game(mut r: Room, e: NightEntry) -> bool {
+    if !fits(e.mode, balls_on(r.game)) { return false }
+    show_game(mut r, e)
+    tend_teams(mut r)
+    reshape(mut r)
+    start_round(mut r.game)
+    if !is_playing(r.game) && has_teams(e.mode) {
+        // All were on one side.
+        mix_teams(mut r)
+        tend_teams(mut r)
+        start_round(mut r.game)
+    }
+    is_playing(r.game)
+}
+
+/// What happens to the night in one step. `events` are those of this step.
+priv fn tend_night(mut r: Room, events: [f32]) {
+    match r.night.stage {
+        .Playing => {
+            for i in 0..SEATS {
+                if r.night.out_at[i] == 0 && has_gone(r.game, i) { r.night.out_at[i] = std.num.max(played_of(r.game), 1) }
+            }
+            if series_over(events) {
+                score_game(mut r)
+            } else if is_lobby(r.game) {
+                // Given up by the core: too few are left.
+                pass_over(mut r)
+            }
+        }
+        .Pause => {
+            // The result is seen out, then the lobby shows what comes.
+            if is_lobby(r.game) { show_game(mut r, r.night.list[r.night.at]) }
+            r.night.wait = r.night.wait.saturating_sub(1)
+            if r.night.wait % STEPS_A_SECOND == 0 { r.night.news = true }
+            if r.night.wait == 0 { play_next(mut r) }
+        }
+        .Off | .Ready | .Over => {}
+    }
+}
+
+priv fn key_of(r: Room, slot: u64) -> str { if r.seats[slot].sitter is .Person { r.seats[slot].token.clone() } else { "bot$slot" } }
+
+priv fn card_at(r: Room, key: str) -> Option<u64> { r.night.cards.find_index { c => c.key == key } }
+
+/// The card of who sits in `slot`, a new one if there is none.
+priv fn card_of(mut r: Room, slot: u64) -> u64 {
+    let key = key_of(r, slot)
+    if card_at(r, key) is .Some(k) { return k }
+    let bot: u32 = 0
+    if r.seats[slot].sitter is .Bot { level } { bot = level }
+    r.night.cards.push(Card { key, name: r.seats[slot].name.clone(), color: r.seats[slot].color, bot })
+    r.night.cards.len() - 1
+}
+
+/// The seat of a card, if its owner has one.
+priv fn seat_of(r: Room, key: str) -> Option<u64> {
+    for i in 0..SEATS {
+        if !(r.seats[i].sitter is .Nobody) && key_of(r, i) == key { return .Some(i) }
+    }
+    .None
+}
+
+/// Is this the token of a person of the night whose seat is gone?
+priv fn is_gone_card(r: Room, token: str) -> bool {
+    if token.len() != 32 || seat_of(r, token) is .Some(_) { return false }
+    match card_at(r, token) {
+        .Some(k) => r.night.cards[k].bot == 0
+        .None => false
+    }
+}
+
+/// Points by place: of n who began, the first gets n, and everybody else one less for each who did better. Equal places
+/// get the same; without a winner the first place stays empty.
+priv fn score_game(mut r: Room) {
+    let winner = winner_of(r.game)
+    let playing: Vec<u64> = [i for i in 0..SEATS if (r.night.taking >> i.to_u32()) & 1 == 1]
+    let ranks = [rank_of(r.game, i, r.night.out_at) for i in playing]
+    for k in 0..playing.len() {
+        let i = playing[k]
+        let lost: u32 = if is_nobody(winner) { 1 } else { 0 }
+        for other in ranks {
+            if beats(other, ranks[k]) { lost += 1 }
+        }
+        let points = r.night.began.saturating_sub(lost)
+        let c = card_of(mut r, i)
+        r.night.cards[c].points += points
+        r.night.cards[c].last = points
+        if !is_nobody(winner) && same_side(r.game, i, winner.to_u64()) { r.night.cards[c].wins += 1 }
+    }
+    go_on(mut r, PLAYED, PAUSE)
+}
+
+priv fn is_above(a: Card, b: Card) -> bool { a.points > b.points || a.points == b.points && a.wins > b.wins }
+
+priv fn night_message(mut r: Room) -> Vec<u8> {
+    let stage = match r.night.stage {
+        .Off => "off"
+        .Ready => "ready"
+        .Playing => "play"
+        .Pause => "pause"
+        .Over => "over"
+    }
+    // Names and colours as they are now.
+    let seats: Vec<Option<u64>> = []
+    for k in 0..r.night.cards.len() {
+        let seat = seat_of(r, r.night.cards[k].key)
+        if seat is .Some(i) {
+            r.night.cards[k].name = r.seats[i].name.clone()
+            r.night.cards[k].color = r.seats[i].color
+        }
+        seats.push(seat)
+    }
+    let places: Vec<u32> = []
+    for k in 0..r.night.cards.len() {
+        let place: u32 = 1
+        for j in 0..r.night.cards.len() {
+            if is_above(r.night.cards[j], r.night.cards[k]) { place += 1 }
+        }
+        places.push(place)
+    }
+    let table: Vec<Row> = []
+    for place in 1u32..=places.len().to_u32() {
+        for k in 0..places.len() {
+            if places[k] != place { continue }
+            let c = r.night.cards[k]
+            let slot: i32 = -1
+            let here = false
+            if seats[k] is .Some(i) {
+                slot = i.to_i32()
+                here = c.bot > 0 || r.seats[i].peer != NO_PEER
+            }
+            table.push(Row { slot, name: c.name.clone(), color: c.color, bot: c.bot, points: c.points, wins: c.wins, last: c.last, place, here })
+        }
+    }
+    let list = NightList {
+        on: !(r.night.stage is .Off),
+        stage,
+        at: r.night.at.to_u32(),
+        wait: (r.night.wait + STEPS_A_SECOND - 1) / STEPS_A_SECOND,
+        random: r.night.random,
+        list: r.night.list.clone(),
+        table,
+    }
+    with_text(NIGHT, std.json.encode(list))
+}

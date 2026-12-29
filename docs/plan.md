@@ -347,9 +347,14 @@ Its progress runs from 0 to 1 (a fuse, time held). Themes may draw them their ow
 Calls and themes: `look/README.md`. For the module of a minigame (`web/js/modes/<key>.js`, its places are in `list.js`):
 - `mark(x, y, z, size, colour, alpha, kind, param)`, in the arena's unit. Flat on the floor: 0 shadow, 1 ring (param: its inner
   edge), 2 clock (param: the share left), 3 disc. Facing the camera: 4 glow, 5 spark, 7 puff, 9 flame, 10 dot, 11 clock.
-- `scene` (`table.js`): `things` with `kind state x y z hx hy hz owner progress corner`, `balls`, `shape`, `now`, `me`, `floor(x, z)`.
+- `scene` (`table.js`): `things` with `kind state x y z hx hy hz owner progress corner extra`, `balls`, `shape`, `now`, `me`, `floor(x, z)`,
+  `g` (the view), `names`, `colors`, `teams` (a team per slot, or null), `eye` (this phone's place).
 - **Throwing** is drawn for every minigame with `throw` (`hold` and `fence` in `look.js`): the ball in hand with its charge, the
-  striped line, near it a red wall, and too close a red flash. The closed ring is the core's thing 5.
+  striped line, near it a red wall, and too close a red flash. The closed ring is the core's thing 5. The button is there while
+  the view's value 7 of the own slot says there is a ball to throw.
+- **Steering by phone** (`steers` in a module, Goals): the phone's place goes with every picture, in units of so many metres
+  (0.15) instead of half the arena's width, so the reach is the same on every arena, alone and with others. Only the page knows
+  this unit; it turns the places back for the figures of the other phones.
 
 **The theme** is a wish of the host, `theme`: a key of small letters, at most 16, or empty for the minigame's own. It is in
 the listing. The room knows no themes; a page that lacks the wished one shows the minigame's own, and without that Neon.
@@ -362,3 +367,60 @@ Differences from version 1; another version is refused with `version`, and the p
   them but `team`. `own_size` holds until the host sets a side or the corners; then the size stays with every minigame.
 - Input: 16 bytes, or 40 with the phone's place (six f32: place and direction in the arena's unit), about 10 times a second.
   The one that lets go of a throw always has it. The others' places come in the states (`gm_save`).
+
+## Game night and teams (room built 2026-12-29, page to do)
+In `room/night.blood` and `room/teams.blood`; the server and the host's phone have it through `room/`.
+
+**Night.** The host sets a list of 2 to 10 minigames (repeats allowed, each with its option) or lets the room draw n: none
+twice while others are left, none marked `trial`, only those for the number of balls (people and bots), option 0. `start`
+begins. After a minigame (all its rounds) the next starts by itself after 8 s (the last 3 of them show its arena in the
+lobby), or at once with `start`. A skip leads on after 3 s. The size follows each minigame unless the host has set one, the
+theme is as chosen. A listed minigame that doesn't fit the number of balls when its turn comes is skipped, a drawn one is
+drawn again. While a night runs, `mode`, `option` and (during a minigame) `lobby` are ignored. Who is host passes on as ever.
+
+**Points**, with n balls that began the minigame:
+
+| Case | Points |
+|---|---|
+| Winner | n |
+| Everybody else | n minus the number of players placed above |
+| Equal places | the same |
+| No winner | the first place stays empty: the best get n - 1, and so on down |
+| Teams | a side has one place; each member gets n minus the players placed above the side |
+| Order of places | the winner's side, then by score (with the minigame's tie break), without scores by who went out later; who is still in at the end is level with the others still in |
+| Skipped or given up | none |
+| Came after it began, or left and lost the seat before it ended | none; earlier points stay |
+
+The winner of the night has the most points; between equal ones, who won more minigames; else they share. A person who lost
+the seat (20 s) and comes back with the same token has the points again; who joins late starts at 0.
+
+**Teams** count in minigames with `teams` (today Petanque). Wishes are taken in the lobby with such a minigame chosen. The
+core keeps them while other minigames are played. While anybody has a team, newcomers join the smaller side and bots fill
+the smaller side (the host can't move bots); without any, bots have none. A night that would not start because all are on
+one side mixes them.
+
+**Messages** (version stays 2: only additions, an older page plays on and sees no night).
+- Wish, host: `{"night": [{"mode": 0}, {"mode": 1, "option": 1}]}` or `{"night_random": 5}` (2 to 10), then `{"start": true}`.
+  The same wish again replaces a list that hasn't started.
+- Wish, host: `{"skip": 2}` (the value of `at`, so that two taps don't skip two), `{"night_end": true}` (ends it, or
+  dismisses the final standing or an unstarted list).
+- Wish, everybody: `{"team": 1}` (0 none, 1, 2). Host: `{"team": 2, "slot": 5}`, `{"mix": true}` (people into two equal
+  teams by chance).
+- Room message: every player has `"team": 0` as well.
+- 23 night, JSON, to everybody on every change, to who comes, and once a second while waiting:
+  `{"on": true, "stage": "pause", "at": 1, "wait": 8, "random": false, "list": [{"mode": 0, "option": 0, "done": 1},
+  {"mode": 1, "option": 1, "done": 0}], "table": [{"slot": 2, "name": "Ann", "color": 0, "bot": 0, "points": 4,
+  "wins": 1, "last": 4, "place": 1, "here": true}]}`.
+  `stage`: `ready` (not started), `play` (`at` is on), `pause` (`at` comes next, in `wait` seconds), `over` (the standing is
+  final, place 1 has won), `off` with `"on": false` (no night). `done`: 0 to come or on, 1 played, 2 skipped. `table` is
+  sorted; `slot` is -1 for who is gone; `last` is from the minigame just played. It is empty before the first start.
+  Without a night nothing is sent: a page forgets the night at every welcome.
+
+**The page needs**
+1. Host, lobby: "Game night" panel: list to build (minigames from `gm_about`, with options, reorder or remove) or "random,
+   n of them"; start; discard.
+2. Everybody: the night's list with the one that is on; for the host "skip", "end night", and in a pause "start now". The
+   minigame picker is hidden while it runs.
+3. Between minigames: result (`last`) and standing, seconds to the next, its name and sentence.
+4. End: standing with the winner or winners; host "done" (`night_end`) or a new night.
+5. Lobby of a minigame with teams: own team, team over each ball or in the list; host: move somebody, "mix".
