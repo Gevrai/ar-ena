@@ -158,3 +158,11 @@ decided. Never delete an entry; write a new one that replaces it.
 ## 2026-12-29 — Minigames are separate (user)
 - **"have the minigames separate in this project too, i expect to add more , delete some, change some in fast
   iterations"**. The rules for it: `docs/architecture.md`, "Minigames are separate from each other".
+
+## 2026-12-29 — Looks and themes (user)
+- **A pass on the visuals comes now**: "if we can build skins/themes and incorporate it, even better! not all game have
+  to have the same base skin". The neon look is one theme among others from here on.
+- Details (orchestrator): a theme is chosen per minigame, with a default of its own, and the host can change it. A
+  player's colour and pattern stay the same in every theme, since they tell the balls apart. A theme is a folder of its
+  own like a minigame: colours, materials, light, small effects, letters, later sounds. Which themes: after the user has
+  seen pictures.
