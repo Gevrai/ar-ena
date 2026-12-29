@@ -13,6 +13,7 @@ pub fn mode_of(id: u32) -> Option<Mode> {
         6 => .Some(hoops())
         7 => .Some(petanque())
         8 => .Some(goals())
+        9 => .Some(ringer())
         _ => .None
     }
 }

@@ -1,0 +1,389 @@
+namespace game
+
+// Ringer: thirteen small marbles lie in a cross in the middle. In turns everybody shoots a larger one from beside the
+// arena, low, so that it rolls in from the edge. What it knocks out is won. Who won something, and whose own marble
+// stayed inside, shoots again, but not right after the first shot of the round. The most marbles win.
+
+fn ringer() -> Mode {
+    let m = plain(9)
+    m.about = ringer_about
+    m.most = 6
+    m.controls = USES_THROW
+    m.ball = ringer_ball
+    m.loose_size = ringer_size
+    m.throw = ringer_throw
+    m.numbers[RINGER_TURN] = Tunable { start: 15.0, least: 5.0, most: 60.0 }
+    m.numbers[RINGER_SLOW] = Tunable { start: 6.0, least: 1.0, most: 8.0 }
+    m.numbers[RINGER_FAST] = Tunable { start: 10.0, least: 4.0, most: 11.5 }
+    m.numbers[RINGER_LIFT] = Tunable { start: 0.2, least: -0.5, most: 1.0 }
+    m.numbers[RINGER_ROUGH] = Tunable { start: 6.0, least: 0.2, most: 20.0 }
+    m.numbers[RINGER_TURNS] = Tunable { start: 36.0, least: 6.0, most: 200.0 }
+    m.numbers[RINGER_ROW] = Tunable { start: 3.0, least: 1.0, most: 99.0 }
+    m.memo = 8
+    m.trusts = ringer_trusts
+    m.scores = true
+    m.goal = ringer_goal
+    m.begin = ringer_begin
+    m.play = ringer_play
+    m.won = ringer_won
+    // Every turn ends by itself, and there are only so many.
+    m.longest = 0.0
+    m.left = ringer_left
+    m.wish = ringer_wish
+    m
+}
+
+const RINGER_TURN: u64 = 0
+const RINGER_SLOW: u64 = 1
+const RINGER_FAST: u64 = 2
+const RINGER_LIFT: u64 = 3
+/// Speed that a rolling marble loses in a second, on the usual arena.
+const RINGER_ROUGH: u64 = 4
+/// So many turns in all, shared out evenly; shooting again isn't one.
+const RINGER_TURNS: u64 = 5
+/// So many shots in a row at most.
+const RINGER_ROW: u64 = 6
+
+/// Event: a marble left the arena and is this slot's; `other` is how many it has won with this shot.
+const RINGER_OUT: u32 = 10
+/// Event: this slot won something, stayed inside and shoots again.
+const RINGER_AGAIN: u32 = 11
+/// Event: this slot's time was up without a shot.
+const RINGER_LATE: u32 = 12
+
+/// `memo`: a number for who begins, the throws of the player whose turn it is when the turn began, steps of rolling since
+/// the shot, marbles won with it, whose turn it is or was (slot + 1), turns begun so far, whether the round is over, and shots in this
+/// turn.
+const RINGER_OPENS: u64 = 0
+const RINGER_THROWS: u64 = 1
+const RINGER_ROLL: u64 = 2
+const RINGER_WON: u64 = 3
+const RINGER_WHO: u64 = 4
+const RINGER_BEGUN: u64 = 5
+const RINGER_DONE: u64 = 6
+const RINGER_SHOTS: u64 = 7
+
+const RINGER_MARBLES: u32 = 13
+/// The small marbles' radius as a share of the shooter's.
+const RINGER_SMALL: f32 = 0.72
+/// From marble to marble in the cross on the usual arena, and never less than so many of their radii.
+const RINGER_APART: f32 = 0.17
+const RINGER_LEAST: f32 = 2.15
+/// `Loose.state` of a marble that has left the arena and is counted.
+const RINGER_GONE: u32 = 1
+/// The draw for who begins: every number of players up to 6 divides it.
+const RINGER_DRAWS: u32 = 60
+/// Longest wait for marbles to lie still, and the shortest until the next turn, in steps.
+const RINGER_PATIENCE: u32 = 600
+const RINGER_PAUSE: u32 = 30
+
+fn ringer_about() -> About {
+    About { key: "ringer", name: "Ringer", help: "Shoot the small marbles out of the arena. Win one, stay inside, and you shoot again, three times at most. Most marbles win.", theme: "yard" }
+}
+
+/// Real marbles don't get smaller with more players.
+fn ringer_ball(_players: u32) -> f32 { 0.5 }
+
+fn ringer_size(l: Loose) -> f32 { if l.owner == NOBODY { RINGER_SMALL } else { 1.0 } }
+
+/// How much farther everything has to roll than on the usual arena.
+fn ringer_reach(g: Game) -> f32 { ((g.wide + g.long) * 0.5).max(1.0) }
+
+fn ringer_has_shot(g: Game) -> bool { g.turn < NOBODY && g.balls[g.turn.to_u64()].throws != g.memo[RINGER_THROWS] }
+
+fn ringer_throw(g: Game) -> Throw {
+    let waits = g.phase is .Play && (g.turn >= NOBODY || ringer_has_shot(g))
+    let faster = g.farther(1.0).min(1.25)
+    Throw {
+        hands: if waits { 0 } else { 1 },
+        slow: g.own(RINGER_SLOW) * faster,
+        fast: g.own(RINGER_FAST) * faster,
+        charge: 1.0,
+        lift: g.own(RINGER_LIFT),
+        clear: 0.2,
+        // Glass on stone: it comes down once and rolls.
+        bounce: 0.1,
+        drag: 0.4 / ringer_reach(g),
+    }
+}
+
+fn ringer_trusts(memo: [u32]) -> bool {
+    memo[RINGER_OPENS] < RINGER_DRAWS && memo[RINGER_THROWS] <= 255 && memo[RINGER_ROLL] <= RINGER_PATIENCE && memo[RINGER_WON] <= RINGER_MARBLES
+        && memo[RINGER_WHO] <= NOBODY && memo[RINGER_BEGUN] <= 1000 && memo[RINGER_DONE] <= 1 && memo[RINGER_SHOTS] <= 99
+}
+
+/// Where marble `k` lies at the start: the middle one, then the four arms from the inside out. The arms are longer on a
+/// larger arena and shorter on a small one, but the marbles never touch.
+fn ringer_place(g: Game, k: u32) -> (f32, f32) {
+    if k == 0 { return (0.0, 0.0) }
+    let least = g.radius() * RINGER_SMALL * RINGER_LEAST
+    let step = ((k - 1) / 4 + 1).to_f32()
+    let x = (RINGER_APART * g.wide).max(least) * step
+    let z = (RINGER_APART * g.long).max(least) * step
+    match (k - 1) % 4 {
+        0 => (x, 0.0)
+        1 => (0.0, z)
+        2 => (-x, 0.0)
+        _ => (0.0, -z)
+    }
+}
+
+fn ringer_put(mut g: Game) {
+    for k in 0..RINGER_MARBLES {
+        let (x, z) = ringer_place(g, k)
+        let made = g.add_ball(NOBODY, x, g.radius() * RINGER_SMALL, z, 0.0, 0.0, 0.0)
+        let .Some(at) = made else { return }
+        g.bodies[SLOTS + at].flying = false
+        g.loose[at].landed = true
+    }
+}
+
+fn ringer_begin(mut g: Game) {
+    if g.phase is .Countdown { g.memo[RINGER_OPENS] = g.draw() % RINGER_DRAWS }
+    ringer_put(mut g)
+}
+
+/// How many small marbles are still to be won.
+fn ringer_left_over(g: Game) -> u32 {
+    let n: u32 = 0
+    for l in g.loose {
+        if l.owner == NOBODY && l.state != RINGER_GONE { n += 1 }
+    }
+    n
+}
+
+/// Is this place still on the arena?
+fn ringer_is_in(g: Game, k: u64) -> bool {
+    let o = g.bodies[SLOTS + k]
+    o.y > 0.0 && g.platform().holds(o.x, o.z)
+}
+
+/// A rolling marble slows down evenly and then lies still, unlike the core's balls, which only get slower and slower.
+fn ringer_slow_down(mut g: Game) {
+    let less = g.own(RINGER_ROUGH) / ringer_reach(g) / 60.0
+    for k in 0..g.loose.len() {
+        let o = g.bodies[SLOTS + k]
+        if o.flying || !ringer_is_in(g, k) { continue }
+        let speed = sim.length(o.vx, o.vz)
+        if speed == 0.0 { continue }
+        let keep = ((speed - less) / speed).max(0.0)
+        o.vx *= keep
+        o.vz *= keep
+        o.settle()
+        g.bodies[SLOTS + k] = o
+    }
+}
+
+/// What has left the arena belongs to whoever shot.
+fn ringer_count(mut g: Game) {
+    for k in 0..g.loose.len() {
+        let l = g.loose[k]
+        if l.owner != NOBODY || l.state == RINGER_GONE || ringer_is_in(g, k) { continue }
+        g.loose[k].state = RINGER_GONE
+        if !(g.phase is .Play) || g.turn >= NOBODY { continue }
+        g.award(g.turn.to_u64(), 1)
+        g.memo[RINGER_WON] = std.num.min(g.memo[RINGER_WON] + 1, RINGER_MARBLES)
+        let o = g.bodies[SLOTS + k]
+        g.tell_at(RINGER_OUT, g.turn, g.memo[RINGER_WON], 1.0, o.x, o.y, o.z)
+    }
+}
+
+fn ringer_rests(g: Game) -> bool {
+    for k in 0..g.loose.len() {
+        let o = g.bodies[SLOTS + k]
+        if o.flying || !ringer_is_in(g, k) || o.vx != 0.0 || o.vz != 0.0 { return false }
+    }
+    true
+}
+
+/// Is the shooter's own marble still inside?
+fn ringer_stayed(g: Game) -> bool {
+    for k in 0..g.loose.len() {
+        if g.loose[k].owner == g.turn && g.turn < NOBODY { return ringer_is_in(g, k) }
+    }
+    false
+}
+
+/// Who comes after the one who had the turn, or the one drawn to begin.
+fn ringer_next(g: Game) -> u32 {
+    let players = std.num.max(g.count(), 1)
+    let who = g.memo[RINGER_WHO]
+    if who == 0 {
+        let skip = g.memo[RINGER_OPENS] % players
+        for i in 0..SLOTS {
+            if !g.balls[i].used { continue }
+            if skip == 0 && g.balls[i].lives > 0 { return i.to_u32() }
+            skip = skip.saturating_sub(1)
+        }
+    }
+    for k in 0u32..16 {
+        let i = (who + k) % 16
+        if g.balls[i.to_u64()].used && g.balls[i.to_u64()].lives > 0 { return i }
+    }
+    NOBODY
+}
+
+/// How many have a part in this round: who came later watches.
+fn ringer_players(g: Game) -> u32 {
+    let n: u32 = 0
+    for b in g.balls {
+        if b.used && b.lives > 0 { n += 1 }
+    }
+    std.num.max(n, 1)
+}
+
+/// So many turns each player has.
+fn ringer_laps(g: Game) -> u32 { std.num.max(g.own(RINGER_TURNS).to_u32() / ringer_players(g), 2) }
+
+/// All marbles won, all turns used up, or nobody can catch up with the first.
+fn ringer_is_over(g: Game, again: bool) -> bool {
+    let left = ringer_left_over(g)
+    if left == 0 || !again && g.memo[RINGER_BEGUN] >= ringer_laps(g) * ringer_players(g) { return true }
+    let first: u32 = 0
+    let second: u32 = 0
+    for b in g.balls {
+        if !b.used || b.lives == 0 { continue }
+        if b.score > first {
+            second = first
+            first = b.score
+        } else if b.score > second { second = b.score }
+    }
+    first > second + left
+}
+
+fn ringer_play(mut g: Game) {
+    ringer_slow_down(mut g)
+    ringer_count(mut g)
+    if g.phase is .Lobby {
+        // For trying: a new cross once it is all gone.
+        if ringer_left_over(g) == 0 { ringer_put(mut g) }
+        return
+    }
+    if !(g.phase is .Play) || g.memo[RINGER_DONE] == 1 { return }
+    let again = false
+    if g.turn < NOBODY {
+        if ringer_has_shot(g) {
+            g.memo[RINGER_ROLL] = std.num.min(g.memo[RINGER_ROLL] + 1, RINGER_PATIENCE)
+            let rolled = g.memo[RINGER_ROLL]
+            if rolled < RINGER_PAUSE || !ringer_rests(g) && rolled < RINGER_PATIENCE { return }
+            // The full cross is the easiest: whoever begins has only one shot at it, or would win far too often.
+            again = g.memo[RINGER_WON] > 0 && ringer_stayed(g)
+                && g.memo[RINGER_SHOTS].to_f32() < g.own(RINGER_ROW) && g.memo[RINGER_BEGUN] > 1
+        } else if g.turn_left > 0 {
+            return
+        } else {
+            g.call_off(g.turn.to_u64())
+            g.tell(RINGER_LATE, g.turn, NOBODY, 1.0)
+        }
+    }
+    if ringer_is_over(g, again) {
+        g.memo[RINGER_DONE] = 1
+        g.turn = NOBODY
+        g.turn_left = 0
+        return
+    }
+    let next = if again { g.turn } else { ringer_next(g) }
+    if next == NOBODY { return }
+    ringer_give(mut g, next, again)
+}
+
+/// The next shot: the shooters of the last one go, and what still rolls stops.
+fn ringer_give(mut g: Game, next: u32, again: bool) {
+    for k in 0..g.loose.len() {
+        g.bodies[SLOTS + k].vx = 0.0
+        g.bodies[SLOTS + k].vz = 0.0
+        // So deep that the core takes it away at the end of this step.
+        if g.loose[k].owner != NOBODY { g.bodies[SLOTS + k].y = -2.0 }
+    }
+    g.memo[RINGER_SHOTS] = if again { std.num.min(g.memo[RINGER_SHOTS] + 1, 99) } else { 1 }
+    if again {
+        g.tell(RINGER_AGAIN, next, NOBODY, 1.0)
+    } else {
+        g.memo[RINGER_BEGUN] = std.num.min(g.memo[RINGER_BEGUN] + 1, 1000)
+    }
+    g.give_turn(next, g.own(RINGER_TURN))
+    g.memo[RINGER_THROWS] = g.balls[next.to_u64()].throws
+    g.memo[RINGER_ROLL] = 0
+    g.memo[RINGER_WON] = 0
+    g.memo[RINGER_WHO] = next + 1
+}
+
+fn ringer_goal(_g: Game) -> f32 { RINGER_MARBLES.to_f32() }
+
+fn ringer_won(g: Game) -> Option<u32> {
+    if g.memo[RINGER_DONE] == 1 { .Some(g.leader() ?? NOBODY) } else { .None }
+}
+
+fn ringer_left(g: Game) -> f32 { g.turn_left.to_f32() / 60.0 }
+
+/// By level: how far off a bot aims at most, in radians, how many marbles it compares, and how well it doses.
+const RINGER_MISS: [f32; 3] = [0.13, 0.065, 0.025]
+const RINGER_LOOKS: [u32; 3] = [1, 3, 8]
+const RINGER_DOSE: [f32; 3] = [0.35, 0.2, 0.08]
+/// Steps a bot looks around before it shoots, at least.
+const RINGER_THINKS: u32 = 90
+
+fn ringer_wish(mut g: Game, i: u64) {
+    if !g.may_throw(i) || g.turn_left + RINGER_THINKS > sim.ticks(g.own(RINGER_TURN)) || g.random() >= 0.15 { return }
+    let level = (g.balls[i].level - 1).to_u64()
+    let p = g.phones[i]
+    let n = g.loose.len().to_u32()
+    if n == 0 { return }
+    let best: f32 = 99.0
+    let x: f32 = 0.0
+    let z: f32 = 0.0
+    // The marble with the shortest way out, straight on from here.
+    for _ in 0..RINGER_LOOKS[level] {
+        let k = (g.draw() % n).to_u64()
+        if g.loose[k].owner != NOBODY { continue }
+        let o = g.bodies[SLOTS + k]
+        let way = ringer_way_out(g, o.x, o.z, o.x - p.x, o.z - p.z)
+        if way >= best { continue }
+        best = way
+        x = o.x
+        z = o.z
+    }
+    if best == 99.0 { best = g.wide }
+    let off = (g.random() * 2.0 - 1.0) * RINGER_MISS[level]
+    let tx = x - (z - p.z) * off
+    let tz = z + (x - p.x) * off
+    let power = 0.35 + 0.35 * best / ringer_reach(g) + (g.random() * 2.0 - 1.0) * RINGER_DOSE[level]
+    ringer_shoot(mut g, i, tx, tz, power.max(0.05).min(1.0))
+}
+
+/// From a place in a direction to the edge.
+fn ringer_way_out(g: Game, x: f32, z: f32, dx: f32, dz: f32) -> f32 {
+    let size = sim.length(dx, dz).max(0.001)
+    let platform = g.platform()
+    let step = 0.1 * ringer_reach(g)
+    let way: f32 = 0.0
+    for _ in 0u32..24 {
+        if !platform.holds(x + dx / size * way, z + dz / size * way) { break }
+        way += step
+    }
+    way
+}
+
+/// Charges so long that the marble comes down just inside the edge and rolls on over a place.
+fn ringer_shoot(mut g: Game, i: u64, x: f32, z: f32, power: f32) {
+    let p = g.phones[i]
+    let t = g.throwing()
+    let back = ringer_way_out(g, x, z, p.x - x, p.z - z) - 0.1 * ringer_reach(g) - g.radius()
+    let far = sim.length(p.x - x, p.z - z).max(0.1)
+    let lx = x + (p.x - x) / far * back.max(0.0)
+    let lz = z + (p.z - z) / far * back.max(0.0)
+    // Where to look: as far beyond the landing place as the last try fell short of it.
+    let ax = lx
+    let az = lz
+    for _ in 0u32..6 {
+        if !g.set_phone(i, p.x, p.y, p.z, ax - p.x, -p.y, az - p.z) { return }
+        let (hx, hy, hz) = g.hand(g.phones[i])
+        let (vx, vy, vz) = t.leaves(g.phones[i], power)
+        let deep = (hy - g.radius()).max(0.0)
+        let time = (vy + std.f32.sqrt(vy * vy + 2.0 * g.feel[GRAVITY] * deep)) / g.feel[GRAVITY]
+        ax += lx - (hx + vx * time)
+        az += lz - (hz + vz * time)
+    }
+    g.input(i.to_u32(), 0.0, 0.0, 4)
+    g.intend(i, (power * t.full().to_f32() + 0.5).max(1.0).to_u32(), 0.0, 0.0, 0)
+}

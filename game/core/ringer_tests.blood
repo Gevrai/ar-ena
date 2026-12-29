@@ -1,0 +1,278 @@
+namespace game
+
+/// A round of Ringer in play, for so many people.
+fn ringer_round(people: u32) -> Game needs { std.test.Asserts } {
+    let g = Game.new(9)
+    assert g.choose(9, 0)
+    for _ in 0..people {
+        let _ = g.join(0)
+    }
+    assert g.start()
+    run(mut g, 181)
+    assert g.phase is .Play && g.turn < NOBODY
+    g.events.clear()
+    g
+}
+
+/// A shot of whoever has the turn, already on the ground.
+fn ringer_roll(mut g: Game, x: f32, z: f32, vx: f32, vz: f32) {
+    let k = g.add_ball(g.turn, x, g.radius(), z, vx, 0.0, vz) ?? 0
+    g.bodies[SLOTS + k].flying = false
+    g.loose[k].landed = true
+    g.balls[g.turn.to_u64()].throws += 1
+}
+
+/// Only so many small marbles are left, each at rest at these places along x.
+fn ringer_only(mut g: Game, places: [f32]) {
+    g.drop_loose(NOBODY)
+    for x in places {
+        let k = g.add_ball(NOBODY, x, g.radius() * RINGER_SMALL, 0.0, 0.0, 0.0, 0.0) ?? 0
+        g.bodies[SLOTS + k].flying = false
+        g.loose[k].landed = true
+    }
+}
+
+/// Until the next shot or the end.
+fn ringer_wait(mut g: Game) {
+    for _ in 0u32..700 {
+        g.step()
+        if !(g.phase is .Play) || !ringer_has_shot(g) { break }
+    }
+}
+
+test "thirteen marbles in a cross, apart from each other and inside, on every size" {
+    for (x, y, scale, corner) in [
+        (24.0f32, 24.0f32, 1.0f32, 1.0f32), (12.0, 12.0, 3.0, 1.0), (12.0, 150.0, 0.5, 1.0), (150.0, 12.0, 3.0, 0.1), (150.0, 150.0, 0.5, 1.0), (60.0, 40.0, 1.0, 0.5),
+    ] {
+        let g = Game.new(3)
+        assert g.choose(9, 0) && g.size(x, y, scale, corner) && g.join(1) is .Some(_) && g.join(1) is .Some(_) && g.start()
+        run(mut g, 180)
+        assert g.loose.len() == 13 && ringer_left_over(g) == 13
+        for i in 0u64..13 {
+            let a = g.bodies[SLOTS + i]
+            assert g.platform().inset(g.radius() * RINGER_SMALL).holds(a.x, a.z)
+            for j in 0..i {
+                let b = g.bodies[SLOTS + j]
+                assert sim.length(a.x - b.x, a.z - b.z) > g.radius() * RINGER_SMALL * 2.0
+            }
+        }
+        // They lie still until somebody shoots.
+        assert ringer_rests(g)
+    }
+}
+
+test "a marble that leaves is won, and who stayed inside shoots again; the own one is gone by then" {
+    let g = ringer_round(2)
+    let i = g.turn
+    // Not the first turn of the round.
+    g.memo[RINGER_BEGUN] = 2
+    ringer_only(mut g, [0.8, -0.1, -0.3, -0.5, -0.7])
+    ringer_roll(mut g, 0.5, 0.0, 3.5, 0.0)
+    ringer_wait(mut g)
+    let kinds = events_of(mut g)
+    assert how_many(kinds, RINGER_OUT) == 1 && how_many(kinds, RINGER_AGAIN) == 1 && how_many(kinds, TURN) == 1
+    assert g.turn == i && g.balls[i.to_u64()].score == 1 && g.loose.len() == 4 && g.thrown(i) == 0
+    assert g.memo[RINGER_BEGUN] == 2 && g.in_hand(i.to_u64(), g.throwing()) == 1
+    // Three in a row at most.
+    g.memo[RINGER_SHOTS] = 3
+    ringer_only(mut g, [0.8, -0.1, -0.3, -0.5, -0.7])
+    ringer_roll(mut g, 0.5, 0.0, 3.5, 0.0)
+    ringer_wait(mut g)
+    assert g.turn == 1 - i && g.balls[i.to_u64()].score == 2 && g.memo[RINGER_SHOTS] == 1
+}
+
+test "the first shot of a round gives no second one" {
+    let g = ringer_round(2)
+    let i = g.turn
+    ringer_only(mut g, [0.8, -0.1, -0.3, -0.5, -0.7])
+    ringer_roll(mut g, 0.5, 0.0, 3.5, 0.0)
+    ringer_wait(mut g)
+    assert g.balls[i.to_u64()].score == 1 && g.turn == 1 - i
+}
+
+test "without a win, or with the own marble outside, the next one is on" {
+    let g = ringer_round(3)
+    let first = g.turn
+    ringer_only(mut g, [0.8, -0.3, -0.5, -0.7, 0.0, 0.2])
+    // Past all of them, and out.
+    ringer_roll(mut g, 0.0, 0.5, 0.0, 8.0)
+    ringer_wait(mut g)
+    let second = g.turn
+    assert second != first && g.balls[first.to_u64()].score == 0 && ringer_left_over(g) == 6
+    // Wins one, and the own one goes over the edge as well.
+    ringer_roll(mut g, 0.6, 0.0, 3.5, 0.0)
+    run(mut g, 10)
+    let k = g.loose.len() - 1
+    if g.loose[k].owner == second { put_ringer(mut g, k, 0.9, 0.5, 4.0) }
+    ringer_wait(mut g)
+    assert g.balls[second.to_u64()].score == 1 && g.turn != second && g.turn != first
+    assert !events_of(mut g).contains(RINGER_AGAIN)
+}
+
+fn put_ringer(mut g: Game, k: u64, x: f32, z: f32, vx: f32) {
+    let o = g.bodies[SLOTS + k]
+    o.x = x
+    o.z = z
+    o.vx = vx
+    o.settle()
+    g.bodies[SLOTS + k] = o
+}
+
+test "a shot from a phone comes in low and rolls, and only who has the turn shoots" {
+    let g = ringer_round(2)
+    let i = g.turn
+    let other = 1 - i
+    assert g.phone(i, 2.8, 3.3, -2.8, -2.8, -3.3, 2.8) && g.phone(other, 0.0, 3.3, 3.9, 0.0, -3.3, -3.9)
+    // Between two arms of the cross.
+    assert g.may_throw(i.to_u64()) && !g.may_throw(other.to_u64())
+    g.input(i, 0.0, 0.0, 4)
+    run(mut g, 30)
+    g.input(i, 0.0, 0.0, 0)
+    let highest: f32 = 0.0
+    let landed = false
+    for _ in 0u32..90 {
+        g.step()
+        for k in 0..g.loose.len() {
+            if g.loose[k].owner != i { continue }
+            let o = g.bodies[SLOTS + k]
+            if g.loose[k].landed && !landed {
+                landed = true
+                // In the half on the side of the phone.
+                assert o.z < -0.1 && o.x > 0.1 && o.vz > 1.5 && o.vx < -1.5
+            }
+            if landed { highest = highest.max(o.y) }
+        }
+    }
+    assert landed && highest < g.radius() * 3.0 && !g.may_throw(i.to_u64())
+    ringer_wait(mut g)
+    assert g.turn < NOBODY && g.thrown(i) == 0
+}
+
+test "above the arena nobody shoots; too late is the next one's turn" {
+    let g = ringer_round(2)
+    let i = g.turn
+    assert g.phone(i, 0.0, 2.0, 0.5, 0.0, -1.0, 0.0) && g.is_too_near(i.to_u64())
+    run(mut g, 15 * 60 + 2)
+    assert g.turn == 1 - i && how_many(events_of(mut g), RINGER_LATE) == 1
+}
+
+test "the last marble ends the round, the most win, and nobody waits when none can catch up" {
+    let g = ringer_round(2)
+    let i = g.turn
+    ringer_only(mut g, [0.8])
+    g.balls[i.to_u64()].score = 6
+    g.balls[(1 - i).to_u64()].score = 6
+    ringer_roll(mut g, 0.5, 0.0, 3.5, 0.0)
+    ringer_wait(mut g)
+    assert g.phase is .Over && g.winner == i && g.balls[i.to_u64()].score == 7
+    let h = ringer_round(2)
+    let j = h.turn
+    ringer_only(mut h, [0.0, 0.3, 0.6])
+    h.balls[j.to_u64()].score = 4
+    h.balls[(1 - j).to_u64()].score = 1
+    // Three left would only draw level.
+    assert !ringer_is_over(h, false)
+    h.balls[j.to_u64()].score = 5
+    ringer_roll(mut h, 0.0, 0.5, 0.0, 5.0)
+    ringer_wait(mut h)
+    assert h.phase is .Over && h.winner == j
+}
+
+test "after the last turn the round is over, with a draw when two have the same" {
+    let g = ringer_round(4)
+    g.memo[RINGER_BEGUN] = ringer_laps(g) * 4
+    g.balls[0].score = 3
+    g.balls[2].score = 3
+    ringer_roll(mut g, 0.8, 0.0, 5.0, 0.0)
+    ringer_wait(mut g)
+    assert g.phase is .Over && g.winner == NOBODY && events_of(mut g).contains(WON)
+}
+
+test "everybody gets as many turns, and who leaves is skipped" {
+    let g = ringer_round(3)
+    let turns: [u32; 3] = [0; 3]
+    for _ in 0u32..9 {
+        turns[g.turn.to_u64()] += 1
+        ringer_roll(mut g, 0.8, 0.0, 5.0, 0.0)
+        ringer_wait(mut g)
+    }
+    assert turns[0] == 3 && turns[1] == 3 && turns[2] == 3
+    let gone = g.turn
+    ringer_roll(mut g, 0.8, 0.0, 5.0, 0.0)
+    g.leave(gone)
+    run(mut g, 60)
+    assert g.phase is .Play && g.turn < NOBODY && g.turn != gone && g.loose.len() == 13
+}
+
+test "a saved shot goes on the same, and junk in the memory does no harm" {
+    let g = ringer_round(2)
+    ringer_roll(mut g, 0.8, 0.02, -4.0, 0.1)
+    run(mut g, 12)
+    let copy = Game.new(1)
+    assert copy.load(bytes_of(g)) && bytes_of(copy) == bytes_of(g)
+    run(mut g, 400)
+    run(mut copy, 400)
+    assert bytes_of(copy) == bytes_of(g)
+    let junk: Vec<u32> = Vec.filled<u32>(24, 0)
+    assert ringer_trusts(junk)
+    junk[RINGER_WHO] = 17
+    assert !ringer_trusts(junk)
+    // No marbles, too many of them, a shooter that never was: it still goes on or ends.
+    for n in [0u32, 24] {
+        let h = ringer_round(2)
+        h.drop_loose(NOBODY)
+        for k in 0..n {
+            let _ = h.add_ball(if k % 2 == 0 { 1 } else { NOBODY }, 0.05 * k.to_f32() - 0.6, 3.0, 0.0, 12.0, 0.0, 0.0)
+        }
+        h.memo[RINGER_WHO] = 16
+        h.balls[h.turn.to_u64()].throws = 200
+        let seen = Game.new(1)
+        assert seen.load(bytes_of(h))
+        run(mut h, 3000)
+    }
+}
+
+test "everybody begins about as often" {
+    for people in [2u32, 3, 6] {
+        let begins: [u32; 6] = [0; 6]
+        for seed in 1u32..=300 {
+            let g = Game.new(seed)
+            assert g.choose(9, 0)
+            for _ in 0..people {
+                let _ = g.join(0)
+            }
+            assert g.start()
+            run(mut g, 181)
+            begins[g.turn.to_u64()] += 1
+        }
+        for i in 0..people.to_u64() {
+            assert begins[i] * people > 210 && begins[i] * people < 390
+        }
+    }
+}
+
+test "bots play rounds to the end, are never late, and the better ones win more" {
+    let total: [u32; 3] = [0; 3]
+    for seed in 1u32..=12 {
+        let g = Game.new(seed)
+        assert g.choose(9, 0)
+        for i in 0u32..3 {
+            let _ = g.join(1 + (i + seed) % 3)
+        }
+        assert g.start()
+        while !(g.phase is .Over) {
+            g.step()
+            assert !events_of(mut g).contains(RINGER_LATE)
+        }
+        for i in 0u32..3 {
+            total[((i + seed) % 3).to_u64()] += g.balls[i.to_u64()].score
+        }
+    }
+    assert total[2] > total[1] && total[1] > total[0]
+}
+
+test "native play of ringer gives the recorded numbers" {
+    check_long_play(LongPlay { mode: 9, option: 0, long: 1.0, corner: 1.0, people: 1, bots: 3, sum: 1855108712 })
+    check_long_play(LongPlay { mode: 9, option: 0, long: 1.6, corner: 0.3, people: 2, bots: 4, sum: 580881095 })
+    check_size_play(SizePlay { mode: 9, option: 0, x: 90.0, y: 40.0, scale: 0.7, corner: 0.5, people: 1, bots: 4, sum: 796190395 })
+}

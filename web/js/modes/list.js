@@ -26,6 +26,7 @@ import { zombies } from './zombies.js';
 import { hoops } from './hoops.js';
 import { petanque } from './petanque.js';
 import { goals } from './goals.js';
+import { ringer } from './ringer.js';
 
 export const PAGES = [
   hill,
@@ -36,6 +37,7 @@ export const PAGES = [
   hoops,
   petanque,
   goals,
+  ringer,
 ];
 
 export const pageOf = key => PAGES.find(p => p.key === key) || { key };

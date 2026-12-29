@@ -361,7 +361,7 @@ test "the numbers of the hill: known by their own range, saved, and of no weight
     let before = bytes_of(g)
     assert !g.tune(107, 0.0) && !g.tune(108, 1.0) && !g.tune(99, 1.0) && !g.tune(100, 5.0) && !g.tune(3100, 1.0) && !g.tune(std.u32.MAX, 1.0)
     assert g.tune(102, 30.0) && bytes_of(g) == before
-    assert g.choose(1, 1) && !g.choose(1, 2) && !g.choose(9, 0)
+    assert g.choose(1, 1) && !g.choose(1, 2) && !g.choose(99, 0)
     let copy = Game.new(2)
     assert copy.load(bytes_of(g)) && copy.own(HILL_GOAL) == 30.0 && bytes_of(copy) == bytes_of(g)
     for k in 0u32..7 {
