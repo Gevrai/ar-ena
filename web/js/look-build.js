@@ -57,7 +57,7 @@ export class Models {
     try {
       const [bytes, a, b, c, effects] = this.read(Uint32Array, 5, p => x.lk_sizes(h, p, 5)), n = a + b + c;
       const corners = this.read(Uint8Array, bytes, p => x.lk_corners(h, p, bytes)), indices = this.read(Uint16Array, n, p => x.lk_indices(h, p, n));
-      return { parts: [a, b, c], solid: sorted(corners, indices, a, b, true), clear: sorted(corners, indices, a + b, c), corners, indices,
+      return { parts: [a, b, c], table: sorted(corners, indices, 0, a), solid: sorted(corners, indices, a, b, true), clear: sorted(corners, indices, a + b, c), corners, indices,
         effects: this.read(Float32Array, effects * EFFECT, p => x.lk_effects(h, p, effects * EFFECT), EFFECT) };
     } finally { x.lk_close(h); }
   }

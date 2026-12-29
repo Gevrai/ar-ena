@@ -91,47 +91,66 @@ fn garden_arena(a: shape.Arena, mut m: shape.Mesh) {
     pots(a, mut m)
 }
 
-/// As many pots as fit into the free table: beside the long sides, or in the corners where the court is round.
+const GARDEN_BUSH: u32 = 0
+const GARDEN_FLOWERS: u32 = 1
+const GARDEN_FALLEN: u32 = 2
+const GARDEN_LEAF: u32 = 3
+const GARDEN_STONE: u32 = 4
+const GARDEN_EMPTY: u32 = 5
+
+const GARDEN_HIGH: f32 = 0.17
+/// Of the small pots; every size below counts in pots of full size.
+const GARDEN_POT: f32 = 0.43
+
+/// A few pots that somebody put down where there was room, one of them fallen over, leaves and stones.
 fn pots(a: shape.Arena, mut m: shape.Mesh) {
-    let wide = a.room - 0.055
-    if wide < 0.06 { return }
-    let size = (wide * 0.5 / 0.175).min(0.4)
-    let x = 1.0 + 0.055 + wide * 0.5
-    let c = shape.Chance { state: 3 }
-    let rows = std.num.max((a.long * 1.4).to_u32(), 1)
-    for k in 0..rows * 2 {
-        let side: f32 = if k % 2 == 0 { 1.0 } else { -1.0 }
-        let t = ((k / 2).to_f32() + 0.5) / rows.to_f32() * 2.0 - 1.0
-        let z = t * a.long * 0.9 + (c.next() - 0.5) * 0.2 + side * 0.12
-        // Where the court bends away there is more room.
-        let near = x
-        for _ in 0u32..20 {
-            if a.beyond(near - 0.02, z) < 0.055 + wide * 0.5 { break }
-            near -= 0.02
+    let kinds: Vec<shape.Kind> = [
+        shape.Kind { what: GARDEN_BUSH, reach: 0.082, often: 1.0, leads: true },
+        shape.Kind { what: GARDEN_FLOWERS, reach: 0.082, often: 0.8, leads: true },
+        shape.Kind { what: GARDEN_FALLEN, reach: 0.1, often: 0.5, most: 2, leads: true },
+        shape.Kind { what: GARDEN_EMPTY, reach: 0.078, often: 0.5, most: 3 },
+        shape.Kind { what: GARDEN_LEAF, reach: 0.045, often: 1.3, leads: true, rim: 0.35 },
+        shape.Kind { what: GARDEN_STONE, reach: 0.032, often: 1.4, leads: true },
+    ]
+    for l in a.scatter(shape.Scatter { seed: 21, from: 0.055, room: a.room, most: 4 }, kinds, []) {
+        m.lay(a, l, if l.way == shape.RIM { 0.0 } else { -GARDEN_HIGH })
+        let c = shape.Chance { state: l.odd }
+        match l.what {
+            GARDEN_BUSH => pot(mut m, l, 1, mut c),
+            GARDEN_FLOWERS => pot(mut m, l, 2, mut c),
+            GARDEN_EMPTY => pot(mut m, l, 0, mut c),
+            GARDEN_FALLEN => garden_fallen(mut m, l),
+            GARDEN_LEAF => garden_leaf(mut m, l),
+            _ => garden_stones(mut m, mut c),
         }
-        pot(mut m, shape.at(near * side, -0.17, z), size, k % 3 == 1, mut c)
+        m.place_back()
     }
 }
 
-fn pot(mut m: shape.Mesh, foot: shape.Point, size: f32, flowers: bool, mut c: shape.Chance) {
-    m.place(shape.Frame { move_by: foot, scale: size, turn: c.next() * 6.0 })
-    m.ink(shape.color(0xcf7343), shape.MATT, 0.0)
+/// An upright pot. `holds`: 0 only earth, 1 a bush, 2 flowers.
+fn pot(mut m: shape.Mesh, l: shape.Lying, holds: u32, mut c: shape.Chance) {
+    m.shade(0.095, 0.095, 0.75)
+    m.stain(shape.color(0x5a4330), 0.02, 0.01, 0.13, 0.11, 0.5)
+    // Not all are the same height, and none stands quite straight.
+    m.place(shape.Frame { move_by: shape.at(l.x, -GARDEN_HIGH - 0.002, l.z), scale: GARDEN_POT * l.size.min(1.0), turn: l.turn, lean: 0.03 + c.next() * 0.05 })
+    m.ink(shape.color(0xc0693f).mix(shape.color(0xa98468), c.next() * 0.8), shape.MATT, 0.0)
     m.lathe([
         shape.ring(0.1, 0.0), shape.ring(0.15, 0.2), shape.ring(0.172, 0.205), shape.ring(0.175, 0.25), shape.ring(0.15, 0.25),
         shape.ring(0.145, 0.225),
     ], m.pick(8, 12, 20), 0.0)
     m.ink(shape.color(0x4a3522), shape.MATT, 0.0)
     m.lathe([shape.ring(0.148, 0.228), shape.ring(0.0, 0.236)], m.pick(8, 10, 14), 0.0)
-    if !flowers {
-        m.ink(shape.color(0x5f8a3e), LEAF, 0.0)
-        m.ball(shape.at(0.0, 0.37, 0.0), 0.14, m.pick(8, 12, 18), 0.09)
-        m.place_back()
-        return
+    if holds == 1 {
+        m.ink(shape.color(0x5f8a3e).mix(shape.color(0x7d8a40), c.next()), LEAF, 0.0)
+        let r = 0.1 + c.next() * 0.045
+        m.ball(shape.at(0.0, 0.22 + r, 0.0), r, m.pick(8, 12, 18), 0.12)
+        m.ball(shape.at(0.07, 0.2 + r * 0.6, 0.03), r * 0.62, m.pick(6, 9, 13), 0.15)
     }
-    for i in 0..m.pick(10, 18, 30) {
+    if holds != 2 { return }
+    for i in 0..m.pick(8, 15, 24) {
         let (s, k) = std.f32.sin_cos(c.next() * std.f32.TAU)
         let far = std.f32.sqrt(c.next()) * 0.12
-        let high = 0.12 + c.next() * 0.08
+        let high = 0.09 + c.next() * 0.11
         let low = shape.at(k * far, 0.23, s * far)
         let top = shape.at(k * far * 1.7, 0.23 + high, s * far * 1.7)
         let tip = shape.at(k * far * 1.95, 0.31 + high, s * far * 1.95)
@@ -140,7 +159,56 @@ fn pot(mut m: shape.Mesh, foot: shape.Point, size: f32, flowers: bool, mut c: sh
         m.ink(shape.color(if i % 3 == 0 { 0xa98be0 } else { 0x8d72c9 }), LEAF, 0.0)
         m.tube([top, top.plus(tip).times(0.5), tip], 0.017, 0.003, m.pick(3, 4, 5))
     }
-    m.place_back()
+}
+
+/// A pot on its side, and the earth that ran out of it.
+fn garden_fallen(mut m: shape.Mesh, l: shape.Lying) {
+    m.stain(shape.color(0x4a3522), 0.0, 0.105, 0.095, 0.09, 0.95)
+    m.shade(0.07, 0.085, 0.75)
+    m.ink(shape.color(0x4a3522), shape.MATT, 0.0)
+    m.ball(shape.at(0.008, 0.0, 0.075), 0.034, m.pick(6, 8, 11), 0.3)
+    m.ball(shape.at(-0.022, 0.0, 0.1), 0.02, m.pick(5, 6, 8), 0.35)
+    let (s, c) = std.f32.sin_cos(l.turn)
+    let k = GARDEN_POT * l.size
+    // Leaning turns y towards z; it lies on its rim, the foot a little up.
+    m.place(shape.Frame { move_by: shape.at(l.x - s * 0.06 * l.size, -GARDEN_HIGH + 0.15 * k, l.z - c * 0.06 * l.size), scale: k, turn: l.turn, lean: 1.48 })
+    m.ink(shape.color(0xb8704a), shape.MATT, 0.0)
+    m.lathe([
+        shape.ring(0.0, 0.0), shape.ring(0.1, 0.0), shape.ring(0.15, 0.2), shape.ring(0.172, 0.205), shape.ring(0.175, 0.25), shape.ring(0.15, 0.25),
+        shape.ring(0.13, 0.12),
+    ], m.pick(8, 12, 20), 0.0)
+    m.ink(shape.color(0x4a3522), shape.MATT, 0.0)
+    m.lathe([shape.ring(0.132, 0.12), shape.ring(0.0, 0.15)], m.pick(8, 10, 14), 0.0)
+}
+
+/// A small fallen leaf, seen from above, bent along its middle.
+fn garden_leaf(mut m: shape.Mesh, l: shape.Lying) {
+    let tints: [u32; 3] = [0x7f9440, 0xb99a45, 0xa8682f]
+    if l.way != shape.RIM { m.shade(0.045, 0.026, 0.5) }
+    m.ink(shape.color(tints[(l.odd % 3).to_u64()]), PLANK, 0.0)
+    let half: f32 = 0.044
+    for side in [-1.0f32, 1.0] {
+        let up = shape.at(0.0, 1.0, -0.35 * side).unit()
+        let a = m.corner(shape.at(-half, 0.004, 0.0), up)
+        let b = m.corner(shape.at(half, 0.01, 0.0), up)
+        let c = m.corner(shape.at(half * 0.3, 0.013, side * 0.02), up)
+        let d = m.corner(shape.at(-half * 0.45, 0.011, side * 0.019), up)
+        if side > 0.0 { m.face4(a, d, c, b) } else { m.face4(a, b, c, d) }
+    }
+}
+
+/// Gravel that got out of the court.
+fn garden_stones(mut m: shape.Mesh, mut c: shape.Chance) {
+    let tints: [u32; 4] = [0xb9a78a, 0xa08c72, 0xcabda6, 0x8d8378]
+    m.stain(shape.color(0xb09a78), 0.0, 0.0, 0.08, 0.06, 0.6)
+    for i in 0u32..(1 + (c.next() * 3.9).to_u32()) {
+        let r = 0.007 + c.next() * c.next() * 0.014
+        let x = (c.next() - 0.5) * 0.05
+        let z = (c.next() - 0.5) * 0.05
+        m.stain(shape.color(0), x, z, r * 1.8, r * 1.8, 0.6)
+        m.ink(shape.color(tints[(i % 4).to_u64()]), shape.MATT, 0.0)
+        m.ball(shape.at(x, r * 0.6, z), r, m.pick(5, 7, 9), 0.1)
+    }
 }
 
 fn garden_thing(kind: u32, mut m: shape.Mesh) -> bool {
@@ -193,4 +261,9 @@ vec3 surface(int m, vec3 N, vec3 v) {
   return lit(c * (.55 + .9 * grain(p.xy * 2.1 + p.zx * 1.7)), N, s, a) + c * sunCol * s * .18;
 }
 vec3 spill(vec2 p) { return vec3(0.); }
+float foot(vec2 p) { return beyond(p) - .05; }
+vec4 strew(vec2 p) { // sand and gravel that got over the boards
+  vec4 t = tile(p * 2.7); vec3 k = mix(S(.84, .75, .60), S(.70, .62, .52), t.g) * (.7 + .5 * t.r);
+  return vec4(k, thin(p, foot(p), .3) * (.5 + .5 * t.a) * .9);
+}
 "#

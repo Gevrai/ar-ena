@@ -240,49 +240,52 @@ fn paper_bush(mut m: shape.Mesh, wide: f32, high: f32, color: shape.Color) {
     paper_cut(mut m, outline, shape.flat(0.0, 0.0), 0.8, color)
 }
 
-/// Trees, clouds and pennants evenly around, except where the castle stands.
+/// A little wood here, a cloud there, and most of the margin empty, as somebody cut and glued it; what fell off lies about.
 fn paper_around(a: shape.Arena, mut m: shape.Mesh, foot: f32) {
-    let way = a.around(0.04)
-    let length: f32 = 0.0
-    let spots: Vec<shape.Flat> = Vec.with_capacity(way.len())
-    for s in way {
-        spots.push(full_size(a, s))
+    let kinds: Vec<shape.Kind> = [
+        shape.Kind { what: 0, reach: 0.098, often: 1.6, leads: true }, shape.Kind { what: 3, reach: 0.092, often: 1.4, leads: true },
+        shape.Kind { what: 1, reach: 0.125, often: 0.7, most: 5, leads: true }, shape.Kind { what: 2, reach: 0.11, often: 0.45, most: 3, leads: true },
+        shape.Kind { what: 5, reach: 0.12, often: 0.7, most: 5 }, shape.Kind { what: PAPER_SCRAP, reach: 0.045, often: 0.9 },
+    ]
+    // The castle's end.
+    let taken: Vec<shape.Disc> = []
+    for i in 0u32..6 {
+        taken.push(shape.Disc { x: (i.to_f32() - 2.5) * 0.2, z: -a.long - a.room * 0.5, r: 0.13 })
     }
-    for i in 1..spots.len() {
-        length += std.f32.hypot(spots[i].x - spots[i - 1].x, spots[i].y - spots[i - 1].y)
-    }
-    let n = std.num.clamp((length / m.pick(80, 60, 50).to_f32() * 100.0).to_u32(), 10, 34)
-    let out = (0.031 + a.room * 0.4).min(a.room.max(0.095) - 0.064)
-    let gone: f32 = 0.0
-    let k: u32 = 0
-    let which: u32 = 0
-    for i in 1..spots.len() {
-        let p = spots[i - 1]
-        let q = spots[i]
-        let piece = std.f32.hypot(q.x - p.x, q.y - p.y)
-        while k < n && gone + piece >= (k.to_f32() + 0.5) / n.to_f32() * length {
-            let t = ((k.to_f32() + 0.5) / n.to_f32() * length - gone) / piece.max(0.000_001)
-            let s = way[i - 1]
-            let u = way[i]
-            let nx = s.ux + (u.ux - s.ux) * t
-            let nz = s.uz + (u.uz - s.uz) * t
-            let x = p.x + (q.x - p.x) * t
-            let z = p.y + (q.y - p.y) * t
-            k += 1
-            // The castle's end.
-            if nz < -0.85 && x.abs() < 0.62 { continue }
-            // Along the sides, turned a little towards one end or the other, as far as there is room.
-            let swing = if nx.abs() > 0.9 { std.f32.clamp((out - 0.035) * 6.0, 0.0, 0.6) } else { 0.0 }
-            let way_z = if which % 2 == 0 { swing } else { -swing }
-            paper_spot(mut m, which, x + nx * out, z + nz * out, nx, nz + way_z, foot)
-            which += 1
+    for l in a.scatter(shape.Scatter { seed: 5, room: a.room.max(0.095) - 0.012, most: 4 }, kinds, taken) {
+        if l.what == PAPER_SCRAP {
+            m.place(shape.Frame { move_by: shape.at(l.x, foot + 0.002, l.z), turn: l.turn, scale: l.size })
+            paper_scraps(mut m, l.odd)
+            m.place_back()
+            continue
         }
-        gone += piece
+        // They face outwards, more or less.
+        let turn = std.f32.atan2(l.edge.ux, l.edge.uz) + (l.odd % 100).to_f32() * 0.013 - 0.65
+        let (nx, nz) = std.f32.sin_cos(turn)
+        paper_spot(mut m, l.what, l.size.min(1.0), l.x, l.z, nx, nz, foot)
     }
 }
 
-fn paper_spot(mut m: shape.Mesh, which: u32, x: f32, z: f32, nx: f32, nz: f32, foot: f32) {
-    let size = 0.88 + 0.08 * ((which * 7) % 3).to_f32()
+const PAPER_SCRAP: u32 = 9
+
+/// Two or three cuttings of card that lie flat, one corner up.
+fn paper_scraps(mut m: shape.Mesh, odd: u32) {
+    let tints = [PAPER_ROOF, PAPER_LEAF, PAPER_WHITE, PAPER_SUN, PAPER_BLUE]
+    for i in 0u32..(1 + odd % 3) {
+        let (s, c) = std.f32.sin_cos(shape.hash(odd, i, 3) * std.f32.TAU)
+        let long = 0.014 + shape.hash(odd, i, 4) * 0.016
+        let wide = long * (0.35 + shape.hash(odd, i, 5) * 0.5)
+        let x = (shape.hash(odd, i, 6) - 0.5) * 0.05
+        let z = (shape.hash(odd, i, 7) - 0.5) * 0.05
+        let up = 0.002 + 0.003 * i.to_f32()
+        m.ink(tints[((odd + i) % 5).to_u64()], PAPER_CARD, 0.0)
+        m.leaf(shape.at(x - c * long, up, z - s * long), shape.at(x + s * wide, up + 0.003, z - c * wide), shape.at(x + c * long, up + 0.011, z + s * long),
+            shape.at(x - s * wide * 0.4, up, z + c * wide * 0.4))
+    }
+}
+
+/// `which` of the things of card stands there.
+fn paper_spot(mut m: shape.Mesh, which: u32, size: f32, x: f32, z: f32, nx: f32, nz: f32, foot: f32) {
     match which % 6 {
         0 | 3 => {
             for side in [-1.0f32, 1.0] {
@@ -430,5 +433,12 @@ vec3 surface(int m, vec3 N, vec3 v) {
   vec3 q = reflect(-v, N);
   return lit(c * (.9 + .2 * t.g), N, s, 1.) + c * (sunCol * .25 + .06) + (window(q) * .35 + fres(N, v) * .2) * sunCol * S(1., .9, .6);
 }
-vec3 spill(vec2 p) { return S(1., .66, .34) * .1 * dark * exp(-max(0., edge(p) - .3) * 3.5); }
+vec3 spill(vec2 p) { return vec3(0.); }
+float foot(vec2 p) { return outside(p, full.xy + full.w, .05); }
+vec4 strew(vec2 p) { // snippets that fell off the book, a few and far between
+  float d = foot(p); vec2 q = p * 9., g = floor(q); float h = fleck(g), an = fleck(g + 4.) * 6.3;
+  if (d < .015 || h > .2 * smoothstep(.34, .02, d) * smoothstep(.4, .6, bumps(p * .16 + .37).r + .04)) return vec4(0.);
+  q = mat2(cos(an), sin(an), -sin(an), cos(an)) * (q - g - .5); float s = max(abs(q.x + q.y * .5) - .1 - .1 * fleck(g + 2.), abs(q.y) - .08 - .06 * fleck(g + 8.)), t = fleck(g + 6.);
+  return vec4(t < .3 ? S(.80, .26, .20) : t < .5 ? S(.30, .56, .28) : t < .65 ? S(.26, .47, .70) : S(.93, .90, .84), smoothstep(.05, -.03, s));
+}
 "#

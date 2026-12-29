@@ -91,7 +91,27 @@ const draw = (now, t) => {
   if (level) { look.level = +level; look.fixed = true; } else if (!args.get('level')) look.fixed = false;
   look.arena(long, value('corner'));
   look.draw(proj, view, value('strength'), half, g, 0, now, args.has('aim') ? [0.6, -0.8] : null, { things: box, n: things(t), walls: value('walls'), dark: value('dark'), phones: args.has('phones') ? phones : null, hand: args.has('hand') ? inHand(view, tanY, half, +args.get('hand')) : null });
+  if (wood) lay(proj, view);
   document.body.classList.toggle('dark', value('dark') > 0.5); document.body.classList.toggle('white', ['wood', 'garden'].includes(theme));
+};
+
+// `table=1`: a computed wooden table lies under the picture, with the same camera, to see how an arena sits on a real one.
+const wood = args.has('table') && document.createElement('canvas');
+if (wood) {
+  const n = wood.width = wood.height = 1024, c = wood.getContext('2d'), px = c.createImageData(n, n), odd = (x, y) => { const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return v - Math.floor(v); };
+  const noise = (x, y) => { const i = Math.floor(x), j = Math.floor(y), s = v => v * v * (3 - 2 * v), u = s(x - i), v = s(y - j); return (odd(i, j) * (1 - u) + odd(i + 1, j) * u) * (1 - v) + (odd(i, j + 1) * (1 - u) + odd(i + 1, j + 1) * u) * v; };
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const row = Math.floor(y / 171), own = odd(row, 7), ring = noise(x / 260 + row * 9, y / 26), fine = noise(x / 40, y / 1.6 + row), k = (0.8 + 0.18 * own + 0.2 * Math.sin((ring * 5 + y / 60) * 6.28) * 0.35 + 0.16 * (fine - 0.5) + 0.12 * (noise(x / 300, y / 200) - 0.5)) * (y % 171 < 2 ? 0.55 : 1);
+    px.data.set([176 * k, 128 * k, 84 * k, 255], (y * n + x) * 4);
+  }
+  c.putImageData(px, 0, 0);
+  wood.style.cssText = 'position:fixed;left:0;top:0;width:1024px;height:1024px;transform-origin:0 0';
+  document.body.prepend(wood);
+}
+const lay = (proj, view) => { // from a dot of the table, 1.6 m wide, to a dot of the page
+  const s = 1.6 / 1024, w = innerWidth / 2, h = innerHeight / 2;
+  wood.style.transform = `matrix3d(${mul(new Float32Array([w, 0, 0, 0, 0, -h, 0, 0, 0, 0, 0, 0, w, h, 0, 1]), mul(mul(proj, view), new Float32Array([s, 0, 0, 0, 0, 0, s, 0, 0, 0, 0, 0, -0.8, 0, -0.8, 1]))).reduce((a, v, i) => a + (i ? ',' : '') + (i === 10 ? 1 : v.toFixed(7)), '')})`;
+  wood.style.filter = `brightness(${1 - 0.8 * value('dark')})`;
 };
 
 const fingers = new Map();

@@ -3,7 +3,7 @@
 import { PATTERN_GLSL } from './skins.js';
 
 const LIGHT = `
-  uniform vec3 eye, sunDir, sunCol, skyCol, gndCol; uniform vec3 arena; uniform vec4 hot; uniform float time, dark, high, strength; uniform mat3 frame;
+  uniform vec3 eye, sunDir, sunCol, skyCol, gndCol; uniform vec3 arena; uniform vec4 hot; uniform vec4 full; uniform float time, dark, high, strength; uniform mat3 frame;
   uniform sampler2D noiseT, tileT;
   vec3 S(vec3 c) { return pow(c, vec3(2.2)); }
   vec3 S(float r, float g, float b) { return S(vec3(r, g, b)); }
@@ -44,7 +44,20 @@ const LIGHT = `
     return p.y > -.02 ? 1. : mix(1., smoothstep(-.05, .05, edge(p.xz - sunDir.xz / sunDir.y * p.y)), step(.02, away));
   }
   #endif
-  vec3 lit(vec3 c, vec3 n, float s, float a) { return c * (sunCol * max(0., dot(n, sunDir)) * s + mix(gndCol, skyCol, n.y * .5 + .5) * a); }
+  // In a dark room the table and what lies on it are as dark as the room; only the platform keeps its light, for playing.
+  float dusk() {
+    #if defined(FLOOR) || defined(BALL)
+    return 1.;
+    #else
+    #if LEVEL > 0 || defined(TABLE)
+    float d = edge(p.xz);
+    #else
+    float d = away;
+    #endif
+    return 1. - dark * smoothstep(0., .07, -p.y) * mix(.45, .74, smoothstep(0., .22, d));
+    #endif
+  }
+  vec3 lit(vec3 c, vec3 n, float s, float a) { return c * dusk() * (sunCol * max(0., dot(n, sunDir)) * s + mix(gndCol, skyCol, n.y * .5 + .5) * a); }
   // A window with soft edges, as seen in something shiny. frame: across, up and towards it.
   float window(vec3 r) {
     #if defined(FLOOR) && LEVEL == 0
@@ -114,6 +127,22 @@ const NUMBER = '([\\d.]+)', PLAIN = new RegExp(`\\bS\\(${[NUMBER, NUMBER, NUMBER
 const ready = own => own.replace(PLAIN, (_, ...c) => `vec3(${c.slice(0, 3).map(v => (v ** 2.2).toFixed(5))})`);
 const theirs = (own, from) => `${from} vec3 c; float e, A = 1., add = 0.;
   ${LIGHT}
+  // Beyond the edge of a box with round corners: outside(p, full.xy + full.w, .1) is a plate that fills the free table.
+  float outside(vec2 p, vec2 h, float c) { vec2 d = abs(p) - h + c; return length(max(d, 0.)) + min(max(d.x, d.y), 0.) - c; }
+  // From the arena at its full size, where things lie that don't go with it.
+  float beyond(vec2 p) { return outside(p, full.xy, full.z); }
+  // Dust or crumbs that thin out over far, 0 to 1: d is how far away it is from where they come from. In some places they
+  // reach far and in others hardly at all; near by nearly closed, then single grains.
+  float thin(vec2 p, float d, float far) {
+    float some = smoothstep(.36, .66, bumps(p * .16 + .37).r), k = clamp(1. - max(d, 0.) / (far * (.06 + some)), 0., 1.);
+    vec2 q = p * 80., g = floor(q); vec3 h = fract(sin(vec3(dot(g, vec2(127.1, 311.7)), dot(g, vec2(269.5, 183.3)), dot(g, vec2(419.2, 371.9)))) * 43758.5453);
+    float r = .25 + .4 * h.z, one = smoothstep(r + .25, r - .1, length(q - g - .5 - (h.xy - .5) * .5)) * step(fract(h.x * 7. + h.y), k * .9);
+    return max(one, k * k * .6 * smoothstep(.3, .6, bumps(p * .83 + .11).g)) * (.12 + .88 * some);
+  }
+  #ifdef TABLE
+  ${/\bfloat foot\(vec2/.test(own) ? 'float foot(vec2 p);' : 'float foot(vec2 p) { return edge(p); }'}
+  ${/\bvec4 strew\(vec2/.test(own) ? '' : 'vec4 strew(vec2 p) { return vec4(0.); }'}
+  #endif
   // How much of the sky a place sees: less at the foot of the platform and of what stands on it.
   float open(vec3 p) {
     float near = hot.w * fade(max(0., length(p.xz - hot.xy) - hot.z) * 12.);
@@ -126,7 +155,7 @@ const theirs = (own, from) => `${from} vec3 c; float e, A = 1., add = 0.;
     float d = away;
     #endif
     #ifdef TABLE // no sharp edge at the platform's foot, which would show its steps in so small a picture
-    return 1. - .6 * exp(-max(d, 0.) * 7.) * smoothstep(.02, .1, -p.y) * smoothstep(-.025, .01, d);
+    d = foot(p.xz); return 1. - smoothstep(.02, .1, -p.y) * smoothstep(-.025, .01, d) * (.42 * exp(-max(d, 0.) * 7.) + .4 * exp(-max(d, 0.) * 32.));
     #endif
     #if LEVEL == 0
     return 1. - max(0., n.y) * .6 * fade(max(d, 0.) * 7.) * smoothstep(.02, .1, -p.y) * step(-.01, d);
@@ -190,7 +219,19 @@ export const tablePaintFs = own => `#define TABLE
   void main() {
     p = vec3((gl_FragCoord.xy / size * 2. - 1.) * ext, .002 - high).xzy;
     float s = sun(p, n), a = open(p), f = 1. - smoothstep(.35, LEVEL > 0 ? .85 : .65, edge(p.xz)), sh = 1. - mix(1., s, mix(.55, .3, dark)) * mix(1., a, .95);
-    o = vec4(done(spill(p.xz)) * f, sh * f);
+    vec4 k = strew(p.xz); k.a *= f;
+    o = vec4(done(spill(p.xz)) * f + done(lit(k.rgb, n, s, a)) * k.a, 1. - (1. - sh * f) * (1. - k.a));
+  }`;
+// Dust and the shadows of what touches the table (Mesh.stain), painted onto that picture.
+export const STAIN_VS = `${PLACE} uniform vec2 ext; out vec2 at; out vec4 tint; flat out float much;
+  void main() { at = place().xz; much = off.w; tint = vec4(pow(col.rgb, vec3(2.2)), col.a); gl_Position = vec4(at / ext, 0., 1.); }`;
+export const stainFs = own => `#define TABLE
+  in vec2 at; in vec4 tint; flat in float much; out vec4 o; vec3 p; const vec4 owner = vec4(1.); const vec3 l = vec3(0.), n = vec3(0., 1., 0.);
+  ${theirs(own, '')}
+  void main() {
+    p = vec3(at, .002 - high).xzy; e = tint.a; float k = e * e * (3. - 2. * e);
+    if (tint.r + tint.g + tint.b > 0.) { vec4 b = bumps(p.xz * .9 + .4); k = smoothstep(.3, .75, k + (b.g - .5) * .9) * smoothstep(.62 - .6 * e, .85 - .5 * e, b.a); }
+    k *= much; o = vec4(done(lit(tint.rgb, n, sun(p, n), open(p))) * k, k);
   }`;
 export const TABLE_FS = 'in vec3 p, n, l; in vec2 at; uniform sampler2D floorT; uniform mediump float strength; out mediump vec4 o; void main() { o = texture(floorT, at) * strength; }';
 

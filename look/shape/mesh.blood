@@ -33,6 +33,8 @@ pub const OWNED: u32 = 7
 pub const OWN: u32 = 8
 /// Its colour and white by turns, along the edge of the arena.
 pub const STRIPES: u32 = 31
+/// Painted onto the table: `Mesh.stain`. Only in the table's part.
+pub const STAIN: u32 = 30
 /// Added to a material: corners beyond the edge of the box are drawn back to it.
 pub const HELD: u32 = 32
 /// Added to a material: the height counts from the platform and not from the thing's middle.
@@ -75,6 +77,8 @@ pub struct Mesh {
     pub extra: f32 = 0.0
     pub part: u64 = 1
     frame: Placed
+    /// Free shapes hang on this place of the edge, or on none.
+    hung: Spot
 }
 
 pub fn Mesh.new(detail: u32) -> Mesh {
@@ -84,6 +88,7 @@ pub fn Mesh.new(detail: u32) -> Mesh {
         parts: [Vec.new<u16>(), Vec.with_capacity<u16>(16_384), Vec.new<u16>()],
         effects: [],
         frame: Frame {}.worked_out(),
+        hung: Spot {},
     }
 }
 
@@ -100,9 +105,12 @@ pub fn Mesh.ink(mut m: Mesh, color: Color, material: u32, extra: f32) {
 }
 
 /// Free shapes that follow are placed like this. Not added to the frame before.
-pub fn Mesh.place(mut m: Mesh, f: Frame) { m.frame = f.worked_out() }
+pub fn Mesh.place(mut m: Mesh, f: Frame) {
+    m.frame = f.worked_out()
+    m.hung = Spot {}
+}
 
-pub fn Mesh.place_back(mut m: Mesh) { m.frame = Frame {}.worked_out() }
+pub fn Mesh.place_back(mut m: Mesh) { m.place(Frame {}) }
 
 pub fn Mesh.count(m: Mesh) -> u64 { m.corners.len() / CORNER }
 
@@ -148,7 +156,7 @@ pub fn Mesh.spot(mut m: Mesh, s: Spot, normal: Point) -> u16 {
 /// A free corner.
 pub fn Mesh.corner(mut m: Mesh, p: Point, normal: Point) -> u16 {
     let f = m.frame
-    m.spot(Spot { off: f.placed(p) }, f.turned(normal))
+    m.spot(Spot { off: f.placed(p), ..m.hung }, f.turned(normal))
 }
 
 /// A triangle, counterclockwise from outside.

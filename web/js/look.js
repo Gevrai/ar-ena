@@ -83,9 +83,9 @@ const sphere = (S, T) => {
 const square = n => ({ corners: new Float32Array(Array.from({ length: n * n }, (_, i) => [0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1].map((v, k) => ((k % 2 ? i / n | 0 : i % n) + v) / n * 2 - 1)).flat()) });
 const beyond = (x, z, hx, hz, c) => { const a = Math.abs(x) - hx + c, b = Math.abs(z) - hz + c; return (a > 0 && b > 0 ? Math.hypot(a, b) : Math.max(a, b)) - c; };
 
-const FLOOR = 8; // the floor's material, a theme's first own one
+const FLOOR = 8, STAIN = 30; // materials: the floor's, a theme's first own one; what is painted onto the table
 const PROGRAMS = { // corners, dots, whether a theme's, more
-  scene: [glsl.SCENE_VS, glsl.sceneFs, true], floor: [glsl.PAINTED_VS, glsl.floorFs, true], paint: [glsl.COVER_VS, glsl.paintFs, true], tablePaint: [glsl.COVER_VS, glsl.tablePaintFs, true],
+  scene: [glsl.SCENE_VS, glsl.sceneFs, true], floor: [glsl.PAINTED_VS, glsl.floorFs, true], paint: [glsl.COVER_VS, glsl.paintFs, true], tablePaint: [glsl.COVER_VS, glsl.tablePaintFs, true], stain: [glsl.STAIN_VS, glsl.stainFs, true],
   table: [glsl.PAINTED_VS, glsl.TABLE_FS], ball: [glsl.BALL_VS, glsl.BALL_FS], mirror: [glsl.BALL_VS, glsl.BALL_FS, false, '\n#define MIRROR'], mark: [glsl.MARK_VS, glsl.MARK_FS],
   wall: [glsl.WALL_VS, glsl.WALL_FS], shade: [glsl.SHADOW_VS, glsl.SHADOW_FS], shadeBall: [glsl.SHADOW_BALL_VS, glsl.SHADOW_FS] };
 
@@ -203,7 +203,7 @@ export class Look {
     gl.vertexAttribPointer(0, 4, gl.SHORT, true, CORNER, 0); gl.vertexAttribPointer(1, 4, gl.SHORT, true, CORNER, 8);
     gl.vertexAttribPointer(2, 3, gl.BYTE, true, CORNER, 16); gl.vertexAttribIPointer(3, 1, gl.UNSIGNED_BYTE, CORNER, 19); gl.vertexAttribPointer(4, 4, gl.UNSIGNED_BYTE, true, CORNER, 20);
     gl.bindVertexArray(null);
-    return { vao, corners, indices, table: [0, m.parts[0]], whole: [m.parts[0], m.parts[1]], solid: m.solid, clear: m.clear, effects: m.effects };
+    return { vao, corners, indices, table: (m.table.find(([k]) => k !== STAIN) || [0, 0, 0]).slice(1), stains: (m.table.find(([k]) => k === STAIN) || [0, 0, 0]).slice(1), whole: [m.parts[0], m.parts[1]], solid: m.solid, clear: m.clear, effects: m.effects };
   }
   dropMesh(m) { const gl = this.gl; gl.deleteVertexArray(m.vao); gl.deleteBuffer(m.corners); gl.deleteBuffer(m.indices); }
 
@@ -250,7 +250,7 @@ export class Look {
   // All of a level. True when all are there: all are begun at once; without the browser's help they are looked at one
   // in each frame.
   programsOf(o, level) {
-    const need = [['paint', level, o.theme], ['tablePaint', level, o.theme], ['table'], ['ball', level]];
+    const need = [['paint', level, o.theme], ['tablePaint', level, o.theme], ['stain', level, o.theme], ['table'], ['ball', level]];
     if (level) need.push(['shade'], ['shadeBall']);
     if (level === 2 && o.theme.about.numbers[1] > 0) need.push(['mirror', 2]);
     const all = [o.arena, ...Object.values(o.things)].flatMap(m => (m ? [...m.solid, ...m.clear] : [])).map(([material]) => this.made(o, material, level));
@@ -695,15 +695,17 @@ export class Look {
     if (floor.open) { const p = this.program('paint', level, theme); floor.paint(pieces, () => this.cover(p, { ...floor.back.values, size: [floor.back.w, floor.back.h], tileT: o.tile, noiseT })); }
     const stay = this.standing.filter(t => STAYS.includes(t.kind) && o.things[t.kind]).map(t => ({ ...t, mesh: o.things[t.kind] }));
     if (o.drifts === undefined) o.drifts = /\btime\b/.test(shader.slice(shader.indexOf('vec3 spill')));
-    const other = [shape, level, Math.round(V.dark * 40), o.drifts && level ? Math.floor(V.time * 10) : 0, ...stay.map(t => [t.kind, t.x, t.y, t.z, t.hx, t.hy, t.hz, t.turn].map(v => Math.round(v * 50)))].join();
+    const from = o.made, full = [1, from.long, from.corner, from.room], other = [shape, level, full, Math.round(V.dark * 40), o.drifts && level ? Math.floor(V.time * 10) : 0, ...stay.map(t => [t.kind, t.x, t.y, t.z, t.hx, t.hy, t.hz, t.turn].map(v => Math.round(v * 50)))].join();
     const wide = TABLES[detail], reach = v => v + REACH[detail];
-    table.want(other, wide, Math.min(LONGEST, Math.round(wide * reach(long) / reach(1) / PIECE) * PIECE), { was, ext: [reach(hx), reach(hz)], arena: V.arena, dark: V.dark, time: V.time, stay });
+    table.want(other, wide, Math.min(LONGEST, Math.round(wide * reach(long) / reach(1) / PIECE) * PIECE), { was, ext: [reach(hx), reach(hz)], arena: V.arena, full, dark: V.dark, time: V.time, stay });
     if (!table.open) return;
     const { values, w, h } = table.back, [x, z, c] = values.arena;
     this.lights(numbers);
     if (level) this.shadows(SHADOWS[level], o.arena, { x: 0, y: 0, z: 0, hx: x, hy: 0, hz: z, corner: c, turn: 0, grow: 1 }, values.stay, false);
-    const p = this.program('tablePaint', level, theme);
-    table.paint(pieces, () => this.cover(p, { ...values, size: [w, h], high: numbers[0], tileT: o.tile, noiseT }));
+    const { gl } = this, p = this.program('tablePaint', level, theme), q = this.program('stain', level, theme), own = { ...values, size: [w, h], high: numbers[0], tileT: o.tile, noiseT };
+    const ground = { x: 0, y: 0, z: 0, hx: x, hy: 0, hz: z, corner: c, turn: 0, grow: 1 };
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    table.paint(pieces, () => { gl.disable(gl.BLEND); this.cover(p, own); if (o.arena.stains[1]) { gl.enable(gl.BLEND); this.use(q, own); this.part(q, o.arena, ground, o.arena.stains); } });
   }
   cover(p, values) { const { gl } = this; this.use(p, values); gl.bindVertexArray(this.nothing); gl.drawArrays(gl.TRIANGLES, 0, 3); }
 

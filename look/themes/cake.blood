@@ -67,9 +67,7 @@ fn cake_arena(a: shape.Arena, mut m: shape.Mesh) {
 }
 
 /// Where a station is while the arena is at its full size.
-fn full_size(a: shape.Arena, s: shape.Station) -> shape.Flat {
-    shape.flat(s.fx * (1.0 - a.corner) + s.ux * a.corner, s.fz * (a.long - a.corner) + s.uz * a.corner)
-}
+fn full_size(a: shape.Arena, s: shape.Station) -> shape.Flat { a.full(s) }
 
 fn apart(p: shape.Flat, q: shape.Flat) -> bool { std.f32.hypot(p.x - q.x, p.y - q.y) > 0.000_1 }
 
@@ -117,36 +115,64 @@ fn plate(a: shape.Arena, mut m: shape.Mesh) {
         shape.Block { low: -0.19, high: -0.18, bevel: 0.004, side: white })
 }
 
-/// Candles and cherries by turns, each on a swirl of cream, evenly around the cake.
+const CAKE_CANDLE: u32 = 0
+const CAKE_CHERRY: u32 = 1
+const CAKE_LOOSE: u32 = 2
+const CAKE_CRUMB: u32 = 3
+const CAKE_FORK: u32 = 4
+
+/// On the plate, as after the first guests: some swirls of cream with a candle or a cherry, crumbs, a cherry that rolled
+/// off, a fork.
 fn trimmings(a: shape.Arena, mut m: shape.Mesh) {
-    let wide = ((a.room - 0.035) * 0.5).min(0.085)
-    if wide < 0.02 { return }
-    let far = 0.008 + wide + (a.room - 0.035 - wide * 2.0).max(0.0) * 0.5
-    let way = a.around(0.04)
-    let spots: Vec<shape.Flat> = Vec.with_capacity(way.len())
-    for s in way {
-        spots.push(shape.flat(s.fx * (1.0 - a.corner) + s.ux * (a.corner + far),
-            s.fz * (a.long - a.corner) + s.uz * (a.corner + far)))
-    }
-    let length: f32 = 0.0
-    for i in 1..spots.len() {
-        length += std.f32.hypot(spots[i].x - spots[i - 1].x, spots[i].y - spots[i - 1].y)
-    }
-    let n = std.num.clamp((length / 0.5).to_u32(), 8, 16) / 2 * 2
-    let gone: f32 = 0.0
-    let k: u32 = 0
-    for i in 1..spots.len() {
-        let p = spots[i - 1]
-        let q = spots[i]
-        let piece = std.f32.hypot(q.x - p.x, q.y - p.y)
-        while k < n && gone + piece >= (k.to_f32() + 0.5) / n.to_f32() * length {
-            let t = ((k.to_f32() + 0.5) / n.to_f32() * length - gone) / piece.max(0.000_001)
-            let foot = shape.at(p.x + (q.x - p.x) * t, -0.181, p.y + (q.y - p.y) * t)
-            swirl(mut m, foot, wide, k.to_f32())
-            if k % 2 == 0 { candle(mut m, foot, wide / 0.085, k / 2) } else { cherry(mut m, foot, wide / 0.085) }
-            k += 1
+    let kinds: Vec<shape.Kind> = [
+        shape.Kind { what: CAKE_CANDLE, reach: 0.082, often: 2.4, leads: true },
+        shape.Kind { what: CAKE_CHERRY, reach: 0.078, often: 0.9, leads: true },
+        shape.Kind { what: CAKE_LOOSE, reach: 0.045, often: 0.7, most: 5 },
+        shape.Kind { what: CAKE_CRUMB, reach: 0.034, often: 1.6, leads: true, under: 0.4 },
+        shape.Kind { what: CAKE_FORK, reach: 0.115, often: 0.6, most: 1, leads: true },
+    ]
+    for l in a.scatter(shape.Scatter { seed: 19, from: 0.004, room: a.room - 0.03, most: 5, round: true }, kinds, []) {
+        let foot = shape.at(l.x, -0.181, l.z)
+        let size = l.size.min(1.05)
+        match l.what {
+            CAKE_CANDLE => {
+                swirl(mut m, foot, 0.078 * size, l.turn)
+                candle(mut m, foot, size, l.odd)
+            }
+            CAKE_CHERRY => {
+                swirl(mut m, foot, 0.074 * size, l.turn)
+                cherry(mut m, foot, size)
+            }
+            CAKE_LOOSE => cherry(mut m, shape.at(l.x, -0.181 - 0.07 * size, l.z), size),
+            CAKE_FORK => {
+                m.place(shape.Frame { move_by: foot, turn: l.turn, scale: l.size })
+                cake_fork(mut m)
+            }
+            _ => {
+                m.place(shape.Frame { move_by: foot, turn: l.turn, scale: l.size })
+                cake_crumbs(mut m, l.odd)
+            }
         }
-        gone += piece
+        m.place_back()
+    }
+}
+
+fn cake_crumbs(mut m: shape.Mesh, odd: u32) {
+    for i in 0u32..(2 + odd % 4) {
+        let r = 0.005 + shape.hash(odd, i, 71) * shape.hash(odd, i, 72) * 0.016
+        m.ink(shape.color(if i % 4 == 3 { 0xf2b6c4 } else if i % 2 == 0 { 0xd9a860 } else { 0xe8c684 }), shape.MATT, 0.0)
+        m.ball(shape.at((shape.hash(odd, i, 73) - 0.5) * 0.055, r * 0.6, (shape.hash(odd, i, 74) - 0.5) * 0.055), r, m.pick(5, 6, 8), 0.3)
+    }
+}
+
+/// A small fork that lies flat.
+fn cake_fork(mut m: shape.Mesh) {
+    let sides = m.pick(3, 5, 7)
+    m.ink(shape.color(0xc9ccd2), shape.GLOSS, 0.0)
+    m.tube([shape.at(-0.11, 0.007, 0.0), shape.at(0.03, 0.009, 0.0)], 0.0065, 0.004, sides)
+    m.tube([shape.at(0.03, 0.009, 0.0), shape.at(0.06, 0.007, 0.0)], 0.005, 0.012, sides)
+    for z in [-0.011f32, 0.0, 0.011] {
+        m.tube([shape.at(0.056, 0.007, z), shape.at(0.108, 0.009, z)], 0.0035, 0.0018, 3)
     }
 }
 
@@ -290,5 +316,7 @@ vec3 surface(int m, vec3 N, vec3 v) {
   if (m == 11) { float t = fract(atan(N.x, N.z) / 6.2832 + p.y * 24.); return lit(mix(c, vec3(.92), smoothstep(.45, .52, t) * smoothstep(1., .93, t)), N, s, mix(a, 1., .5)) + window(q) * .3 * sunCol; }
   return lit(c, N, s, a) + (window(q) * .3 + fres(N, v) * .2) * sunCol * mix(1., .6, dark);
 }
-vec3 spill(vec2 p) { return S(1., .62, .26) * .16 * dark * exp(-max(0., edge(p) - .25) * 3.5); }
+vec3 spill(vec2 p) { return S(1., .62, .26) * .05 * dark * exp(-max(0., edge(p) - .25) * 3.5); }
+float foot(vec2 p) { return beyond(p) - full.w; }
+vec4 strew(vec2 p) { return vec4(mix(S(.80, .60, .36), S(.92, .80, .62), tile(p * 1.3).g), thin(p, foot(p), .2) * .85); } // crumbs
 "#
