@@ -317,7 +317,8 @@ Three parts are built side by side. What stands here is fixed; whoever needs it 
 `rounds` is 0 where every player has a turn. The page and the room show and allow what stands there and name no minigame
 themselves, except in the one page module that a minigame may have.
 - **Ball size** belongs to the minigame, as a share of `BALL`, smaller with many players. The page takes it from `gm_view` 5.
-- **Controls**: `stick`, `dash`, `jump`, and `throw`: hold to charge, let go to throw. The value 4 in the buttons of `gm_input` is
+- **Controls**: `stick`, `dash`, `jump`, `throw`: hold to charge, let go to throw, and `hit`: one press whose moment counts,
+  sent like a dash (the value 1), so no minigame has both. The value 4 in the buttons of `gm_input` is
   "charging".
 - **The phone's place**: `gm_phone(h, slot: u32, x, y, z, ax, ay, az: f32) -> u32`, in arena units, `a` the direction it looks
   in. The page sends it with the inputs, about 10 times a second, in every minigame. `gm_phones(h, out: [f32]) -> u32` gives
