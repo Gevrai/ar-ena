@@ -347,10 +347,11 @@ Its progress runs from 0 to 1 (a fuse, time held). Themes may draw them their ow
 ### The drawing (`web/js/look.js`)
 Calls and themes: `look/README.md`. For the module of a minigame (`web/js/modes/<key>.js`, its places are in `list.js`):
 - `mark(x, y, z, size, colour, alpha, kind, param)`, in the arena's unit. Flat on the floor: 0 shadow, 1 ring (param: its inner
-  edge), 2 clock (param: the share left), 3 disc. Facing the camera: 4 glow, 5 spark, 7 puff, 9 flame, 10 dot, 11 clock.
+  edge), 2 clock (param: the share left), 3 disc. Facing the camera: 4 glow, 5 spark, 7 puff, 9 flame, 10 dot, 11 clock, 12 dot with a dark edge.
 - `scene` (`table.js`): `things` with `kind state x y z hx hy hz owner progress corner extra`, `balls`, `shape`, `now`, `me`, `floor(x, z)`,
   `g` (the view), `names`, `colors`, `teams` (a team per slot, or null), `eye` (this phone's place).
-- **Throwing** is drawn for every minigame with `throw` (`hold` and `fence` in `look.js`): the ball in hand with its charge, the
+- **Throwing** is drawn for every minigame with `throw` (`hold` and `fence` in `look.js`): the ball in hand with its power and the dotted
+  line as `gm_hand` gives them (game/README.md, "Throwing"), the
   striped line, near it a red wall, and too close a red flash. The closed ring is the core's thing 5. The button is there while
   the view's value 7 of the own slot says there is a ball to throw.
 - **Steering by phone** (`steers` in a module, Goals): the phone's place goes with every picture, in units of so many metres
@@ -366,8 +367,8 @@ Differences from version 1; another version is refused with `version`, and the p
 - Wishes: `mode`, `option`, `length_cm`, `width_cm` (12 to 150, the length at most 3 times the width; the side named counts, the
   other follows), `corners` (0.1 to 1), `team`, and `own_size: true`: back to the minigame's own shape. The room tells all of
   them but `team`. `own_size` holds until the host sets a side or the corners; then the size stays with every minigame.
-- Input: 16 bytes, or 40 with the phone's place (six f32: place and direction in the arena's unit), about 10 times a second.
-  The one that lets go of a throw always has it. The others' places come in the states (`gm_save`).
+- Input: 16 bytes, or 40 with the phone's place (six f32: place and direction in the arena's unit), about 10 times a second; in a
+  minigame that throws 56, with four f32 more for how the phone is held (`gm_hold`). The one that lets go of a throw always has them. The others' places come in the states (`gm_save`).
 
 ## Game night and teams (built 2026-12-29)
 In `room/night.blood` and `room/teams.blood`; the server and the host's phone have it through `room/`.

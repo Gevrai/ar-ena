@@ -301,9 +301,16 @@ Goals, first step: accepted by the first `check`; the linter objected to true/fa
 17933 lines of Blood and 6251 of tests, against 7434 lines of JavaScript in the page. Gzipped: game 106 kB, room 217 kB (holds the
 game as well; loaded only by a phone that hosts), look 53 kB, sound 19 kB.
 
+<<<<<<< HEAD
 ## 2026-12-29: marbles (Opus 5.6)
 330 lines of Blood and 33 of tests in `look/marbles`: 16 kinds, painted once into 128 x 128 dots each (all in 0.4 s in Node on this
 machine, one after the other, in the worker). 4.3 kB more to download in look.wasm, 3.5 kB in the page.
 - Refused: a function as the default of a field, a closure that captures and is stored, `println`. One more round each.
 - `@overflow(wrap)` on the noise saved only 0.2 kB; the list of kinds with its defaults written out is the largest piece (3.8 kB
   before packing).
+=======
+## 2026-12-29: theme Schoolyard (Sonnet 5.6)
+473 lines, 6.6 kB more to download, about 9,000 triangles of the arena at most (13,400 corners), about 25 minutes of work.
+Refused once: a method that only another branch had yet. Its winding test found faces turned around in a lying stick's end
+and in a star-shaped rim.
+>>>>>>> next-core

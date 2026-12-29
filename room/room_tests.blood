@@ -111,7 +111,7 @@ priv fn input(number: u32, x: f32 = 0.0, z: f32 = 0.0, held: u8 = 0, dashes: u8 
 }
 
 /// An input with the place of the phone.
-priv fn placed(number: u32, numbers: [f32; 6]) -> Vec<u8> {
+priv fn placed(number: u32, numbers: [f32]) -> Vec<u8> {
     let m = input(number)
     for v in numbers {
         for k in 0u32..4 {
@@ -656,14 +656,19 @@ test "during a round the minigame stays; a new size counts from the next one on"
 test "the places of the phones are in the game's state and are forgotten after two seconds" {
     let (t, _) = full_table(2)
     let slot = welcome_of(t, 2).slot.to_u64()
-    t.hub.receive(2, placed(1, [1.5, 2.0, -3.0, 0.0, -1.0, 0.0]))
+    t.hub.receive(2, placed(1, [1.5f32, 2.0, -3.0, 0.0, -1.0, 0.0][..]))
     run(mut t, 6)
     assert t.hub.rooms[0].game.phones[slot].is_known() && t.hub.rooms[0].game.phones[slot].x == 1.5
     // Inputs without a place change nothing about it, and a place that can't be true neither.
     t.hub.receive(2, input(2))
-    t.hub.receive(2, placed(3, [500.0, 2.0, -3.0, 0.0, -1.0, 0.0]))
+    t.hub.receive(2, placed(3, [500.0f32, 2.0, -3.0, 0.0, -1.0, 0.0][..]))
     run(mut t, 60)
     assert t.hub.rooms[0].game.phones[slot].z == -3.0
+    // With how it is held, for the ball in hand: here on its side.
+    let upright = t.hub.rooms[0].game.phones[slot].hx
+    t.hub.receive(2, placed(4, [1.5f32, 2.0, -3.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.5][..]))
+    run(mut t, 1)
+    assert upright == 0.0 && t.hub.rooms[0].game.phones[slot].hx < -0.2
     run(mut t, 120)
     assert !t.hub.rooms[0].game.phones[slot].is_known()
 }

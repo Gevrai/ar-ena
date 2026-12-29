@@ -103,18 +103,18 @@ test "throwing: hold, let go; longer is faster; from the phone, with its lift; n
     assert g.balls[0].charge == 0
     assert hold(mut g, 0, 3.0, 1.5, 0.0, 0.0, 0.0, 0.0)
     let speeds: Vec<f32> = []
-    for steps in [5u32, 30, 90] {
+    for steps in [5u32, 30, 60] {
         g.input(0, 0.0, 0.0, if steps == 30 { 16 } else { 4 })
         for _ in 0..steps {
             assert hold(mut g, 0, 3.0, 1.5, 0.0, 0.0, 0.0, 0.0)
             g.step()
         }
-        assert g.balls[0].charge == std.num.min(steps, 60) && g.loose.is_empty()
+        assert g.balls[0].charge == steps && g.loose.is_empty()
         g.input(0, 0.0, 0.0, 0)
         g.step()
         assert g.loose.len() == 1 && g.loose[0].owner == 0 && g.balls[0].charge == 0
         let o = g.bodies[SLOTS]
-        assert o.x > 2.0 && o.x < 3.0 && o.vx < 0.0 && o.vy > 0.0
+        assert o.x > 1.9 && o.x < 2.4 && o.vx < 0.0 && o.vy > 0.0
         speeds.push(sim.length(o.vx, o.vy))
         g.drop_loose(NOBODY)
     }
@@ -338,8 +338,8 @@ test "changed bytes in a save of throwing, turns, teams and phones are refused o
 }
 
 test "native play of the trials gives the recorded numbers" {
-    check_long_play(LongPlay { mode: 28, option: 0, long: 1.0, corner: 1.0, people: 2, bots: 4, sum: 3987106170 })
-    check_long_play(LongPlay { mode: 29, option: 0, long: 1.0, corner: 1.0, people: 2, bots: 6, sum: 566142225 })
-    check_long_play(LongPlay { mode: 30, option: 0, long: 3.0, corner: 0.15, people: 1, bots: 3, sum: 2707931492 })
-    check_long_play(LongPlay { mode: 31, option: 0, long: 1.6, corner: 0.5, people: 3, bots: 5, sum: 1798463676 })
+    check_long_play(LongPlay { mode: 28, option: 0, long: 1.0, corner: 1.0, people: 2, bots: 4, sum: 2847117790 })
+    check_long_play(LongPlay { mode: 29, option: 0, long: 1.0, corner: 1.0, people: 2, bots: 6, sum: 2813223197 })
+    check_long_play(LongPlay { mode: 30, option: 0, long: 3.0, corner: 0.15, people: 1, bots: 3, sum: 4285864993 })
+    check_long_play(LongPlay { mode: 31, option: 0, long: 1.6, corner: 0.5, people: 3, bots: 5, sum: 1638908778 })
 }

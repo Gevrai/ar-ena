@@ -1,0 +1,145 @@
+namespace game
+
+// The ball in hand, the charge and the dotted line, for every minigame that throws.
+
+/// The lobby of every throwing mode with one person, whose phone looks at the middle from outside of any line.
+fn throwing_games() -> Vec<Game> needs { std.test.Asserts } {
+    let all: Vec<Game> = []
+    for number in mode_numbers() {
+        let .Some(mode) = mode_of(number) else { continue }
+        if !mode.uses(USES_THROW) { continue }
+        let g = Game.new(3)
+        assert g.choose(number, 0) && g.join(0) is .Some(_)
+        g.step()
+        assert g.phone(0, 0.4, 2.0, -3.2, -0.4, -2.0, 3.2) && g.hold(0, 0.0, 1.0, 0.0, 0.5) && g.may_throw(0)
+        all.push(move g)
+    }
+    all
+}
+
+/// What the page asks with, for the phone of slot 0 as `throwing_games` holds it.
+const SPOT: [f32; 10] = [0.4, 2.0, -3.2, -0.4, -2.0, 3.2, 0.0, 1.0, 0.0, 0.5]
+
+/// The charge goes on for so many steps, the phone where it is.
+fn hold_on(mut g: Game, steps: u32) {
+    for _ in 0..steps {
+        let _ = g.phone(0, SPOT[0], SPOT[1], SPOT[2], SPOT[3], SPOT[4], SPOT[5])
+        let _ = g.hold(0, SPOT[6], SPOT[7], SPOT[8], SPOT[9])
+        g.step()
+    }
+}
+
+test "the ball in hand lies before the phone, below the middle of its picture, on every arena and however it is turned" {
+    let g = throwing_games()[0]
+    let far = HAND_FAR * g.radius()
+    // Looking along z; upright, on either side, upside down; and a wide picture instead of a high one.
+    for (ux, uy, low) in [(0.0f32, 1.0f32, 0.6f32), (1.0, 0.0, 0.6), (-1.0, 0.0, 0.3), (0.0, -1.0, 0.3)] {
+        assert g.phone(0, 1.0, 1.0, -3.0, 0.0, 0.0, 2.0) && g.hold(0, ux * 3.0, uy * 3.0, 0.7, low)
+        let (x, y, z) = g.hand(g.phones[0])
+        assert (x - 1.0 + ux * low * HAND_LOW * far).abs() < 0.001 && (y - 1.0 + uy * low * HAND_LOW * far).abs() < 0.001 && (z + 3.0 - far).abs() < 0.001
+    }
+    // Straight down there is a place too, with and without being told how it is held.
+    assert g.phone(0, 1.0, 2.0, -3.0, 0.0, -1.0, 0.0)
+    let (_, y, z) = g.hand(g.phones[0])
+    assert (y - 2.0 + far).abs() < 0.001 && z > -3.0
+    assert g.hold(0, 0.0, 0.0, 1.0, 0.5) && !g.hold(0, 0.0, 1.0, 0.0, 0.5) && !g.hold(0, 0.0, 0.0, 1.0, 9.0) && !g.hold(0, 0.0, 0.0, 1.0, std.f32.sqrt(-1.0)) && !g.hold(1, 0.0, 0.0, 1.0, 0.5)
+    let (_, _, back) = g.hand(g.phones[0])
+    assert back < -3.0
+    // A saved game knows it.
+    let copy = Game.new(1)
+    assert copy.load(bytes_of(g)) && copy.phones[0].hz == g.phones[0].hz && copy.phones[0].hx == g.phones[0].hx
+}
+
+test "the power rises for a second and falls for a second; then it is a miss, and only a new press goes on" {
+    let all = throwing_games()
+    for g in mut all {
+        let full = g.throwing().full()
+        assert full == 60
+        g.events.clear()
+        g.input(0, 0.0, 0.0, 4)
+        let was: f32 = 0.0
+        for n in 1u32..full * 2 {
+            hold_on(mut g, 1)
+            let power = g.throwing().power(g.balls[0].charge)
+            assert if n <= full { power > was } else { power < was }
+            assert n != full || power == 1.0
+            was = power
+        }
+        assert was > 0.0 && how_many(events_of(mut g), MISS) == 0
+        hold_on(mut g, 1)
+        assert how_many(events_of(mut g), MISS) == 1 && g.throwing().power(g.balls[0].charge) == 0.0
+        // Holding on does nothing, also over a save; letting go neither.
+        let copy = Game.new(1)
+        assert copy.load(bytes_of(g)) && copy.balls[0].charge == SPENT
+        hold_on(mut g, 100)
+        g.input(0, 0.0, 0.0, 0)
+        hold_on(mut g, 5)
+        assert g.loose.len() == [l for l in g.loose if l.owner == NOBODY].len() && g.balls[0].throws == 0 && g.balls[0].charge == 0 && events_of(mut g).is_empty()
+        g.input(0, 0.0, 0.0, 4)
+        hold_on(mut g, 1)
+        g.input(0, 0.0, 0.0, 0)
+        hold_on(mut g, 1)
+        assert g.thrown(0) == 1 && how_many(events_of(mut g), THROW) == 1
+    }
+}
+
+test "a charge that is called off on the way, here by stepping too near, needs a new press too" {
+    let all = throwing_games()
+    for g in mut all {
+        let _ = events_of(mut g)
+        g.input(0, 0.0, 0.0, 4)
+        hold_on(mut g, 20)
+        // Inside every closed ring and over every line.
+        assert g.phone(0, 0.0, 2.0, 0.0, 0.0, -1.0, 0.1)
+        g.step()
+        assert g.balls[0].charge == SPENT && how_many(events_of(mut g), MISS) == 0
+        hold_on(mut g, 30)
+        assert g.balls[0].charge == SPENT
+        g.input(0, 0.0, 0.0, 0)
+        hold_on(mut g, 1)
+        g.input(0, 0.0, 0.0, 4)
+        hold_on(mut g, 1)
+        assert g.balls[0].charge == 1 && g.thrown(0) == 0
+    }
+}
+
+test "the ball leaves from where it was in the hand, and the dots lie on the way it takes" {
+    let all = throwing_games()
+    for g in mut all {
+        for steps in [4u32, 25, 60, 95] {
+            g.drop_loose(0)
+            g.input(0, 0.0, 0.0, 4)
+            hold_on(mut g, steps)
+            let out: [f32; 64] = [0.0; 64]
+            let n = g.hand_of(0, SPOT[..], mut out[..]).to_u64()
+            let dots = (n - HAND_SIZE) / 3
+            assert n >= HAND_SIZE && (n - HAND_SIZE) % 3 == 0 && dots <= DOTS && (steps != 60 || dots > 4)
+            assert out[4] == g.throwing().power(g.balls[0].charge) && out[5] == if steps > 60 { 1.0 } else { 0.0 }
+            let way: Vec<(f32, f32, f32)> = [(out[0], out[1], out[2])]
+            g.input(0, 0.0, 0.0, 0)
+            for _ in 0u32..18 {
+                g.step()
+                let k = g.loose.len() - 1
+                assert g.loose[k].owner == 0 && (g.radius() * (g.rules().loose_size)(g.loose[k]) - out[3]).abs() < 0.0001
+                let o = g.bodies[SLOTS + k]
+                way.push((o.x, o.y, o.z))
+            }
+            // Every dot lies between two places of the real ball.
+            for d in 0..dots {
+                let at = HAND_SIZE + d * 3
+                let best: f32 = 9.0
+                for k in 1..way.len() {
+                    let (ax, ay, az) = way[k - 1]
+                    let (bx, by, bz) = way[k]
+                    let there = distance(ax, ay, az, out[at], out[at + 1], out[at + 2]) + distance(bx, by, bz, out[at], out[at + 1], out[at + 2])
+                    best = best.min(there - distance(ax, ay, az, bx, by, bz))
+                }
+                assert best < 0.0005
+            }
+        }
+    }
+}
+
+fn distance(ax: f32, ay: f32, az: f32, bx: f32, by: f32, bz: f32) -> f32 {
+    std.f32.sqrt((ax - bx) * (ax - bx) + (ay - by) * (ay - by) + (az - bz) * (az - bz))
+}

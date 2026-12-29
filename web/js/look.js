@@ -23,7 +23,6 @@ const EYES = 8, NEXT = 3, CONTESTED = 2, HELD = 1;
 
 const SINK = 700, TRAIL = 350, FLASH = 320; // ms
 const NEAR = 0.2;  // metres; a figure closer than this to the own phone would only be in the way
-const HAND = 0.2;  // metres from the eye to the ball in hand
 const WARN = 0.8;  // from the throwing line; from there on its wall shows
 const LEVEL = [0, 0, 0, 1], PLAIN = 3, DULL = 13; // kinds of marble for balls without an owner: a corkscrew, and steel for a bomb
 const BALL = 16, MARK = 12, MOST = 320, MOST_THINGS = 48, MOST_BALLS = 96;
@@ -479,7 +478,7 @@ export class Look {
       labels.add(t.slot, t.slot, t.x, y, t.z, r, 1, own ? r * 1.7 : 0);
       if (own) this.mark(t.x, y + r * (1.7 + 0.25 * Math.sin(now * 0.006)), t.z, r * 0.8, WHITE, 1, 6);
     }
-    if (more.hand) this.hold(more.hand, me, r, now);
+    if (more.hand) this.hold(more.hand, me, now);
     this.figures();
     for (const t of this.standing) if (t.kind === KINDS.ring) this.mark(t.x, this.ground(t.x, t.z, t.y) + 0.005, t.z, t.hx, INK, 0.5, 1, 1 - 2 * t.hy / t.hx); // its shadow from above: where to aim
     if (scene.page && scene.page.marks) scene.page.marks(scene, this.mark);
@@ -493,12 +492,14 @@ export class Look {
     for (const t of this.standing) if (t.mesh) this.effects(t.mesh, t.x, t.y, t.z, t.grow, now, t.fire);
   }
 
-  // The ball in hand: low in the middle of the picture, true in size. Charging pulls it back, with a clock around it.
-  hold({ charge }, me, r, now) {
-    const { eye, right, up, proj } = this.values, metres = this.metres, far = HAND * (1 - 0.25 * charge) / metres, low = -0.5 * far / proj[5], shake = charge >= 1 ? 0.06 * r * Math.sin(now * 0.05) : 0;
-    const back = cross(right, up), at = [0, 1, 2].map(k => eye[k] - back[k] * far + up[k] * (low + r * charge * -0.4) + right[k] * shake);
+  // The ball in hand where the core has it (gm_hand), with a clock around it that shows the power, and the beginning of its
+  // way as dots that fade away. After holding too long it shakes.
+  hold({ x, y, z, r, power, falls, shake = 0, dots }, me, now) {
+    const { right } = this.values, by = shake * 0.4 * r * Math.sin(now * 0.055), at = [x + right[0] * by, y + right[1] * by, z + right[2] * by];
     this.putBall(...at, r, LEVEL, 0, COLORS[this.colors[me]], this.patterns[me], 1, 1, 0, 0);
-    if (charge > 0) this.mark(...at, r * 1.75, charge >= 1 ? WHITE : AMBER, 1, 11, charge);
+    if (!(power > 0)) return;
+    this.mark(...at, r * 1.75, falls ? PINK : power > 0.97 ? WHITE : AMBER, 1, 11, power);
+    for (let i = 0, n = dots.length / 3; i < n; i++) this.mark(dots[i * 3], dots[i * 3 + 1], dots[i * 3 + 2], r * (0.42 - 0.12 * i / n), WHITE, 1 - 0.85 * i / n, 12);
   }
 
   // The other players' phones: a head in the skin of their ball, a nose towards what they look at, a body below.
@@ -648,7 +649,7 @@ export class Look {
   // metres: half the arena's width. g: the view of the game (gm_view). me: own slot. now: ms. aim: where a dash would go,
   // [x, z] of length 1, or null. more: { things, n (of gm_things), walls (true: the lobby's wall also in a round, where the
   // core puts no boards), dark (0 bright room, 1 dark), scores (17 numbers in place of the lives beside the names, or null),
-  // phones (as gm_phones, or null), page (the minigame's module), hand ({ charge: 0 to 1 }: a ball to throw, or null),
+  // phones (as gm_phones, or null), page (the minigame's module), hand (a ball to throw as CoreGame.hand gives it, with shake from 1 to 0, or null),
   // port (the viewport, which is asked for otherwise: slow in Safari), still (nobody walks here: no wall on the line) }
   draw(proj, view, strength, metres, g, me, now, aim, more = {}) {
     const gl = this.gl, V = this.values;

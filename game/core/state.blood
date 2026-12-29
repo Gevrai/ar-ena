@@ -81,7 +81,6 @@ pub fn Game.view(g: Game, mut out: [f32]) -> u32 {
     let rolls = g.has_balls()
     let throws = g.uses(USES_THROW)
     let throw = g.throwing()
-    let full = throw.full().to_f32()
     let hits = g.uses(USES_HIT)
     let rest = if hits { g.press_rest() } else { sim.ticks(g.feel[DASH_REST]) }.to_f32()
     for i in 0..SLOTS {
@@ -92,7 +91,7 @@ pub fn Game.view(g: Game, mut out: [f32]) -> u32 {
         let values: [f32; 16] = [
             1.0, if b.level > 0 { 1.0 } else { 0.0 }, b.lives.to_f32(), code(b.state).to_f32(),
             o.x, o.y, o.z, o.vx, o.vy, o.vz, o.qx, o.qy, o.qz, o.qw,
-            if rolls || hits { (1.0 - b.rest.to_f32() / rest).max(0.0) } else { (b.charge.to_f32() / full).min(1.0) }, b.left.to_f32() / 60.0,
+            if rolls || hits { (1.0 - b.rest.to_f32() / rest).max(0.0) } else { throw.power(b.charge) }, b.left.to_f32() / 60.0,
         ]
         for k in 0u64..16 {
             out[at + k] = values[k]
@@ -190,7 +189,7 @@ pub fn Game.take_events(mut g: Game, mut out: [f32]) -> u32 {
     n.to_u32()
 }
 
-const VERSION: u32 = 6
+const VERSION: u32 = 7
 /// Bytes before the slots, for each slot, and more for each bot and each changed number of `feel`.
 const HEAD: u64 = 27
 const SLOT: u64 = 32
@@ -472,7 +471,7 @@ pub fn Game.load(mut g: Game, data: [u8]) -> bool {
             balls[i].charging = charge & 128 != 0
             balls[i].charge = charge & 127
             balls[i].throws = sim.get(data, mut at, 1)
-            if balls[i].charge > 60 { return false }
+            if balls[i].charge > 120 && balls[i].charge != SPENT { return false }
         }
     }
     if more & HAS_TEAMS != 0 {

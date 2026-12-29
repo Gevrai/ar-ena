@@ -4,7 +4,7 @@
 // Parts, all by default: sides, solo, view, missing, room, figures, version, phone, panel, theme, round-<key> (every minigame in its
 // theme, a whole round; about a minute each), and for bomb, crown and hoops with real play near-<key> (camera and WebXR), room-<key> and
 // phone-<key> (two phones, over the server and phone to phone). petanque and goals have the same, and xr-petanque, teams-petanque and roomteams-petanque (four
-// players in two teams, alone with bots and over the server), four-petanque, floor-goals and sides-goals (without a browser), paddle (from the phone's movement to the drawn paddle, from every side) and delay.
+// players in two teams, alone with bots and over the server), four-petanque, throw-<key>, throw-ar and throw-room (what is drawn when a ball leaves the hand), floor-goals and sides-goals (without a browser), paddle (from the phone's movement to the drawn paddle, from every side) and delay.
 import assert from 'node:assert/strict';
 import { readFile, writeFile, mkdir, rm, mkdtemp, cp } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
@@ -450,14 +450,26 @@ const steer = (p, ms) => p.eval(`new Promise(done => {
     const h = 0.6 * !!window.__xr, l = Math.hypot(x, z) || 1, k = 50 * Math.min(1, l * 3) / l, c = Math.cos(h), n = Math.sin(h), o = new DOMMatrix(getComputedStyle(stick).transform);
     put('move', o.e + (x * c - z * n) * k, o.f + (x * n + z * c) * k); requestAnimationFrame(go);
   }; requestAnimationFrame(go); })`);
-// Holds the button until the charge is there, lets go, and waits for the ball.
+// A picture of the charge, which takes so long that the throw is off by then.
+const charging = async (p, power, name) => {
+  await press(p, 'throwButton', 'down');
+  await until('charged', async () => (await own(p))[14] > power, 8000);
+  await shot(p, name);
+  await until('missed', async () => (await own(p))[14] === 0, 8000);
+  await press(p, 'throwButton', 'up'); await sleep(300);
+};
+// Holds the button until the charge is there and lets go, inside the page, since the power doesn't wait.
+const release = (p, power) => p.eval(`new Promise((done, fail) => {
+  const r = document.getElementById('throwButton').getBoundingClientRect(), put = kind => document.getElementById('pad').dispatchEvent(new PointerEvent('pointer' + kind, { clientX: r.x + r.width / 2, clientY: r.y + r.height / 2, pointerId: 41 })), end = performance.now() + 9000;
+  put('down');
+  const go = () => { const k = __gm.view[16 + 16 * __gm.me + 14]; if (k > ${power}) { put('up'); done(k); } else if (performance.now() > end) { put('up'); fail(new Error('no charge: ' + k)); } else requestAnimationFrame(go); };
+  requestAnimationFrame(go); })`);
+// Throws and waits for the ball.
 const mine = async p => { const me = await p.eval('__gm.me'); return (await marks(p, BALLS)).filter(t => t[8] === me).length; };
 const throwOne = async (p, name) => {
   await until('the hand is free', async () => (await mine(p)) === 0, 12000);
-  await press(p, 'throwButton', 'down');
-  await until('charged', async () => (await own(p))[14] > 0.45, 8000);
-  if (name) await shot(p, name);
-  await press(p, 'throwButton', 'up');
+  if (name) await charging(p, 0.45, name);
+  await release(p, 0.45);
   await until('the ball in the air', async () => (await mine(p)) === 1, 5000);
 };
 const NAMES = { bomb: 2, crown: 3, hoops: 6 }, has = key => MODES.some(m => m.key === key);
@@ -553,11 +565,9 @@ const bowl = async (p, name) => { // one ball, as soon as it is this player's tu
   await until('my turn', () => myTurn(p), 60000);
   const used = (await own(p))[9];
   await until('the button', () => p.shown('throwButton'));
-  await press(p, 'throwButton', 'down');
-  await until('charged', async () => (await own(p))[14] > 0.5, 9000);
-  if (name) await shot(p, name);
-  await press(p, 'throwButton', 'up');
-  await until('thrown', async () => (await own(p))[9] === used + 1, 6000);
+  if (name) { await charging(p, 0.5, name); if (!(await myTurn(p))) await until('my turn again', () => myTurn(p), 60000); }
+  await release(p, 0.5);
+  await until('thrown', async () => (await own(p))[9] > used, 6000);
 };
 // Whoever has the turn throws, until the next end is in play.
 const endOf = async (pages, name) => {
@@ -660,6 +670,97 @@ if (PETANQUE) {
     const c = await code(list[0]);
     for (const [name, color] of [['Bo', 3], ['Cem', 6], ['Dora', 9]]) { const p = await open(SERVER + `?look=0&room=${c}`, { name, color }, { width: 360, height: 640, dpr: 1 }); await p.click('join'); list.push(p); }
     await petanquePair(list, teams ? 'roomteams-petanque' : 'four-petanque', teams);
+  });
+}
+
+// ---- Throwing, the same for every minigame: the ball in hand is the one that flies
+// Keeps for every picture the own balls as they are drawn, [x, y, pixels in radius, place], and the dots of the line.
+const balls = `(() => { const G = WebGL2RenderingContext.prototype, log = window.__balls = [], places = new WeakSet(); let now = null, pv = null, dots = [];
+  const find = G.getUniformLocation, put = G.uniformMatrix4fv, fill = G.bufferSubData, draw = G.drawElementsInstanced;
+  G.getUniformLocation = function (p, name) { const l = find.call(this, p, name); if (l && name === 'pv') places.add(l); return l; };
+  G.uniformMatrix4fv = function (l, ...a) { if (l && places.has(l)) pv = Array.from(a[1]); put.call(this, l, ...a); };
+  G.bufferSubData = function (t, o, d, ...a) { const n = a[1];
+    if (d.length === 96 * 16) { log.push(now = { t: performance.now(), own: [], dots: [], power: __gm.view ? __gm.view[16 + 16 * __gm.me + 14] : 0, thrown: false, screen: [] }); for (let i = 0; i < n; i += 16) if (d[i + 12] === 1 && d[i + 13] === 0) now.own.push(Array.from(d.subarray(i, i + 4))); const g = __gm.things; for (let i = 0; i < g.length; i += 12) if (g[i] === 2 && g[i + 8] === __gm.me) now.thrown = true; if (log.length > 900) log.shift(); }
+    if (d.length === 320 * 12 && now) for (let i = 0; i < n; i += 12) if (d[i + 8] === 12) now.dots.push(Array.from(d.subarray(i, i + 3)));
+    fill.call(this, t, o, d, ...a); };
+  G.drawElementsInstanced = function (m, count, ...a) { if (count === 24 * 14 * 6 - 24 * 6 && now && pv) now.screen = now.own.map(([x, y, z, r]) => { const c = k => pv[k] * x + pv[4 + k] * y + pv[8 + k] * z + pv[12 + k], w = c(3); return [(c(0) / w + 1) / 2 * innerWidth, (1 - c(1) / w) / 2 * innerHeight, r / w]; }); draw.call(this, m, count, ...a); }; })();`;
+// One throw at about this power, and what the pictures showed of it.
+const watched = async (p, power, name) => {
+  const free = async () => { await until('the hand is free', async () => (await mine(p)) === 0 && (await own(p))[7] > 0, 60000); await until('the button', () => p.shown('throwButton')); await sleep(300); };
+  await free();
+  if (name) { await charging(p, power, name); await free(); }
+  await p.eval('__balls.length = 0');
+  await release(p, power);
+  await until('the ball in the air', () => p.eval('__balls[__balls.length - 1].thrown'), 5000);
+  await sleep(350);
+  return p.eval('__balls');
+};
+const flies = (list, what, still) => {
+  const first = list.findIndex(f => f.thrown);
+  assert.ok(first > 0, `${what}: seen in the hand, then thrown: ${list.map(f => f.power.toFixed(2) + (f.thrown ? '!' : '') + f.own.length)}`);
+  assert.ok(list.slice(first).every(f => f.thrown), `${what}: once thrown, not back in the hand: ${list.map(f => f.power.toFixed(2) + (f.thrown ? '!' : ''))}`);
+  const hand = list[first - 1], ball = list[first], after = list.slice(first).filter(f => f.t < ball.t + 300);
+  assert.ok(list.slice(0, first).concat(after).every(f => f.own.length === 1), `${what}: one ball in every picture: ${list.map(f => f.own.length).join('')}`);
+  const off = Math.hypot(ball.screen[0][0] - hand.screen[0][0], ball.screen[0][1] - hand.screen[0][1]), size = ball.own[0][3] / hand.own[0][3];
+  // The last dots before letting go lie on the way the ball is drawn on.
+  const dots = hand.dots, away = Math.max(0, ...dots.map(d => Math.min(...after.slice(1).map((f, i) => { const a = after[i].own[0], b = f.own[0], v = [0, 1, 2].map(k => b[k] - a[k]), l = v[0] ** 2 + v[1] ** 2 + v[2] ** 2 || 1, u = Math.max(0, Math.min(1, [0, 1, 2].reduce((s, k) => s + (d[k] - a[k]) * v[k], 0) / l)); return Math.hypot(...[0, 1, 2].map(k => a[k] + v[k] * u - d[k])); }))));
+  console.log(`     ${what}: first drawn ${off.toFixed(1)} px from the hand, then ${after.slice(1, 5).map(f => Math.round(Math.hypot(f.screen[0][0] - hand.screen[0][0], f.screen[0][1] - hand.screen[0][1]))).join(', ')}; ${dots.length} dots at ${hand.power.toFixed(2)}, at most ${(away / ball.own[0][3]).toFixed(2)} radii from its way; ${((ball.t - list[0].t) / first).toFixed(0)} ms a picture`);
+  assert.ok(off < still, `${what}: a jump of ${off} px`);
+  near(size, 1, 0.001, 'the same size');
+  assert.ok(dots.length > 1, 'dots');
+  // The power went on from that picture to the next, and with few pictures the lines between them cut the bend of the way.
+  const far = Math.hypot(...[0, 1, 2].map(k => dots[dots.length - 1][k] - hand.own[0][k]));
+  assert.ok(away < 0.3 * far, `${what}: a dot is ${away} from the way, the row ${far} long`);
+};
+for (const m of MODES.filter(m => m.controls.includes('throw'))) await test('throw-' + m.key, `${m.name}: the ball in hand flies, without AR, upright and sideways; held too long it shakes and stays`, async () => {
+  const p = await open(FILES + 's/?look=0', { mode: m.mode, bots: 1, level: 1 }, { inject: [balls], width: 360, height: 640 });
+  await p.click('flat'); await until('the card', () => p.shown('card')); await dressed(p, ownTheme(m));
+  await p.click('go'); await is(p, 2);
+  await until('a ball in hand', async () => (await own(p))[7] > 0, 40000);
+  flies(await watched(p, 0.5, `throw-${m.key}`), 'upright', 6);
+  await p.screen(740, 360, 90); await sleep(500);
+  flies(await watched(p, 0.3, `throw-${m.key}-wide`), 'sideways', 6);
+  // Held on: up, down, and nothing.
+  await until('the hand is free', async () => (await mine(p)) === 0 && (await own(p))[7] > 0, 60000);
+  const used = (await own(p))[9];
+  await sleep(300); await p.eval('__balls.length = 0');
+  await press(p, 'throwButton', 'down'); await sleep(3000);
+  const list = await p.eval('__balls'), top = list.reduce((b, f, i) => (f.power > list[b].power ? i : b), 0), low = list.findIndex((f, i) => i > top && f.power === 0);
+  assert.ok(list[top].power > 0.85 && low > top && list.slice(low).every(f => f.power === 0), 'up, down, and no more: ' + list.map(f => f.power.toFixed(1)));
+  near((list[low].t - list.find(f => f.power > 0).t) / 1000, 2, 0.35, 'seconds');
+  const x = list.slice(low).filter(f => f.t < list[low].t + 600).map(f => f.screen[0][0]);
+  assert.ok(Math.max(...x) - Math.min(...x) > 6, 'it shakes: ' + x.map(v => v.toFixed(0)));
+  assert.ok(list.every(f => f.own.length === 1 && !f.thrown), 'it stays in the hand');
+  await press(p, 'throwButton', 'up'); await sleep(300);
+  assert.deepEqual([await mine(p), (await own(p))[9]], [0, used], 'nothing thrown, nothing counted');
+  flies(await watched(p, 0.2), 'pressed again', 6);
+  quiet(p);
+});
+if (has('hoops')) {
+  const HOOPS = MODES.find(m => m.key === 'hoops');
+  await test('throw-ar', 'the ball in hand flies in the camera view and in WebXR', async () => {
+    const inject = await XR();
+    for (const [name, spies] of [['camera', inject.cam], ['xr', inject.xr]]) {
+      const p = await open(FILES + 'v/?look=0', { ...camera, mode: HOOPS.mode, bots: 1 }, { inject: [balls, ...spies], width: 360, height: 640 });
+      await p.eval(`document.getElementById('playGame').click()`);
+      await arena(p); await until('the card', () => p.shown('card')); await dressed(p, ownTheme(HOOPS));
+      if (name === 'xr') await p.eval('__xr.noise = 0'); // the pose itself would move the picture
+      await p.click('go'); await is(p, 2);
+      for (const power of [0.3, 0.6, 0.9]) flies(await watched(p, power, `throw-${name}-${power}`), `${name} ${power}`, 8);
+      quiet(p); await browser.tidy();
+    }
+  });
+  await test('throw-room', 'the ball in hand flies over the server, for its thrower without a gap and never double', async () => {
+    const a = await open(SERVER + '?look=0', { name: 'Ada' }, { width: 200, height: 320 });
+    await a.click('together');
+    const c = await code(a), b = await open(SERVER + '?look=0&room=' + c, { name: 'Bo', color: 3 }, { inject: [balls], width: 360, height: 640 });
+    await b.click('join');
+    await until('both', async () => (await count(a)) === '2' && (await count(b)) === '2');
+    await tab(a, 'game'); await mode(a, HOOPS.mode, 'roomGames'); await a.eval(`document.querySelector('[data-tab=game]').click()`);
+    await dressed(b, ownTheme(HOOPS)); await sleep(1300);
+    await a.click('startRound'); await is(b, 2);
+    for (const power of [0.2, 0.4, 0.6, 0.8]) flies(await watched(b, power, `throw-room-${power}`), `over the server ${power}`, 8);
+    quiet(a, b);
   });
 }
 

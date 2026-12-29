@@ -543,6 +543,6 @@ test "rounds between bots have a winner, with phone and with thumb, and a loaded
 }
 
 test "native play of goals gives the recorded numbers" {
-    check_long_play(LongPlay { mode: 8, option: 0, long: 1.5, corner: 0.5, people: 0, bots: 2, sum: 1798740487 })
-    check_long_play(LongPlay { mode: 8, option: 1, long: 1.5, corner: 0.5, people: 1, bots: 1, sum: 3184090047 })
+    check_long_play(LongPlay { mode: 8, option: 0, long: 1.5, corner: 0.5, people: 0, bots: 2, sum: 2201832519 })
+    check_long_play(LongPlay { mode: 8, option: 1, long: 1.5, corner: 0.5, people: 1, bots: 1, sum: 1112183033 })
 }

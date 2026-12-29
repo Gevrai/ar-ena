@@ -158,7 +158,7 @@ What happens in several phases at once, or a round that never ends, is the usual
 | A stick, but no ball of one's own | `m.controls = USES_STICK \| NO_BALL`: the joystick stays in `g.bodies[i].sx sz`, and bots' `intend` steers it too |
 | A button whose moment counts | `m.controls` with `USES_HIT`, never together with the dash: the page shows one button "Hit" in the dash's place, with its rest. `m.press_rest`: seconds until the next press. `g.since_press(i)`: steps since the press, 1 in its first step, 0 when it is ready again. `g.balls[i].rest` may be made shorter after a success; `g.balls[i].tired` (60 at most, counts down) is free, for example for "it touched so long ago". Tell a success as `STRIKE` with its strength: the page forecasts that event, all others of a mode come late over the network. Bots: `g.balls[i].rest = g.press_rest() - 1` in `play`, or button 1 in `intend`. Example: `goals_meets` |
 | Other lives than usual | `m.lives`, a `fn(Game) -> u32`, 9 at most |
-| Throwing | `m.controls = USES_THROW` and `m.throw`: balls in hand, throws in a round, speed, lift, closed ring, bounce, rolling (`core/throw.blood`) |
+| Throwing | `m.controls = USES_THROW` and `m.throw`: balls in hand, throws in a round, speed, lift, closed ring, bounce, rolling (`core/throw.blood`). The rest comes by itself, see "Throwing" |
 | Standing over the arena | the closed ring of `clear: 0.0` already refuses a phone above the platform; `clear: -1.0` refuses none |
 | Loose balls | `g.loose[k]` with the body `g.bodies[SLOTS + k]`; to take one away, set its `y` below -1 in `play`; a mode's own ball is kept in by boards only once `landed` is true; `g.add_ball(..)`, `state` for a mark of your own, `g.is_still()`. After `play` places in the list change, `id` doesn't. A state from another phone can hold any loose balls, or none: look before `g.loose[0]` |
 | A ring in the air | `Thing { kind: RING, ring: true, y: .., high: tube, .. }`; `for p in g.passes`: ball `p.ball` fell through `things[p.ring]` |
@@ -200,6 +200,20 @@ modes for touching, throwing, turns with teams, and the dome: good to copy from.
 | Read | `g.phase` (`.Lobby`, `.Countdown`, `.Play`, `.Over`), `g.tick`, `g.option`, `g.radius()`, `g.platform()`, `g.feel[ACCEL]`, `g.balls[i]` (`used`, `lives`, `state`, `level`, `nature`, `score`) |
 | Numbers | `sim.length(x, z)`, `sim.ticks(seconds) -> u32`, `std.num.min`, `std.num.max` (`u32` has no `.min`) |
 
+### Throwing
+The same for every minigame that throws; a mode gives only the numbers of `Throw`.
+- **The ball in hand** lies `HAND_FAR` of its radii in front of the phone and half-way between the middle and the lower edge
+  of its picture, however the phone is turned. `Game.hand` is the one formula: the page draws the ball there, and the throw
+  starts there: some 10 to 20 cm before the phone on usual arenas, and a little lower.
+- **The power** rises from 0 to 1 in `charge` seconds and falls back to 0 in as many. Letting go throws with the power of that
+  moment. At 0 it is a miss: event `MISS`, no throw is used, and only a new press charges again. The same without an event when
+  one can no longer throw meanwhile (too near, turn over; a mode does it with `g.call_off(i)`).
+- **The dotted line** (`Game.hand_of`) is the flight itself, computed ahead for `AHEAD` = 0.3 s: at full power about a third of
+  the way, and shorter with less.
+- **Choosing `lift`**: 0.9 keeps the ball in sight. With more it rises over the upper edge of a phone held sideways.
+- **`g.throw_at`** aims from the hand of the bot's phone and lets go while the power rises.
+  Check how many of the bots' throws go in, not only the points: standing too near or too low spoils a throw into a ring.
+
 ### Tests
 In `core/<key>_tests.blood` these are at hand: `run(mut g, steps)`, `put_ball(mut g, i, x, z, vx, vz)` (at rest on the
 ground with 0, 0), `events_of(mut g) -> Vec<u32>` (kinds, and empties them), `how_many(kinds, kind)`, `bytes_of(g)`,
@@ -231,13 +245,19 @@ matters is in `memo`, scores and the core's own fields. Between steps numbers li
 
 ## For the page and the room
 What `docs/plan.md` leaves to the core:
-- **Charging** is the value 4 in the buttons; 16 (the bit number 4) does the same. Send `gm_phone` right before the
-  `gm_input` that lets go: the ball leaves from the last known place. Without a known phone nothing charges.
+- **Charging** is the value 4 in the buttons; 16 (the bit number 4) does the same. Send `gm_phone` and `gm_hold` right before
+  the `gm_input` that lets go: the ball leaves from the last known hand. Without a known phone nothing charges.
+- **`gm_hold(h, slot, ux, uy, uz, low) -> u32`**, after `gm_phone`: the direction of the picture's upper edge, and the tangent of
+  the angle from the phone's direction to the lower edge (0 to 4). Without it the phone counts as upright with 0.6.
+- **`gm_hand(h, slot, spot: [f32], out: [f32]) -> u32`** changes nothing: for a phone with these ten numbers (`gm_phone`'s six,
+  `gm_hold`'s four) it writes the ball in hand: 0 to 2 its place, 3 its radius, 4 the power 0 to 1, 5 how: 0 rising or at
+  rest, 1 falling, 2 missed and still held; then up to 12 dots, 3 numbers each. `out` needs 42 numbers. Returns how many
+  were written, 0 for what can't be true. Whether there is a ball in hand says `gm_view`.
 - **Hitting** (`hit` in `controls`) is the value 1 in the buttons, like the dash; value 14 of a slot is how ready the button
   is, 0 to 1. Send the press at once and keep none for later: its moment counts.
 - **`gm_view`**: 13 the round of a series (1 without one, 0 in the lobby), 14 how many rounds it has, 15 whose turn it is or
   -1. For a mode without `stick`: the slots stay in state 3 with no seconds left, there is nothing to draw for them, and
-  value 14 of a slot is how far it has charged, 0 to 1. With `throw`, 7 is how many balls it could throw now (0 when it isn't
+  value 14 of a slot is the power of its throw, 0 to 1. With `throw`, 7 is how many balls it could throw now (0 when it isn't
   its turn), 8 how many throws a round has for each side or player (0: any number), 9 how many it has used, lost ones too.
 - **`gm_things`** can give up to 48: make room for 576 numbers. First the mode's, then the core's own, last the loose balls.
   Kinds: 1 hill, 2 loose ball (state: the mode's; 11: a number that stays the same while it lives), 3 ring in the air
@@ -247,7 +267,7 @@ What `docs/plan.md` leaves to the core:
   closed; progress: lives left; half sizes: half the goal's width, and its depth), 10 paddle. The twelfth value of a
   thing, but a loose ball, is its turn around the upright axis: its x half size lies along (cos, 0, sin).
 - **Events**: 10 to 29 the mode's, 30 throw (strength), 31 turn of a slot, 32 a round of a series is over (slot: who won it),
-  33 a press of the hit button that met something (slot: whose, strength: how well).
+  33 a press of the hit button that met something (slot: whose, strength: how well), 34 held too long, nothing thrown.
   6 comes only at the end of the series, with the most points of all rounds. Landings and hits of loose balls name the owner or -1.
 - **A series** goes on by itself after the 5 s of phase 3, with a new countdown; `gm_start` goes on at once, `gm_lobby` ends it.
 - **`gm_start`** gives 0 with fewer or more players than `least` and `most`, and with teams when all are on one side.
@@ -257,7 +277,7 @@ What `docs/plan.md` leaves to the core:
   The phones of a `LongPlay` stand at x 3, z within 1, which a line across a long arena may keep from ever throwing.
 - **`gm_phone`** takes only people's slots, places up to 15.9 and any direction that isn't 0. Bots stand around the platform
   in modes with `throw`; `gm_phones` shows them too.
-- **Saves** are version 6.
+- **Saves** are version 7.
 
 ## Layers
 1. `sim/`, a package of its own that knows no rules: rolling balls, hits, shapes, blocks, rings, chance, saves.
@@ -288,7 +308,7 @@ A native program uses `game.Game` with `Dep { name: "game" }`. `wasm/` holds the
 - **Jump**: only with the platform right under the ball and not during a dash; no dash in the air. In the air speed
   stays. A ball that lands on another stops falling and both slide apart. Coming back ends with a landing event too.
 - **State size**: 27 bytes, 32 for each person, 37 for each bot (22 less without balls of their own), 5 for each changed
-  number, what the mode remembers, 10 for each known phone, 17 for each loose ball. `MAX_STATE` is the most possible.
+  number, what the mode remembers, 19 for each known phone, 17 for each loose ball. `MAX_STATE` is the most possible.
 - **Changed numbers of a mode** are saved only while that mode is chosen.
 - **A long platform** shrinks faster, by (1 + long) / 2, and in length further when its width has reached the least.
 - **Starting places off the disc** lie on a line 0.38 from the edge, in even steps, turned so that everybody's nearest
