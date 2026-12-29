@@ -278,3 +278,12 @@ Each worker got only the guide `game/README.md`. Times, tokens and lines are in 
 74 lines of code and 27 of tests more. In a recording from the iPhone 8 the tag is found in 105 of 109 pictures (before: 96).
 After a gap the forecast was off by 44 px (median) and 81 px (95%) at 640 px width, now by 13 and 45. An upright recording
 that wasn't used for tuning got slightly worse: 95% went from 16 to 18 px.
+
+## 2026-12-29: theme Pop-up book (Sonnet 5.6)
+433 lines, 7.0 kB more to download, at most 7,200 triangles, about 17 minutes of work. Refused once: an array literal is not a `Vec`.
+
+## 2026-12-29: sounds, computed instead of recorded (Sonnet 5.6)
+About 950 lines of Blood with 24 of tests render 23 sounds for six themes and a neutral one; JavaScript hands them to WebAudio.
+8 minutes from start to green. 38.6 kB, 17.4 kB gzipped; one theme takes 85 to 160 ms in Node on this machine.
+- 2 refused checks: `str` in a `Copy` struct; a temporary passed to a `mut` parameter. One index out of bounds, found by its trap.
+- Loudness of the same sound is within 0.9 dB across the themes. Measured only: nobody had listened when this was written.
