@@ -123,7 +123,8 @@ fn yard_around(a: shape.Arena, mut m: shape.Mesh) {
     }
     // Grass out of the earth at the side of the slab, in a few places only.
     for l in a.scatter(shape.Scatter { seed: 3, room: 0.08, apart: 3.1, most: 2 }, [shape.Kind { what: 0, reach: 0.02, leans: 1.0, leads: true }], []) {
-        yard_tuft(a, mut m, l)
+        // Only what hangs on the slab, so that it goes with it.
+        if l.way == shape.LEANS { yard_tuft(a, mut m, l) }
     }
 }
 
