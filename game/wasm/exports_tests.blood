@@ -1,0 +1,71 @@
+namespace game_wasm
+
+test "the calls of a page play a round" {
+    let h = gm_open(1)
+    assert h != 0
+    assert gm_start(h) == 0
+    assert gm_join(h, 0) == 1 && gm_join(h, 1) == 2
+    assert gm_start(h) == 1 && gm_start(h) == 0
+    gm_input(h, 0, 1.0, 0.0, 0)
+    assert gm_step(h, 0) == 0 && gm_step(h, 300) == 300
+    let view: [f32; 272] = [0.0; 272]
+    assert gm_view(h, mut view) == 272
+    assert view[0] == 300.0 && view[1] == 2.0 && view[6] == 16.0 && view[16] == 1.0 && view[33] == 1.0
+    let events: [f32; 80] = [0.0; 80]
+    assert gm_events(h, mut events) > 0
+    assert events[0] == 7.0 && events[1] == -1.0 && events[7] == 180.0
+    let state: [u8; 1024] = [0; 1024]
+    let n = gm_save(h, mut state).to_u64()
+    assert n > 80
+    let other = gm_open(2)
+    assert gm_load(other, state[..n]) == 1
+    assert gm_step(other, 1) == 301
+    gm_leave(other, 1)
+    gm_close(other)
+    gm_close(h)
+}
+
+test "bad arguments give 0 and never stop the program" {
+    let h = gm_open(0)
+    let _ = gm_join(h, 5)
+    let view: [f32; 272] = [0.0; 272]
+    let bytes: [u8; 1024] = [255; 1024]
+    let size = gm_save(h, mut bytes)
+    for bad in [0u64, 1, 12345, std.u64.MAX, h + 1, h ^ 0x100000000] {
+        assert gm_join(bad, 0) == 0 && gm_start(bad) == 0 && gm_step(bad, 5) == 0
+        assert gm_view(bad, mut view) == 0 && gm_events(bad, mut view) == 0
+        assert gm_save(bad, mut bytes) == 0 && gm_load(bad, bytes) == 0 && gm_tune(bad, 0, 1.0) == 0
+        gm_leave(bad, 0)
+        gm_input(bad, 0, 1.0, 1.0, 1)
+        gm_close(bad)
+    }
+    let none: Vec<u8> = []
+    let nothing: Vec<f32> = []
+    assert gm_load(h, none) == 0 && gm_load(h, bytes) == 0
+    assert gm_save(h, mut bytes[..10]) == 0
+    assert gm_view(h, mut view[..271]) == 0
+    assert gm_events(h, mut nothing) == 0
+    let inf = std.f32.INFINITY
+    for x in [std.f32.NAN, inf, -inf, 1e38, -1e38, 1e-40] {
+        for slot in [0u32, 1, 15, 16, std.u32.MAX] {
+            gm_input(h, slot, x, 0.5, std.u32.MAX)
+            gm_input(h, slot, 0.5, x, 0)
+            gm_input(h, slot, x, x, 1)
+        }
+        for what in [0u32, 9, 17, 18, std.u32.MAX] {
+            assert gm_tune(h, what, x) == 0
+        }
+        let _ = gm_step(h, 10)
+    }
+    assert gm_step(h, std.u32.MAX) == 3660
+    gm_leave(h, 16)
+    gm_leave(h, std.u32.MAX)
+    assert gm_view(h, mut view) == 272
+    for v in view {
+        assert v.is_finite()
+    }
+    assert gm_save(h, mut bytes) == size
+    gm_close(h)
+    gm_close(h)
+    assert gm_step(h, 1) == 0
+}

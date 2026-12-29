@@ -1,0 +1,492 @@
+namespace game
+
+@derive(Copy, Eq)
+pub enum Phase {
+    Lobby
+    Countdown
+    Play
+    Over
+}
+
+pub const SLOTS: u64 = 16
+
+@derive(Copy)
+pub struct Event {
+    pub kind: u32
+    pub slot: i32
+    pub other: i32
+    pub strength: f32
+    pub x: f32
+    pub y: f32
+    pub z: f32
+    pub tick: u32
+}
+
+pub const HIT: u32 = 1
+pub const DASH: u32 = 2
+pub const FALL: u32 = 3
+pub const BACK: u32 = 4
+pub const OUT: u32 = 5
+pub const WON: u32 = 6
+pub const START: u32 = 7
+
+/// Events nobody fetches are dropped beyond this number, the oldest first.
+pub const MAX_EVENTS: u64 = 128
+
+/// The whole game. `feel` holds the numbers of `TABLE`.
+pub struct Game {
+    pub feel: Vec<f32>
+    pub balls: Vec<Ball>
+    pub events: Vec<Event>
+    pub phase: Phase
+    /// Steps left in the countdown or after the round.
+    pub left: u32
+    pub tick: u32
+    pub chance: u32
+    /// Number of balls that sets their size: those who started the round.
+    pub seats: u32
+    /// Steps of play so far; the platform's size follows from it.
+    pub played: u32
+    pub winner: u32
+}
+
+pub fn Game.new(seed: u32) -> Game {
+    let g = Game {
+        feel: [t.start for t in TABLE],
+        balls: Vec.filled<Ball>(SLOTS, Ball {}),
+        events: Vec.with_capacity<Event>(MAX_EVENTS),
+        phase: .Lobby,
+        left: 0,
+        tick: 0,
+        chance: seed ^ 0x9e3779b9,
+        seats: 2,
+        played: 0,
+        winner: NOBODY,
+    }
+    if g.chance == 0 { g.chance = 1 }
+    // Neighbouring seeds shall not begin alike.
+    for _ in 0u32..8 {
+        let _ = g.draw()
+    }
+    g
+}
+
+/// The next random number, 32 bits, never 0.
+pub fn Game.draw(mut g: Game) -> u32 {
+    let c = g.chance
+    c = c ^ (c << 13)
+    c = c ^ (c >> 17)
+    c = c ^ (c << 5)
+    g.chance = c
+    c
+}
+
+/// Random, from 0 up to but not including 1.
+pub fn Game.random(mut g: Game) -> f32 { (g.draw() >> 8).to_f32() / 16777216.0 }
+
+pub fn Game.radius(g: Game) -> f32 {
+    let share = 2.0 / std.num.max(g.seats, 2).to_f32()
+    g.feel[BALL] * std.f32.sqrt(std.f32.sqrt(share))
+}
+
+/// The platform's radius. In the end only one ball finds room, so every round ends.
+pub fn Game.arena(g: Game) -> f32 {
+    let late = g.played.to_f32() / 60.0 - g.feel[SHRINK_AFTER]
+    if late <= 0.0 { return 1.0 }
+    (1.0 - late * g.feel[SHRINK_SPEED]).max(g.radius() * 0.5)
+}
+
+pub fn Game.count(g: Game) -> u32 {
+    let n: u32 = 0
+    for b in g.balls {
+        if b.used { n += 1 }
+    }
+    n
+}
+
+fn Game.tell(mut g: Game, kind: u32, slot: u32, other: u32, strength: f32) {
+    if g.events.len() >= MAX_EVENTS { g.forget_events(1) }
+    let b = if slot < NOBODY { g.balls[slot.to_u64()] } else { Ball {} }
+    g.events.push(Event {
+        kind,
+        slot: number(slot),
+        other: number(other),
+        strength,
+        x: b.x,
+        y: b.y,
+        z: b.z,
+        tick: g.tick,
+    })
+}
+
+/// Drops the oldest `n` events.
+fn Game.forget_events(mut g: Game, n: u64) {
+    let kept = g.events.len() - n
+    for i in 0..kept {
+        g.events[i] = g.events[i + n]
+    }
+    g.events.truncate(kept)
+}
+
+pub fn number(slot: u32) -> i32 { if slot < NOBODY { slot.to_i32() } else { -1 } }
+
+/// Takes a free slot. During a round the new ball watches until the next one.
+pub fn Game.join(mut g: Game, bot: bool) -> Option<u32> {
+    for i in 0..SLOTS {
+        if g.balls[i].used { continue }
+        let nature = g.draw() >> 24
+        let b = Ball { used: true, bot, nature }
+        if g.phase is .Lobby {
+            g.seats = g.count() + 1
+            g.enter(mut b)
+            b.y = near(g.radius(), PLACE_GRID)
+            b.state = .Playing
+        }
+        g.balls[i] = b
+        return .Some(i.to_u32())
+    }
+    .None
+}
+
+pub fn Game.leave(mut g: Game, slot: u32) {
+    if slot >= NOBODY || !g.balls[slot.to_u64()].used { return }
+    g.balls[slot.to_u64()] = Ball {}
+    for i in 0..SLOTS {
+        if g.balls[i].by == slot {
+            g.balls[i].by = NOBODY
+            g.balls[i].by_left = 0
+        }
+        if g.balls[i].target == slot { g.balls[i].target = NOBODY }
+    }
+    if g.winner == slot { g.winner = NOBODY }
+    let n = g.count()
+    match g.phase {
+        .Lobby => { g.seats = n }
+        .Countdown => if g.contenders() < 2 { g.to_lobby() }
+        .Play => if n == 0 { g.to_lobby() } else { g.judge() }
+        .Over => if n == 0 { g.to_lobby() }
+    }
+}
+
+fn Game.contenders(g: Game) -> u32 {
+    let n: u32 = 0
+    for b in g.balls {
+        if b.used && b.lives > 0 { n += 1 }
+    }
+    n
+}
+
+/// Countdown to a new round, for everybody present. False during a round or with fewer than two.
+pub fn Game.start(mut g: Game) -> bool {
+    if g.phase is .Countdown | .Play || g.count() < 2 { return false }
+    g.line_up()
+    g.phase = .Countdown
+    g.left = ticks(g.feel[COUNTDOWN])
+    true
+}
+
+/// After a round everybody rolls freely; falling costs nothing.
+fn Game.to_lobby(mut g: Game) {
+    g.phase = .Lobby
+    g.left = 0
+    g.line_up()
+}
+
+/// Everybody on a ring, at even distances, in random order.
+fn Game.line_up(mut g: Game) {
+    let n = g.count()
+    g.seats = n
+    g.played = 0
+    g.winner = NOBODY
+    if n == 0 { return }
+    let order: [u32; 16] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    for k in 1..n {
+        let i = (n - k).to_u64()
+        let j = (g.draw() % (n - k + 1)).to_u64()
+        let old = order[i]
+        order[i] = order[j]
+        order[j] = old
+    }
+    let first = g.random()
+    let ring = g.feel[START_RING]
+    let k: u64 = 0
+    for i in 0..SLOTS {
+        let b = g.balls[i]
+        if !b.used { continue }
+        let angle = (first + order[k].to_f32() / n.to_f32()) * std.f32.TAU
+        k += 1
+        g.balls[i] = Ball {
+            used: true,
+            bot: b.bot,
+            nature: b.nature,
+            sx: b.sx,
+            sz: b.sz,
+            held: b.held,
+            state: .Playing,
+            lives: g.feel[LIVES].to_u32(),
+            x: near(std.f32.cos(angle) * ring, PLACE_GRID),
+            y: near(g.radius(), PLACE_GRID),
+            z: near(std.f32.sin(angle) * ring, PLACE_GRID),
+        }
+    }
+}
+
+/// A press counts for this many steps, so that one just before the dash is ready isn't lost.
+const REMEMBER: u32 = 8
+
+/// The joystick and the buttons of a slot, for people and bots alike.
+pub fn Game.input(mut g: Game, slot: u32, x: f32, z: f32, buttons: u32) {
+    if slot >= NOBODY || !g.balls[slot.to_u64()].used || !x.is_finite() || !z.is_finite() { return }
+    // Huge numbers would overflow the square.
+    let cx = x.max(-1000.0).min(1000.0)
+    let cz = z.max(-1000.0).min(1000.0)
+    let size = length(cx, cz).max(1.0)
+    let b = g.balls[slot.to_u64()]
+    b.sx = down(cx / size, STICK_GRID)
+    b.sz = down(cz / size, STICK_GRID)
+    let pressed = buttons & 1 == 1
+    if pressed && !b.held { b.want = REMEMBER }
+    b.held = pressed
+    g.balls[slot.to_u64()] = b
+}
+
+pub fn Game.tune(mut g: Game, what: u32, value: f32) -> bool {
+    if !is_allowed(what.to_u64(), value) { return false }
+    g.feel[what.to_u64()] = value
+    true
+}
+
+/// One step of 1/60 s.
+pub fn Game.step(mut g: Game) {
+    g.tick = g.tick.wrapping_add(1)
+    match g.phase {
+        .Lobby => {}
+        .Countdown => {
+            g.left = g.left.saturating_sub(1)
+            if g.left > 0 { return }
+            g.phase = .Play
+            g.tell(START, NOBODY, NOBODY, 1.0)
+        }
+        .Play => {
+            // Beyond this the platform has long stopped shrinking.
+            if g.played < 65535 { g.played += 1 }
+        }
+        .Over => {
+            g.left = g.left.saturating_sub(1)
+            if g.left == 0 { g.to_lobby() }
+        }
+    }
+    g.think()
+    for i in 0..SLOTS {
+        if g.balls[i].used { g.wait(i) }
+    }
+    let radius = g.radius()
+    let arena = g.arena()
+    g.travel(radius, arena)
+    g.travel(radius, arena)
+    for i in 0..SLOTS {
+        if g.balls[i].used { g.finish(i, radius, arena) }
+    }
+    if g.phase is .Play { g.judge() }
+}
+
+/// After falling off, the ball is drawn falling for this long.
+const FALL_TIME: f32 = 0.9
+/// A ball that comes back drops from this height.
+const DROP: f32 = 0.3
+/// Who comes back inside another ball stays protected for up to this many steps more.
+const LEAVE: u32 = 60
+
+/// The clocks of one ball, and what happens when they run out.
+fn Game.wait(mut g: Game, i: u64) {
+    let b = g.balls[i]
+    b.want = b.want.saturating_sub(1)
+    b.dash = b.dash.saturating_sub(1)
+    b.rest = b.rest.saturating_sub(1)
+    b.by_left = b.by_left.saturating_sub(1)
+    if b.by_left == 0 { b.by = NOBODY }
+    b.left = b.left.saturating_sub(1)
+    match b.state {
+        .Out | .Playing => {}
+        .Falling => if b.left == 0 {
+            b.vx = 0.0
+            b.vy = 0.0
+            b.vz = 0.0
+            b.state = if b.lives == 0 && g.phase is .Play | .Over { .Out } else { .Waiting }
+            b.left = if b.state is .Waiting { ticks(g.feel[WAIT]) } else { 0 }
+        }
+        .Waiting => if b.left == 0 {
+            g.enter(mut b)
+            b.state = .Protected
+            b.left = ticks(g.feel[PROTECT]) + LEAVE
+            g.balls[i] = b
+            g.tell(BACK, i.to_u32(), NOBODY, 1.0)
+        }
+        .Protected => if b.left == 0 || b.left <= LEAVE && g.room(i, b.x, b.z) > g.radius() * 2.0 {
+            b.state = .Playing
+            b.left = 0
+        }
+    }
+    g.balls[i] = b
+    if b.want > 0 && b.rest == 0 && b.state is .Playing | .Protected { g.dash(i) }
+}
+
+/// Where a dash goes: along the joystick, or straight on when it is released.
+fn Game.dash(mut g: Game, i: u64) {
+    let b = g.balls[i]
+    let size = length(b.sx, b.sz)
+    let speed = length(b.vx, b.vz)
+    let aimed = size > 0.2
+    if !aimed && speed < 0.05 || b.y > g.radius() + 0.02 { return }
+    let ux = if aimed { b.sx / size } else { b.vx / speed }
+    let uz = if aimed { b.sz / size } else { b.vz / speed }
+    let fast = g.feel[DASH_SPEED].max(b.vx * ux + b.vz * uz)
+    b.vx = ux * fast
+    b.vz = uz * fast
+    b.want = 0
+    b.dash = ticks(g.feel[DASH_TIME])
+    b.rest = ticks(g.feel[DASH_REST])
+    g.balls[i] = b
+    g.tell(DASH, i.to_u32(), NOBODY, 1.0)
+}
+
+/// Distance from a place to the nearest ball other than `i`.
+fn Game.room(g: Game, i: u64, x: f32, z: f32) -> f32 {
+    let best: f32 = 9.0
+    for j in 0..SLOTS {
+        let b = g.balls[j]
+        if j != i && b.used && b.state is .Playing | .Protected { best = best.min(length(b.x - x, b.z - z)) }
+    }
+    best
+}
+
+/// Puts a ball above the freest place away from the edge, at rest. Its own slot isn't on the platform yet.
+fn Game.enter(mut g: Game, mut b: Ball) {
+    let arena = g.arena()
+    let best: f32 = -1.0
+    let turn = g.random()
+    for k in 0u32..25 {
+        // The middle, then two rings of twelve.
+        let ring: f32 = if k == 0 { 0.0 } else if k <= 12 { 0.35 } else { 0.62 }
+        let angle = (turn + k.to_f32() / 12.0) * std.f32.TAU
+        let x = std.f32.cos(angle) * ring * arena
+        let z = std.f32.sin(angle) * ring * arena
+        // Far enough is far enough; then the place nearer to the middle is better.
+        let free = g.room(SLOTS, x, z).min(0.6) - ring * 0.15
+        if free > best {
+            best = free
+            b.x = near(x, PLACE_GRID)
+            b.z = near(z, PLACE_GRID)
+        }
+    }
+    b.y = near(g.radius() + DROP, PLACE_GRID)
+    b.vx = 0.0
+    b.vy = 0.0
+    b.vz = 0.0
+    b.want = 0
+    b.dash = 0
+    b.rest = 0
+    b.by = NOBODY
+    b.by_left = 0
+}
+
+/// Closing speed of a hit that is worth a sound, and of the strongest one.
+const HIT_LEAST: f32 = 0.2
+const HIT_MOST: f32 = 2.5
+/// For this many steps a fall counts as the work of who hit last.
+const BLAME: u32 = 90
+
+/// Half a step: everybody moves, then contacts are resolved, a few rounds because pushing one ball away may push it
+/// into the next. The order turns around every time, so that no slot has an advantage.
+fn Game.travel(mut g: Game, radius: f32, arena: f32) {
+    let dt: f32 = 1.0 / 120.0
+    for i in 0..SLOTS {
+        let b = g.balls[i]
+        if !b.used || b.state is .Out | .Waiting { continue }
+        let touching = !(b.state is .Falling) && b.stand(radius, arena)
+        b.move_on(g.feel, touching, dt, radius)
+        g.balls[i] = b
+    }
+    for turn in 0u32..4 {
+        for k in 0..SLOTS {
+            let i = if (turn + g.tick) % 2 == 0 { k } else { SLOTS - 1 - k }
+            if g.balls[i].state is .Playing {
+                for j in 0..i {
+                    if g.balls[j].state is .Playing { g.touch(i, j, radius) }
+                }
+            }
+        }
+    }
+    for i in 0..SLOTS {
+        let b = g.balls[i]
+        if b.used && !(b.state is .Out | .Waiting) {
+            let _ = b.stand(radius, arena)
+            g.balls[i] = b
+        }
+    }
+}
+
+fn Game.touch(mut g: Game, i: u64, j: u64, radius: f32) {
+    let dx = g.balls[i].x - g.balls[j].x
+    let dz = g.balls[i].z - g.balls[j].z
+    if dx * dx + dz * dz >= radius * radius * 4.0 { return }
+    let a = g.balls[i]
+    let b = g.balls[j]
+    let hit = meet(mut a, mut b, radius, g.feel)
+    let loud = hit.speed > HIT_LEAST
+    if loud {
+        // A dash is spent by the hit. Who brought a good part of the speed is to blame.
+        a.dash = 0
+        b.dash = 0
+        if hit.first > 0.3 {
+            b.by = i.to_u32()
+            b.by_left = BLAME
+        }
+        if hit.first < 0.7 {
+            a.by = j.to_u32()
+            a.by_left = BLAME
+        }
+    }
+    g.balls[i] = a
+    g.balls[j] = b
+    if loud {
+        let strength = (hit.speed / HIT_MOST).min(1.0)
+        if hit.first >= 0.5 {
+            g.tell(HIT, i.to_u32(), j.to_u32(), strength)
+        } else {
+            g.tell(HIT, j.to_u32(), i.to_u32(), strength)
+        }
+    }
+}
+
+/// Below this share of its radius a ball at the rim can't be saved any more.
+const LOST: f32 = 0.75
+
+/// The end of a step for one ball: is it lost, and rounding to the grid.
+fn Game.finish(mut g: Game, i: u64, radius: f32, arena: f32) {
+    let b = g.balls[i]
+    let falls = b.state is .Playing | .Protected && b.y < radius * LOST && length(b.x, b.z) > arena
+    if falls {
+        b.state = .Falling
+        b.left = ticks(FALL_TIME)
+        b.dash = 0
+        if g.phase is .Play { b.lives = b.lives.saturating_sub(1) }
+    }
+    b.settle()
+    g.balls[i] = b
+    if falls {
+        g.tell(FALL, i.to_u32(), b.by, 1.0)
+        if g.phase is .Play && b.lives == 0 { g.tell(OUT, i.to_u32(), b.by, 1.0) }
+    }
+}
+
+/// Ends the round when at most one has lives left. If the last ones fall in the same step, nobody wins.
+fn Game.judge(mut g: Game) {
+    if g.contenders() > 1 { return }
+    for i in 0..SLOTS {
+        if g.balls[i].used && g.balls[i].lives > 0 { g.winner = i.to_u32() }
+    }
+    g.phase = .Over
+    g.left = ticks(g.feel[OVER])
+    g.tell(WON, g.winner, NOBODY, 1.0)
+}

@@ -1,0 +1,224 @@
+// Measures web/wasm/game.wasm: time per step, rounds between bots, a fuzz of all exports.
+//   node game/bench.mjs [--rounds 500] [--fuzz SECONDS] [--tune number=value,...]
+//   node game/bench.mjs --svg FILE [--seed 7] [--players 4] [--from 0] [--seconds 5]     paths from above
+// Run game/build.sh first.
+import { readFileSync, writeFileSync } from 'node:fs'
+import { performance } from 'node:perf_hooks'
+
+const here = new URL('.', import.meta.url)
+const args = process.argv.slice(2)
+const option = (name, or) => { const i = args.indexOf(`--${name}`); return i < 0 ? or : args[i + 1] }
+
+const x = new WebAssembly.Instance(
+  new WebAssembly.Module(readFileSync(new URL('../web/wasm/game.wasm', here))), {}).exports
+x.__wasm_call_ctors?.()
+const take = (Type, n) => {
+  const at = x.blood_alloc(n * Type.BYTES_PER_ELEMENT, 16) >>> 0
+  return { at, n, get view() { return new Type(x.memory.buffer, at, n) } }
+}
+const out = take(Float32Array, 272)
+const seen = take(Float32Array, 128 * 8)
+const saved = take(Uint8Array, 1024)
+const tunes = option('tune', '').split(',').filter(Boolean).map((s) => s.split('=').map(Number))
+
+const quantile = (list, q) => {
+  const s = [...list].sort((a, b) => a - b)
+  return s.length ? s[Math.min(s.length - 1, Math.floor(q * s.length))] : NaN
+}
+const view = (h) => { if (x.gm_view(h, out.at, out.n) !== 272) throw new Error('no view'); return out.view }
+const events = (h) => {
+  const n = x.gm_events(h, seen.at, seen.n)
+  const v = seen.view
+  return Array.from({ length: n }, (_, i) => v.slice(i * 8, i * 8 + 8))
+}
+function open(seed, bots) {
+  const h = x.gm_open(seed)
+  for (const [what, value] of tunes) if (!x.gm_tune(h, what, value)) throw new Error(`tune ${what}`)
+  for (let i = 0; i < bots; i++) x.gm_join(h, 1)
+  if (bots > 1 && !x.gm_start(h)) throw new Error('no start')
+  return h
+}
+
+// One round of bots; `each` sees every step.
+function round(seed, bots, each) {
+  const h = open(seed, bots)
+  const r = { seconds: 0, winner: -1, falls: 0, pushed: 0, hits: 0, dashes: 0, shrunk: false, over: false }
+  for (let step = 0; step < 60 * 400 && !r.over; step++) {
+    x.gm_step(h, 1)
+    each?.(h, step)
+    if (step % 4 && !each) continue
+    for (const e of events(h)) {
+      if (e[0] === 1) r.hits++
+      if (e[0] === 2) r.dashes++
+      if (e[0] === 3) { r.falls++; if (e[2] >= 0) r.pushed++ }
+      if (e[0] === 6) { r.over = true; r.winner = e[1] }
+    }
+    r.seconds = step / 60 - 3
+  }
+  r.shrunk = view(h)[4] < 1
+  x.gm_close(h)
+  return r
+}
+
+function timing() {
+  for (const n of [2, 8, 16]) {
+    // Long shrinking and many lives keep everybody rolling.
+    const ms = []
+    let steps = 0
+    for (let seed = 1; steps < 60000; seed++) {
+      const h = open(seed, n)
+      x.gm_tune(h, 14, 600)
+      x.gm_step(h, 200)
+      for (let k = 0; k < 20; k++) {
+        const t = performance.now()
+        x.gm_step(h, 60)
+        ms.push((performance.now() - t) / 60)
+        steps += 60
+      }
+      x.gm_close(h)
+    }
+    const h = open(1, n)
+    x.gm_step(h, 300)
+    const size = x.gm_save(h, saved.at, saved.n)
+    x.gm_close(h)
+    const us = (q) => (quantile(ms, q) * 1000).toFixed(1)
+    console.log(`${n} balls: ${us(0.5)} µs a step, 95% ${us(0.95)} µs; saved state ${size} bytes`)
+  }
+}
+
+function rounds(count) {
+  console.log('bots  rounds  seconds: 5% median 95%  shrunk  draws  falls by a hit  hits/s  dashes/s/ball  wins by slot %')
+  for (const n of [2, 3, 4, 8, 16]) {
+    const list = Array.from({ length: count }, (_, i) => round(i * 7919 + n, n))
+    const sum = (f) => list.reduce((s, r) => s + f(r), 0)
+    const wins = Array(n).fill(0)
+    for (const r of list) if (r.winner >= 0) wins[r.winner]++
+    if (list.some((r) => !r.over)) throw new Error('a round without an end')
+    const s = list.map((r) => r.seconds)
+    const total = sum((r) => r.seconds)
+    const pc = (v) => `${(100 * v).toFixed(0)}%`
+    console.log(`${String(n).padStart(4)}  ${count}  ${[0.05, 0.5, 0.95].map((q) => quantile(s, q).toFixed(0)).join(' ')}`
+      + `  ${pc(sum((r) => r.shrunk ? 1 : 0) / count)}  ${sum((r) => r.winner < 0 ? 1 : 0)}`
+      + `  ${pc(sum((r) => r.pushed) / sum((r) => r.falls))}  ${(sum((r) => r.hits) / total).toFixed(1)}`
+      + `  ${(sum((r) => r.dashes) / total / n).toFixed(2)}  ${wins.map((w) => (100 * w / count).toFixed(0)).join(' ')}`)
+  }
+}
+
+// Calls everything in random order with values from good to absurd. A trap throws by itself.
+function fuzz(seconds) {
+  let c = 12345
+  const rnd = (n) => { c ^= c << 13; c ^= c >>> 17; c ^= c << 5; return (c >>> 0) % n }
+  const wild = [NaN, Infinity, -Infinity, 0, -0, 1e38, -1e38, 1e-40, 1, -1, 0.5, 4294967295, -5]
+  const number = () => (rnd(4) ? rnd(2001) / 1000 - 1 : wild[rnd(wild.length)])
+  const handles = []
+  let calls = 0, loaded = 0, refused = 0
+  const end = performance.now() + seconds * 1000
+  while (performance.now() < end) {
+    if (handles.length < 6) handles.push(x.gm_open(rnd(2 ** 32)))
+    const h = rnd(50) ? handles[rnd(handles.length)] : BigInt(rnd(100000)) * 7919n
+    calls++
+    const what = rnd(100)
+    if (what < 8) x.gm_join(h, rnd(3))
+    else if (what < 11) x.gm_leave(h, rnd(3) ? rnd(16) : rnd(2 ** 32))
+    else if (what < 15) x.gm_start(h)
+    else if (what < 45) x.gm_input(h, rnd(20), number(), number(), rnd(4))
+    else if (what < 75) x.gm_step(h, rnd(60) ? rnd(200) : rnd(2 ** 32))
+    else if (what < 80) x.gm_events(h, seen.at, rnd(2) ? seen.n : rnd(20))
+    else if (what < 83) x.gm_tune(h, rnd(20), rnd(2) ? number() * 5 : number())
+    else if (what < 98) {
+      // A state with a few bytes changed goes into another game.
+      const n = x.gm_save(h, saved.at, saved.n)
+      const v = saved.view
+      for (let k = rnd(4); k > 0; k--) v[rnd(Math.max(n, 1))] = rnd(256)
+      const other = handles[rnd(handles.length)]
+      if (x.gm_load(other, saved.at, rnd(8) ? n : rnd(1024))) loaded++
+      else refused++
+    } else if (what < 99 && rnd(4) === 0) x.gm_close(handles.splice(rnd(handles.length), 1)[0])
+    if (x.gm_view(h, out.at, out.n)) {
+      const v = out.view
+      for (let i = 0; i < 272; i++) if (!Number.isFinite(v[i])) throw new Error(`value ${i} is ${v[i]}`)
+      for (let s = 16; s < 272; s += 16) {
+        // Nobody on or in play may be inside the platform.
+        if (v[s] && v[s + 3] === 1 && Math.hypot(v[s + 4], v[s + 6]) < v[4] - 0.01 && v[s + 5] < 0) {
+          throw new Error(`slot ${s / 16 - 1} is below the platform`)
+        }
+      }
+    }
+  }
+  console.log(`fuzz: ${calls} calls in ${seconds} s, ${loaded} changed states taken, ${refused} refused, `
+    + `no trap, every number finite, memory ${(x.memory.buffer.byteLength / 1048576).toFixed(1)} MB`)
+}
+
+// The same play as in core/same_tests.blood, whose numbers come from the native build.
+function same() {
+  const text = readFileSync(new URL('core/same_tests.blood', here), 'utf8')
+  const want = [...text.matchAll(/Same \{ seed: (\d+), people: (\d+), bots: (\d+), sum: (\d+) \}/g)].map((m) => m.slice(1).map(Number))
+  if (!want.length) throw new Error('no numbers in same_tests.blood')
+  for (const [seed, people, bots, sum] of want) {
+    const h = x.gm_open(seed)
+    for (let i = 0; i < people + bots; i++) x.gm_join(h, i < people ? 0 : 1)
+    x.gm_start(h)
+    let c = seed, hash = 2166136261
+    for (let k = 0; k < 4000; k++) {
+      c = (Math.imul(c, 1664525) + 1013904223) >>> 0
+      if (people) x.gm_input(h, k % people, ((c >>> 8) % 255 - 127) / 127, ((c >>> 16) % 255 - 127) / 127, c >>> 31)
+      if (k % 900 === 899) x.gm_start(h)
+      x.gm_step(h, 1)
+      const n = x.gm_save(h, saved.at, saved.n)
+      const v = saved.view
+      for (let i = 0; i < n; i++) hash = Math.imul(hash ^ v[i], 16777619) >>> 0
+    }
+    x.gm_close(h)
+    console.log(`native and wasm, seed ${seed}, ${people} people and ${bots} bots: ${hash === sum ? 'same' : `DIFFERENT, wasm ${hash}`}`)
+    if (hash !== sum) process.exitCode = 1
+  }
+}
+
+// Six pictures of a few seconds each; balls are drawn at the end of their time.
+function svg(file, seed, players, from, each) {
+  const colors = ['#0ff', '#f0f', '#fd0', '#4f6', '#f64', '#68f', '#fff', '#f8a']
+  const panels = Array.from({ length: 6 }, () => ({ paths: [], marks: [], balls: [], arena: 1 }))
+  const last = Array(players).fill(null)
+  let radius = 0
+  const r = round(seed, players, (h, step) => {
+    const at = step / 60 - 3 - from
+    const panel = panels[Math.floor(at / each)]
+    if (at < 0 || !panel) return
+    const v = view(h)
+    radius = v[5]
+    panel.arena = v[4]
+    panel.balls = []
+    for (let i = 0; i < players; i++) {
+      const s = v.slice(16 + i * 16, 32 + i * 16)
+      if (!(s[3] === 1 || s[3] === 4 || (s[3] === 2 && s[5] > -0.6))) { last[i] = null; continue }
+      const x = s[4] * 100, y = s[6] * 100, color = colors[i % 8]
+      if (last[i]?.panel !== panel) {
+        last[i] = { panel, points: [], dash: 1 }
+        panel.paths.push({ color, points: last[i].points })
+      }
+      last[i].points.push(`${x.toFixed(1)},${y.toFixed(1)}`)
+      if (step % 12 === 0) panel.marks.push(`<circle cx="${x}" cy="${y}" r="1.3" fill="${color}"/>`)
+      if (s[14] < last[i].dash) panel.marks.push(`<circle cx="${x}" cy="${y}" r="4" fill="none" stroke="${color}"/>`)
+      last[i].dash = s[14]
+      panel.balls.push(`<circle cx="${x}" cy="${y}" r="${radius * 100}" fill="${color}" fill-opacity="0.25" stroke="${color}"/>`)
+    }
+  })
+  const drawn = panels.map((p, k) => `<g transform="translate(${140 + 280 * (k % 3)} ${150 + 290 * Math.floor(k / 3)})">
+<circle r="100" fill="none" stroke="#446"/><circle r="${p.arena * 100}" fill="#1a1a30" stroke="#88f"/>
+${p.paths.map((l) => `<polyline points="${l.points.join(' ')}" fill="none" stroke="${l.color}" stroke-width="1.2"/>`).join('')}
+${p.marks.join('')}${p.balls.join('')}
+<text x="-130" y="-125" fill="#ccc" font-size="12">${from + k * each} to ${from + (k + 1) * each} s</text></g>`)
+  writeFileSync(file, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 620" width="1260" height="930" font-family="sans-serif">
+<rect width="840" height="620" fill="#0a0a14"/>${drawn.join('\n')}
+<text x="10" y="605" fill="#ccc" font-size="12">Seed ${seed}: ${r.seconds.toFixed(0)} s, ${r.falls} falls, ${r.hits} hits. A dot every 0.2 s, a ring where a dash starts.</text></svg>`)
+  console.log(JSON.stringify(r))
+}
+
+if (option('svg')) svg(option('svg'), Number(option('seed', 7)), Number(option('players', 4)),
+  Number(option('from', 0)), Number(option('seconds', 5)))
+else {
+  if (!tunes.length) same()
+  timing()
+  rounds(Number(option('rounds', 500)))
+  fuzz(Number(option('fuzz', 15)))
+}

@@ -1,0 +1,97 @@
+namespace game
+
+// Bots see what a player sees (places and movements) and answer through `Game.input`, a few times a second.
+
+/// One trait of a bot's nature, 0 to 1.
+fn part(nature: u32, at: u32) -> f32 { ((nature >> (at * 2)) & 3).to_f32() / 3.0 }
+
+fn Game.think(mut g: Game) {
+    // Steps between two looks, for the quickest bot.
+    let quickest: u32 = 8
+    for i in 0..SLOTS {
+        let b = g.balls[i]
+        if !b.used || !b.bot { continue }
+        let every = quickest + ((b.nature >> 4) & 3) * 2
+        if g.tick.wrapping_add(i.to_u32() * 5) % every != 0 { continue }
+        if g.phase is .Play && b.state is .Playing | .Protected { g.decide(i, b) } else { g.input(i.to_u32(), 0.0, 0.0, 0) }
+    }
+}
+
+/// Whom to chase: near, near the edge, and rather the same as before.
+fn Game.prey(g: Game, i: u64, me: Ball) -> u32 {
+    let best: f32 = 99.0
+    let found = NOBODY
+    for j in 0..SLOTS {
+        let b = g.balls[j]
+        if j == i || !b.used || !(b.state is .Playing) { continue }
+        let score = length(b.x - me.x, b.z - me.z) - length(b.x, b.z) * 0.5
+        if j.to_u32() == me.target { score -= 0.2 }
+        if score < best {
+            best = score
+            found = j.to_u32()
+        }
+    }
+    found
+}
+
+fn Game.decide(mut g: Game, i: u64, me: Ball) {
+    let slot = i.to_u32()
+    let bold = part(me.nature, 0)
+    let careful = part(me.nature, 1)
+    let clumsy = part(me.nature, 3)
+    let radius = g.radius()
+    let arena = g.arena()
+    // Too near to the edge, now or soon: back to the middle, in an emergency with a dash.
+    let ahead = 0.28 + 0.12 * careful
+    let ax = me.x + me.vx * ahead
+    let az = me.z + me.vz * ahead
+    let far = length(ax, az)
+    if far > arena - radius * (0.3 + 0.7 * careful) {
+        let here = length(me.x, me.z).max(0.001)
+        let outward = (me.vx * me.x + me.vz * me.z) / here
+        let panic = here > arena - radius * 1.5 && outward > 0.9 && g.random() < 0.6
+        g.input(slot, -(ax / far), -(az / far), if panic { 1 } else { 0 })
+        return
+    }
+    let target = g.prey(i, me)
+    g.balls[i].target = target
+    if target == NOBODY {
+        g.input(slot, me.x * -1.5, me.z * -1.5, 0)
+        return
+    }
+    let it = g.balls[target.to_u64()]
+    let now = length(it.x - me.x, it.z - me.z).max(0.001)
+    // Where it will be when I arrive.
+    let lead = (now / 1.8).min(0.35)
+    let tx = it.x + it.vx * lead
+    let tz = it.z + it.vz * lead
+    let dx = tx - me.x
+    let dz = tz - me.z
+    let gap = length(dx, dz).max(0.001)
+    let out = length(tx, tz)
+    // Direction in which it would fall off, and how well a push from here goes that way.
+    let ux = if out > 0.15 { tx / out } else { dx / gap }
+    let uz = if out > 0.15 { tz / out } else { dz / gap }
+    let good = (dx * ux + dz * uz) / gap
+    // It comes at me fast while I am on the outer side: step aside, towards the middle.
+    let coming = -(it.vx * dx + it.vz * dz) / gap
+    if coming > 1.2 && gap < 0.6 && good < 0.0 && g.random() < 0.3 + 0.6 * careful {
+        let side: f32 = if dx * me.z - dz * me.x > 0.0 { -1.0 } else { 1.0 }
+        g.input(slot, dz / gap * side, -(dx / gap) * side, 0)
+        return
+    }
+    let error = (0.1 + 0.25 * clumsy) * gap
+    let ex = (g.random() * 2.0 - 1.0) * error
+    let ez = (g.random() * 2.0 - 1.0) * error
+    if good > 0.4 && gap < 0.4 + 0.25 * bold && me.rest == 0 && g.random() < 0.2 + 0.4 * bold {
+        let size = length(dx + ex, dz + ez).max(0.001)
+        g.input(slot, (dx + ex) / size, (dz + ez) / size, 1)
+        return
+    }
+    // From the outer side, go around to its inner side first.
+    let back: f32 = if good > 0.1 { 0.0 } else { radius * 3.5 }
+    let wx = dx - ux * back + ex
+    let wz = dz - uz * back + ez
+    let size = length(wx, wz).max(0.001)
+    g.input(slot, wx / size, wz / size, 0)
+}

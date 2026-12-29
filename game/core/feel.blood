@@ -1,0 +1,68 @@
+namespace game
+
+// Every number that shapes how the game feels. The unit of length is the arena's starting radius, times are seconds.
+// `gm_tune` changes them by position in `TABLE`; `README.md` lists them.
+
+@derive(Copy)
+pub struct Tunable {
+    pub start: f32
+    pub least: f32
+    pub most: f32
+}
+
+/// Push of the joystick, and how strongly speed fades. Top speed is ACCEL / DRAG.
+pub const ACCEL: u64 = 0
+pub const DRAG: u64 = 1
+/// How much stronger the joystick is against the present movement.
+pub const BRAKE: u64 = 2
+pub const DASH_SPEED: u64 = 3
+/// For this long a dash neither slows down nor turns.
+pub const DASH_TIME: u64 = 4
+pub const DASH_REST: u64 = 5
+/// How heavy a dashing ball is for the ball it hits; others weigh 1.
+pub const DASH_WEIGHT: u64 = 6
+/// Share of the closing speed that comes back after a hit.
+pub const BOUNCE: u64 = 7
+pub const GRAVITY: u64 = 8
+/// Ball radius with two players; it falls with the fourth root of their number.
+pub const BALL: u64 = 9
+pub const LIVES: u64 = 10
+pub const COUNTDOWN: u64 = 11
+pub const WAIT: u64 = 12
+pub const PROTECT: u64 = 13
+/// The platform starts to shrink after this time of play, by this much a second.
+pub const SHRINK_AFTER: u64 = 14
+pub const SHRINK_SPEED: u64 = 15
+pub const OVER: u64 = 16
+/// Distance of the starting places from the middle.
+pub const START_RING: u64 = 17
+
+pub const TUNABLES: u64 = 18
+
+pub const TABLE: [Tunable; 18] = [
+    Tunable { start: 2.8, least: 0.1, most: 20.0 },
+    Tunable { start: 2.4, least: 0.0, most: 20.0 },
+    Tunable { start: 1.6, least: 1.0, most: 5.0 },
+    Tunable { start: 2.3, least: 0.1, most: 4.5 },
+    Tunable { start: 0.16, least: 0.02, most: 1.0 },
+    Tunable { start: 1.8, least: 0.1, most: 4.0 },
+    Tunable { start: 2.0, least: 1.0, most: 10.0 },
+    Tunable { start: 0.85, least: 0.0, most: 1.0 },
+    Tunable { start: 8.0, least: 1.0, most: 50.0 },
+    Tunable { start: 0.15, least: 0.08, most: 0.25 },
+    Tunable { start: 3.0, least: 1.0, most: 9.0 },
+    Tunable { start: 3.0, least: 0.1, most: 10.0 },
+    Tunable { start: 1.0, least: 0.1, most: 10.0 },
+    Tunable { start: 1.8, least: 0.1, most: 10.0 },
+    Tunable { start: 50.0, least: 0.0, most: 600.0 },
+    Tunable { start: 0.02, least: 0.005, most: 1.0 },
+    Tunable { start: 5.0, least: 0.1, most: 60.0 },
+    Tunable { start: 0.62, least: 0.3, most: 0.8 },
+]
+
+pub fn is_allowed(what: u64, value: f32) -> bool {
+    what < TUNABLES && value >= TABLE[what].least && value <= TABLE[what].most
+}
+
+/// Steps of 1/60 s in a time, at least one.
+pub fn ticks(seconds: f32) -> u32 { std.num.max((seconds * 60.0 + 0.5).to_u32(), 1) }
