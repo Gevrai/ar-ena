@@ -179,3 +179,7 @@ decided. Never delete an entry; write a new one that replaces it.
 - "i wasnt able to go into fullscreen in safari. and the top bar ui in android clashes with the phone top bar (is it
   possible to remove the elements, i still see the time, the batterry, notifs, etc)". Wanted: nothing but the game on the
   screen where the phone allows it, and never an own button under the phone's bar.
+
+## 2026-12-29 — iPhone sideways, tested (user)
+- "iphone landscape works now, both ways. it is very stable , more than expected"; "it offsets really only noticeably at
+  the end moving fast, rest is quite good". Following details of the table is still not built; it stays planned.
