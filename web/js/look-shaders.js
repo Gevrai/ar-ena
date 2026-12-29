@@ -203,7 +203,7 @@ export const BALL_VS = `layout(location=0) in vec3 nor; layout(location=1) in ve
   vec3 back(vec3 v) { return v + 2. * cross(-q.xyz, cross(-q.xyz, v) + q.w * v); }
   void main() { own = nor; n = nor + 2. * cross(q.xyz, cross(q.xyz, nor) + q.w * nor); p = at.xyz + n * at.w; c = col; l = look;
     int k = int(look.w + .5) * 4; two = kinds[k]; how = kinds[k + 2]; fine = kinds[k + 3];
-    vec4 other = kinds[k + 1]; if (dot(abs(two.rgb - col.rgb), vec3(1)) < .8) two.rgb = other.rgb; // too much like the player's own colour
+    vec4 other = kinds[k + 1]; if (dot(abs(sqrt(two.rgb) - sqrt(col.rgb)), vec3(1)) < .75) two.rgb = other.rgb; // too much like the player's own colour
     vec4 middle = pv * vec4(at.xyz, 1.); float wide = max(1., at.w * dots / middle.w), m = wide / ${MARBLE / 2 - 1}.; // the radius in dots of the screen, and those for a dot of the picture
     size = vec4(1. / wide, max(0., -log2(m)), other.a > .5 ? clamp(7. * m, 1., 12.) : 1., 1. / at.w);
     vec3 from = eye;
