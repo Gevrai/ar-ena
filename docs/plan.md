@@ -215,3 +215,17 @@ public service (decided by the user), in part 2.
 - Sumo on the disc stays byte for byte what it is, apart from the version of the save.
 - The page and the room get this after "Phone to phone" part 1: wishes `mode`, `option`, `length_cm`, `width_cm`,
   `corners`, in place of `diameter_cm`.
+
+### Phone to phone, part 1: done, 2026-12-29
+Behind `?p2p`: "Host on this phone", "Join another phone", texts of about 100 signs copied by hand. Modules: `link.js`
+(what a link is), `rtc.js` (WebRTC), `invite.js` (the texts), `guest.js`, `host.js` (room and its clock), `meet.js`.
+Tests: `web/test/p2p.mjs`, `invite.mjs`, `p2p-lag.mjs`. `rm_take` returns the needed length when the space is too small;
+the seed of `rm_open` is ignored.
+- Hosting costs 5.6 ms a second with 8 balls and 7.3 ms with 16, here. About 14 kB/s for each guest.
+- A hidden host's room goes on as long as the browser doesn't freeze the page; then guests read "The host is away" and
+  wait up to 60 s. Chrome on Android may freeze after a minute.
+- Browsers give true local addresses only with camera permission, otherwise `.local` names.
+- Chrome plans a permission of its own for WebRTC in the local network, which can matter on GitHub Pages.
+- PeerJS: its library isn't needed, its small WebSocket protocol is enough (type, src, dst, payload; a heartbeat).
+- Open: a lost wire needs new texts, no inviting during a round, no moving of the host to another phone. Only real
+  phones can show: screen lock, hotspot, iPhone, battery.
