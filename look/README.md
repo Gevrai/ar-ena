@@ -111,6 +111,7 @@ look.draw(proj, view, strength, metres, g, me, now, aim, { things, n, walls, dar
   Unknown kinds get a plain block, unknown looks a coin. In Blood a mark's number is 64 + its state, the hill's next place is 80.
 - **Levels**: 0 without a shadow map, 1 with one, 2 with a larger one and the mirror. It goes down when pictures take over
   38 ms, and up only in the lobby. A change that didn't help is taken back and not tried again.
+  `?look=0` (to 2) in the game's address keeps one level.
 - Models and surfaces are made in a worker, the shaders beside the game where the browser can.
 
 ## Between Blood and WebGL

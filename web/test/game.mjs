@@ -339,7 +339,7 @@ const flat2 = async (b, srv) => {
   }, b);
 
   await test('jump and dash: slide between them, short taps, early dash, clear direction, left-handed, landscape, levels', async () => {
-    const s = srv.site('j'), p = await b.page(BASE + 'j/?try', { inject: [spy, tuned({ COUNTDOWN: 1, LIVES: 9, SHRINK_AFTER: 180, PROTECT: 6, WAIT: 0.5, ACCEL: 1, DASH_SPEED: 0.7 }), remember('bots', 1)] });
+    const s = srv.site('j'), p = await b.page(BASE + 'j/?try&look=0', { inject: [spy, tuned({ COUNTDOWN: 1, LIVES: 9, SHRINK_AFTER: 180, PROTECT: 6, WAIT: 0.5, ACCEL: 1, DASH_SPEED: 0.7 }), remember('bots', 1)] });
     await until('the card', () => p.shown('card'), 20000);
     await p.eval(`document.querySelectorAll('#levels button')[1].click()`);
     await until('medium', async () => (await state(p)).levels.slice(-1)[0] === 2);
@@ -490,7 +490,7 @@ const flat2 = async (b, srv) => {
     for (const [n, level, calls, most] of [[8, 0, 6, 14000], [16, 0, 6, 20000], [16, 1, 9, 40000], [16, 2, 10, 75000]]) {
       await p.eval(`void (async () => { window.__drawn = null;
         const [{ Look }, { LocalGame }, { FlatView }] = await Promise.all(['look', 'game', 'flat'].map(m => import('./js/' + m + '.js')));
-        const c = document.createElement('canvas'); c.width = 824; c.height = 1830;
+        const c = document.createElement('canvas'); c.width = 412; c.height = 915; // software drawing: the calls count, not the pixels
         const gl = c.getContext('webgl2', { antialias: true }), a = new Look(gl, { theme: '${NEON}', level: LEVEL, fixed: true }), g = await LocalGame.load(), ms = [];
         g.start(${n - 1});
         for (let k = 0; k < 16; k++) a.look(k, 'Somebody ' + k, k, k);
@@ -511,7 +511,7 @@ const flat2 = async (b, srv) => {
 };
 
 // The platform covers the tracker, the rim is where the pose puts it. pose: true view; size in pixels of the shot.
-const shines = ([r, g, b]) => (g > 200 && b > 200 && r < 190) || (r > 215 && g < 170 && b > 110 && r - g > 70 && b - g > 20); // the tube in cyan or pink, not its glow on the table
+const shines = ([r, g, b]) => (g > 200 && b > 200 && r < 190) || (r > 215 && g < 170 && b > 110 && r - g > 70 && b - g > 20) || (b > 225 && r > 120 && g > 120 && b - Math.min(r, g) > 40); // the tube in cyan, pink or between them, not its glow on the table
 // Balls and names may cover it. Each picture comes with the game's view v taken right after it, so the places behind a ball are known.
 // The platform's pose is the same in all pictures of one call; a caller whose pose changes between pictures calls this once per pose.
 // Pictures go on, 300 ms apart, until 18 places, 3 degrees apart, came free of balls, names and panels; a place is right if a picture where it is free shines.

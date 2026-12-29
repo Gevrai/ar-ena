@@ -55,7 +55,9 @@ export class GameScreen {
   constructor(gl, root, on = {}) {
     this.root = root;
     this.on = on;
-    this.drawing = new Look(gl);
+    // ?look=0 to 2 keeps one level of detail, for comparing on a phone and for tests.
+    const level = /[?&]look=([0-2])/.exec(location.search);
+    this.drawing = new Look(gl, level ? { level: +level[1], fixed: true } : {});
     this.drawing.onshow = theme => dress(root, theme);
     this.drawing.themes().then(list => { this.themes = list; this.soloGames.themed(list); this.lobby.games.themed(list); this.panels(); }).catch(() => {}); // the drawing tells what is wrong
     this.heading = new Heading();

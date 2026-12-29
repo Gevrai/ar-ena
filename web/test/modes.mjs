@@ -51,7 +51,7 @@ const spy = `(() => { const start = WebAssembly.instantiate, log = window.__gm =
   WebAssembly.instantiate = async (...a) => { const r = await start.apply(WebAssembly, a), e = r.instance.exports; if (!e.gm_open) return r; const x = { ...e };
     x.gm_input = (h, s, ...i) => { log.me = s; log.input = i; return e.gm_input(h, s, ...i); };
     x.gm_load = (...i) => { log.loads++; return e.gm_load(...i); };
-    x.gm_view = (h, p, n) => { const k = e.gm_view(h, p, n); log.view = Array.from(new Float32Array(e.memory.buffer, p, n)); return k; };
+    x.gm_view = (h, p, n) => { const k = e.gm_view(h, p, n); log.view = Array.from(new Float32Array(e.memory.buffer, p, n)); if (log.view[1] === 3 && !document.getElementById('card').hidden) log.result = document.getElementById('title').textContent; return k; };
     x.gm_things = (h, p, n) => { const k = e.gm_things(h, p, n); log.things = Array.from(new Float32Array(e.memory.buffer, p, k * 12)); return k; };
     x.gm_scores = (h, p, n) => { const k = e.gm_scores(h, p, n); log.scores = Array.from(new Float32Array(e.memory.buffer, p, 17)); return k; };
     return { instance: { exports: x } }; };
@@ -418,8 +418,7 @@ for (const m of MODES) await test('round-' + m.key, `${m.name} in ${ownTheme(m)}
   await p.click('go');
   await is(p, 2);
   for (let i = 0; i < 3; i++) { await sleep(500); await shot(p, `round-${m.key}-${i}`); }
-  await is(p, 3, 80000);
-  await until('the result', () => p.shown('card'), 40000);
+  await until('the result', () => p.shown('card'), 90000); // it is short: the page may be back in the lobby already
   await shot(p, `round-${m.key}-end`);
   quiet(p);
 });
@@ -472,7 +471,7 @@ for (const key of Object.keys(NAMES).filter(has)) {
         await throwOne(p, `${name}-hoops-charge`);
         await sleep(300); await shot(p, `${name}-hoops-thrown`);
         if (name === 'xr') { // walking up to the arena: first the wall, then red and no throw
-          const go = async (dist, up) => p.eval(`(() => { __xr.views[0] = ${JSON.stringify(Array.from(lookAt(centre, dist, up * D, 0.6)))}; })()`);
+          const go = async (dist, up) => p.eval(`(() => { __xr.views.push(${JSON.stringify(Array.from(lookAt(centre, dist, up * D, 0.6)))}); __xr.phase = __xr.views.length - 1; })()`);
           await go(0.36, 50); await sleep(900); await shot(p, 'xr-hoops-wall');
           assert.equal(await p.shown('tooNear'), false);
           await until('the hand is free', async () => (await mine(p)) === 0, 12000);
@@ -507,6 +506,7 @@ for (const key of Object.keys(NAMES).filter(has)) {
     await shot(a, `${name}-${key}-panel`);
     await tab(a, 'game'); await a.eval(`document.querySelector('[data-tab=game]').click()`);
     await sleep(1300);
+    if (key === 'hoops') { await a.eval(`document.getElementById('roomMore').click()`); await until('the bot', async () => (await view(a))[16 + 32] === 1); } // with nobody hitting, the round would go on after its time
     await a.click('startRound');
     for (const p of [a, b]) await is(p, 2);
     if (key === 'hoops') {
@@ -515,13 +515,12 @@ for (const key of Object.keys(NAMES).filter(has)) {
       const me = await b.eval('__gm.me');
       await until('the host sees it', async () => (await marks(a, BALLS)).some(t => t[8] === me), 4000);
       await throwOne(a); await shot(a, `${name}-hoops-host`);
-      await is(a, 3, 70000);
     } else {
       await until('the same mark at both', async () => { const [x, y] = [await marks(a, MARKS), await marks(b, MARKS)]; return x.length === 1 && y.length === 1 && x[0][1] === y[0][1]; }, 8000);
       const end = Date.now() + 75000;
       while ((await phase(b)) === 2 && Date.now() < end) { await steer(b, 1500); await shot(b, `${name}-${key}-guest`); }
     }
-    await Promise.all([a, b].map(async p => { await is(p, 3, 40000); await until('the result', () => p.shown('card')); }));
+    for (const p of [a, b]) await until('the result', () => p.eval('__gm.result'), 75000); // shown shortly, then the lobby comes back
     await shot(b, `${name}-${key}-end`);
     quiet(a, b);
   };
