@@ -288,3 +288,11 @@ decided. Never delete an entry; write a new one that replaces it.
   the middle would be cool".
 - Orchestrator, open to change: the scoreboard lies flat, so balls roll over it and every minigame stays as it is; it turns its
   writing to whoever looks. The edge is a thin line on the table, and who crosses it rolls on over the table and fades.
+
+## 2026-12-29 — Petanque, rotation, compass, Goals (user)
+- Petanque: no switching of sides, always throw from the same one.
+- Size panel: a rotation too. All of these options (x, y, scale, rotation) apply to everyone.
+- Without a marker: use the phones' compass, if it helps, so that everyone sees the arena from their own side and all agree;
+  each still places it by hand. "It's fun that everyone sees their own pov but it all syncs up."
+- Goals is "boring": the floor must slope towards the goals in its width too, not only its length, since balls too often just
+  bounce around slowly. A paddle should be able to come out of its goal: balls are "often just out of reach barely".
