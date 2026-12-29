@@ -100,7 +100,7 @@ test "the paddle follows the phone from each side, the way the phone goes to its
             // the phone in the arena.
             let far = places[i].1 * z < 0.0 && places[i].0.abs() < places[i].1.abs()
             let way = moved[i].0 - places[i].0
-            if far { assert x * way > 0.05 } else { assert u > 0.05 }
+            if far { assert x * way > 0.03 } else { assert u > 0.03 }
         }
     }
 }
@@ -255,9 +255,165 @@ test "the direction off a paddle follows where it was hit and how the paddle mov
         }
         let o = g.bodies[SLOTS]
         off[n] = o.vx * tx + o.vz * tz
-        assert o.vx * s.nx + o.vz * s.nz > 2.0 && g.loose[0].state == 1
+        assert o.vx * s.nx + o.vz * s.nz > goals_slowest(g) - 0.05 && goals_last(g.loose[0]) == 0
     }
     assert off[0] < -0.3 && off[1].abs() < 0.05 && off[2] > 0.3
+}
+
+/// A ball rolls straight onto the still paddle of player 0, who presses `late` steps after the touch (below 0: before it),
+/// never with `.None`. Gives the strength of the strike, 0 without one, and the ball's speed into the field 30 steps after
+/// the touch.
+fn goals_shot(late: Option<i32>, held: bool) -> (f32, f32) {
+    let g = goals_round(1, GOALS_ENDS[..])
+    let s = goals_side(g, if goals_owner(g, 0) is .Some(0) { 0 } else { 1 })
+    let (x, z) = s.place(0.05, GOALS_DEPTH + 0.8)
+    // Once without pressing, to know the step of the touch.
+    let touch: i32 = 0
+    for again in [false, true] {
+        goals_only(mut g, x, z, -s.nx * 1.5, -s.nz * 1.5)
+        g.loose[0].state = 0
+        g.balls[0].rest = 0
+        g.balls[0].tired = 0
+        g.input(0, 0.0, 0.0, 0)
+        g.events.clear()
+        for step in 1i32..=140 {
+            let down = late is .Some(l) && (step == touch + l || held && step > touch + l)
+            if again { g.input(0, 0.0, 0.0, if down { 1 } else { 0 }) }
+            g.memo[GOALS_WAIT] = 600
+            g.step()
+            if !again && events_of(mut g).contains(GOALS_SAVE) {
+                touch = step
+                break
+            }
+            if again && step == touch + 30 {
+                let o = g.bodies[SLOTS]
+                let strikes = [e for e in g.events if e.kind == STRIKE]
+                assert strikes.len() <= 1 && [e for e in g.events if e.kind == GOALS_SAVE].len() == 1
+                return (if strikes.is_empty() { 0.0 } else { strikes[0].strength }, o.vx * s.nx + o.vz * s.nz)
+            }
+        }
+    }
+    assert false
+    (0.0, 0.0)
+}
+
+test "the nearer to the touch a press is, early or late, the harder the hit, down to a normal return" {
+    let (none, least) = goals_shot(.None, false)
+    assert none == 0.0 && least > 0.6
+    let (best, most) = goals_shot(.Some(0), false)
+    assert best == 1.0 && most > least + 1.0
+    // About 50 ms to either side of when one sees it are as good.
+    for late in [-2i32, -1, 1, 2, 3, 4] {
+        let (meets, speed) = goals_shot(.Some(late), false)
+        assert meets == 1.0 && (speed - most).abs() < 0.35
+    }
+    for way in [-1i32, 1] {
+        let before: f32 = 1.0
+        let fast = most + 0.35
+        for off in [6i32, 8, 10, 12, 14] {
+            let (meets, speed) = goals_shot(.Some(way * off), false)
+            if !(meets < before && speed < fast && speed >= least - 0.05) { std.test.fail_msg("$way * $off: $meets after $before, $speed after $fast, least $least") }
+            before = meets
+            fast = speed
+        }
+        assert before < 0.2
+        let (meets, speed) = goals_shot(.Some(way * 20), false)
+        assert meets == 0.0 && (speed - least).abs() < 0.01
+    }
+    // Holding the button down is one press.
+    assert goals_shot(.Some(-20), true).0 == 0.0 && goals_shot(.Some(0), true).0 == 1.0
+}
+
+test "after a press the button rests: long after one into the air, shortly after a hit; not in the countdown" {
+    let g = goals_round(1, GOALS_ENDS[..])
+    let presses: Vec<u32> = []
+    for step in 0u32..200 {
+        // As fast as a thumb can.
+        g.input(0, 0.0, 0.0, step / 3 % 2)
+        g.memo[GOALS_WAIT] = 600
+        g.step()
+        if g.since_press(0) == 1 { presses.push(step) }
+    }
+    assert presses.len() == 3 && presses[1] - presses[0] >= 72
+    let out: [f32; 272] = [0.0; 272]
+    g.balls[0].rest = 36
+    let _ = g.view(mut out)
+    assert (out[16 + 14] - 0.5).abs() < 0.01
+    g.balls[0].rest = 0
+    g.input(0, 0.0, 0.0, 0)
+    g.input(0, 0.0, 0.0, 1)
+    g.step()
+    assert g.balls[0].rest == 71
+    let o = sim.Body { vx: 0.0, vz: 1.0 }
+    goals_strike(mut g, 0, goals_side(g, 0), mut o, 0.5)
+    assert g.balls[0].rest == GOALS_AGAIN && g.since_press(0) > goals_open(g)
+    let early = Game.new(5)
+    assert early.choose(8, 1) && early.join(0) is .Some(_) && early.join(0) is .Some(_) && early.start()
+    early.input(0, 0.0, 0.0, 1)
+    assert early.balls[0].rest == 0
+}
+
+test "whatever comes back from a paddle or the boards gets over the dome and to the other end, on any arena" {
+    for (long, corner) in [(1.0f32, 1.0f32), (1.5, 0.5), (2.2, 0.3), (3.0, 0.1)] {
+        let g = Game.new(3)
+        assert g.shape(long, corner) && g.choose(8, 1)
+        let _ = g.join(0)
+        let _ = g.join(0)
+        assert g.start()
+        run(mut g, 180)
+        // Onto the paddle in the middle, and onto the boards beside the goal; slowly and fast.
+        for x in [0.0f32, 0.1, -0.15, 0.62, -0.7] {
+            for speed in [0.3f32, 1.0, 3.0] {
+                g.balls[0].lives = 5
+                g.balls[1].lives = 5
+                goals_only(mut g, x, long - 0.5, 0.0, speed)
+                let steps: u32 = 0
+                let turned: u32 = 0
+                while g.loose.len() > 0 && g.bodies[SLOTS].z > -(long - 0.4) {
+                    g.memo[GOALS_WAIT] = 600
+                    g.step()
+                    steps += 1
+                    if turned == 0 && !g.loose.is_empty() && g.bodies[SLOTS].vz < -0.5 { turned = steps }
+                    if steps > 600 || turned > 0 && !g.loose.is_empty() && g.bodies[SLOTS].vz > 0.0 { std.test.fail_msg("on $long $corner a ball from $x at $speed is back at ${g.bodies[SLOTS].z}") }
+                }
+                // On a round arena what starts beside the goal can roll into it.
+                if turned == 0 && x.abs() > 0.5 && corner > 0.5 { continue }
+                assert turned > 0 && !g.loose.is_empty()
+                if (steps - turned).to_f32() > 60.0 * (0.4 + 1.35 * long) { std.test.fail_msg("on $long it takes ${steps - turned} steps") }
+            }
+        }
+    }
+}
+
+test "bots hit, too: the better the level, the more often and the better, but never always" {
+    let share: [f32; 3] = [0.0; 3]
+    let good: [f32; 3] = [0.0; 3]
+    for level in 1u32..=3 {
+        let g = Game.new(7)
+        assert g.shape(1.5, 0.5) && g.choose(8, 0)
+        let _ = g.join(level)
+        let _ = g.join(level)
+        assert g.start()
+        let saves: u32 = 0
+        let strikes: u32 = 0
+        for _ in 0u32..18000 {
+            g.balls[0].lives = 5
+            g.balls[1].lives = 5
+            g.step()
+            for e in g.events {
+                if e.kind == GOALS_SAVE { saves += 1 }
+                if e.kind == STRIKE {
+                    strikes += 1
+                    good[(level - 1).to_u64()] += e.strength
+                }
+            }
+            g.events.clear()
+        }
+        share[(level - 1).to_u64()] = strikes.to_f32() / saves.to_f32()
+        good[(level - 1).to_u64()] /= strikes.to_f32()
+    }
+    assert share[0] > 0.05 && share[1] > share[0] + 0.1 && share[2] > share[1] + 0.1 && share[2] < 0.9
+    assert good[0] < good[1] && good[1] < good[2]
 }
 
 test "behind a paddle a ball is never held: it goes on into the goal" {
@@ -346,7 +502,7 @@ test "in long play between bots every ball keeps getting to the ends" {
 test "one ball first, more as the round goes on, three at most" {
     let g = goals_round(0, GOALS_ENDS[..])
     g.memo[GOALS_WAIT] = 0
-    for (seconds, balls) in [(13u32, 1u64), (28, 2), (45, 3), (90, 3)] {
+    for (seconds, balls) in [(18u32, 1u64), (38, 2), (60, 3), (90, 3)] {
         let most: u64 = 0
         while g.played < seconds * 60 {
             g.balls[0].lives = 5
@@ -387,6 +543,6 @@ test "rounds between bots have a winner, with phone and with thumb, and a loaded
 }
 
 test "native play of goals gives the recorded numbers" {
-    check_long_play(LongPlay { mode: 8, option: 0, long: 1.5, corner: 0.5, people: 0, bots: 2, sum: 576312352 })
-    check_long_play(LongPlay { mode: 8, option: 1, long: 1.5, corner: 0.5, people: 1, bots: 1, sum: 1621499600 })
+    check_long_play(LongPlay { mode: 8, option: 0, long: 1.5, corner: 0.5, people: 0, bots: 2, sum: 1760662489 })
+    check_long_play(LongPlay { mode: 8, option: 1, long: 1.5, corner: 0.5, people: 1, bots: 1, sum: 636874951 })
 }

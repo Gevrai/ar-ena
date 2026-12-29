@@ -162,7 +162,7 @@ export class XRView {
     try {
       await gl.makeXRCompatible();
       this.layer = new XRWebGLLayer(session, gl);
-      session.updateRenderState({ baseLayer: this.layer, depthNear: 0.05, depthFar: 20 });
+      session.updateRenderState({ baseLayer: this.layer, depthNear: 0.02, /* the ball in hand is near on a small arena */ depthFar: 20 });
       this.space = await session.requestReferenceSpace('local');
       this.space.addEventListener('reset', () => this.recover());
       this.grey = this.grey || new GreyReader(gl);

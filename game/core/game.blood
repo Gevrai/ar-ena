@@ -56,7 +56,7 @@ pub struct Ball {
     pub tie: u32 = 0
     /// 0 none, 1 or 2.
     pub team: u32 = 0
-    /// Is the button for throwing down, for how many steps has it charged, and how many throws were there this round?
+    /// Is the button for throwing down, for how many steps has it been (`SPENT`: too long), and how many throws were there this round?
     pub charging: bool = false
     pub charge: u32 = 0
     pub throws: u32 = 0
@@ -90,6 +90,10 @@ pub const THROW: u32 = 30
 pub const TURN: u32 = 31
 /// A round of a series is over, but not the last one. The last one ends with `WON`.
 pub const ROUND: u32 = 32
+/// A press of the hit button met something: how well, as the strength. The page forecasts it like a dash.
+pub const STRIKE: u32 = 33
+/// This slot held the ball until the power was gone: nothing is thrown.
+pub const MISS: u32 = 34
 
 /// Two balls that touched in this step, once for each pair. From `SLOTS` on it is a loose ball: `loose[one - SLOTS]`.
 @derive(Copy)
@@ -656,7 +660,7 @@ const REMEMBER: u32 = 8
 /// The button for charging: the contract's "bit 4" as a value, and as a place counted like dash (0) and jump (1).
 const CHARGE_BITS: u32 = 4 | 16
 
-/// The joystick and the buttons (1 dash, 2 jump, 4 charging) of a slot, for people and bots alike. What the mode doesn't
+/// The joystick and the buttons (1 dash or hit, 2 jump, 4 charging) of a slot, for people and bots alike. What the mode doesn't
 /// use does nothing.
 pub fn Game.input(mut g: Game, slot: u32, x: f32, z: f32, buttons: u32) {
     if slot >= NOBODY || !g.balls[slot.to_u64()].used || !x.is_finite() || !z.is_finite() { return }
@@ -670,7 +674,7 @@ pub fn Game.input(mut g: Game, slot: u32, x: f32, z: f32, buttons: u32) {
         g.bodies[slot.to_u64()].sx = sim.down(cx / size, sim.STICK_GRID)
         g.bodies[slot.to_u64()].sz = sim.down(cz / size, sim.STICK_GRID)
     }
-    if !g.has_balls() {
+    if !g.has_balls() && !g.uses(USES_HIT) {
         g.balls[slot.to_u64()] = b
         return
     }
@@ -678,8 +682,19 @@ pub fn Game.input(mut g: Game, slot: u32, x: f32, z: f32, buttons: u32) {
     let pressed = if g.phase is .Countdown { 0 } else { buttons & ~b.held }
     if pressed & 1 != 0 && g.uses(USES_DASH) { b.want = REMEMBER }
     if pressed & 2 != 0 && g.uses(USES_JUMP) { b.want_jump = REMEMBER }
+    if pressed & 1 != 0 && g.uses(USES_HIT) && b.rest == 0 { b.rest = g.press_rest() }
     b.held = buttons & 3
     g.balls[slot.to_u64()] = b
+}
+
+/// Steps for which the button of `USES_HIT` rests after a press.
+fn Game.press_rest(g: Game) -> u32 { std.num.min(sim.ticks(g.rules().press_rest), 240) }
+
+/// With `USES_HIT`: how many steps ago the button was pressed, 1 in the first step after the press; 0 when it is ready
+/// again. `g.balls[i].rest` is the time until then: the mode may make it shorter, and then the press counts as long ago.
+fn Game.since_press(g: Game, i: u64) -> u32 {
+    let rest = g.balls[i].rest
+    if rest == 0 { 0 } else { g.press_rest().saturating_sub(rest) }
 }
 
 /// Changes a number: one of `TABLE`, or number `k` of the mode `m` as `100 * m + k`.

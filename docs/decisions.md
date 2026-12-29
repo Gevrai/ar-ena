@@ -252,3 +252,13 @@ decided. Never delete an entry; write a new one that replaces it.
 - Size: x and y, independent of each other (length needn't be the longer one), to fit any table. A third control "scale" for
   balls, hoops, decoration and so on that leaves x and y alone. They stay as set over all minigames, so the table is set up once.
 - The sliders for size and scale belong at the bottom of the screen: at the top they hide the arena.
+
+## 2026-12-29 — Marbles (user)
+- "id like the game to be more marble themed ! the ball hould be marble like they looked like in the 90s with different skins.
+  it should still be efficient to render though." So the balls become glass marbles of the 90s, in all themes, with several
+  kinds as skins; the colour still tells the players apart.
+- A theme "Schoolyard" with a chalk circle: yes. A real marble game, Ringer: yes.
+- Ringer, first rules (orchestrator; open to change): 13 small marbles in a cross in the chalk circle, theme Schoolyard, 2 to
+  6 players in turns. One shoots from the edge with a larger marble, low and rolling, with the usual power button and dotted
+  line. What leaves the circle is won; who won something and whose shooter stayed inside shoots again. Most marbles win.
+  A short time limit for each turn. Built once the new throwing is in, since it uses the same aiming.

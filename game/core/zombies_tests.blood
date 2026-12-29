@@ -173,7 +173,7 @@ test "broken data about the zombies is refused" {
 }
 
 test "native play of zombies gives the recorded numbers" {
-    check_long_play(LongPlay { mode: 5, option: 0, long: 1.5, corner: 0.6, people: 0, bots: 3, sum: 1617931862 })
-    check_long_play(LongPlay { mode: 5, option: 0, long: 1.0, corner: 1.0, people: 3, bots: 5, sum: 461773205 })
-    check_long_play(LongPlay { mode: 5, option: 0, long: 2.5, corner: 0.3, people: 2, bots: 14, sum: 1590151807 })
+    check_long_play(LongPlay { mode: 5, option: 0, long: 1.5, corner: 0.6, people: 0, bots: 3, sum: 2124889046 })
+    check_long_play(LongPlay { mode: 5, option: 0, long: 1.0, corner: 1.0, people: 3, bots: 5, sum: 264435517 })
+    check_long_play(LongPlay { mode: 5, option: 0, long: 2.5, corner: 0.3, people: 2, bots: 14, sum: 2343020731 })
 }

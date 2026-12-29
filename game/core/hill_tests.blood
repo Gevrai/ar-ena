@@ -375,7 +375,7 @@ test "the numbers of the hill: known by their own range, saved, and of no weight
 }
 
 test "native play of the hill gives the recorded numbers" {
-    check_long_play(LongPlay { mode: 1, option: 0, long: 1.0, corner: 1.0, people: 0, bots: 2, sum: 1840205189 })
-    check_long_play(LongPlay { mode: 1, option: 1, long: 1.0, corner: 0.1, people: 3, bots: 5, sum: 1687615712 })
-    check_long_play(LongPlay { mode: 1, option: 1, long: 2.5, corner: 0.5, people: 2, bots: 14, sum: 1128277508 })
+    check_long_play(LongPlay { mode: 1, option: 0, long: 1.0, corner: 1.0, people: 0, bots: 2, sum: 3585711245 })
+    check_long_play(LongPlay { mode: 1, option: 1, long: 1.0, corner: 0.1, people: 3, bots: 5, sum: 1341664256 })
+    check_long_play(LongPlay { mode: 1, option: 1, long: 2.5, corner: 0.5, people: 2, bots: 14, sum: 2443402436 })
 }

@@ -15,7 +15,7 @@ fn hoops() -> Mode {
     m.numbers[HOOPS_STAY] = Tunable { start: 10.0, least: 3.0, most: 60.0 }
     m.numbers[HOOPS_SLOW] = Tunable { start: 1.2, least: 0.5, most: 4.0 }
     m.numbers[HOOPS_FAST] = Tunable { start: 6.3, least: 4.0, most: 7.8 }
-    m.numbers[HOOPS_LIFT] = Tunable { start: 1.3, least: 0.0, most: 2.0 }
+    m.numbers[HOOPS_LIFT] = Tunable { start: 0.9, least: 0.0, most: 2.0 }
     m.numbers[HOOPS_SIZE] = Tunable { start: 1.0, least: 0.6, most: 1.5 }
     m.numbers[HOOPS_HIGH] = Tunable { start: 1.0, least: 0.5, most: 1.5 }
     m.memo = 3

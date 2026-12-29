@@ -317,7 +317,8 @@ Three parts are built side by side. What stands here is fixed; whoever needs it 
 `rounds` is 0 where every player has a turn. The page and the room show and allow what stands there and name no minigame
 themselves, except in the one page module that a minigame may have.
 - **Ball size** belongs to the minigame, as a share of `BALL`, smaller with many players. The page takes it from `gm_view` 5.
-- **Controls**: `stick`, `dash`, `jump`, and `throw`: hold to charge, let go to throw. The value 4 in the buttons of `gm_input` is
+- **Controls**: `stick`, `dash`, `jump`, `throw`: hold to charge, let go to throw, and `hit`: one press whose moment counts,
+  sent like a dash (the value 1), so no minigame has both. The value 4 in the buttons of `gm_input` is
   "charging".
 - **The phone's place**: `gm_phone(h, slot: u32, x, y, z, ax, ay, az: f32) -> u32`, in arena units, `a` the direction it looks
   in. The page sends it with the inputs, about 10 times a second, in every minigame. `gm_phones(h, out: [f32]) -> u32` gives
@@ -346,10 +347,11 @@ Its progress runs from 0 to 1 (a fuse, time held). Themes may draw them their ow
 ### The drawing (`web/js/look.js`)
 Calls and themes: `look/README.md`. For the module of a minigame (`web/js/modes/<key>.js`, its places are in `list.js`):
 - `mark(x, y, z, size, colour, alpha, kind, param)`, in the arena's unit. Flat on the floor: 0 shadow, 1 ring (param: its inner
-  edge), 2 clock (param: the share left), 3 disc. Facing the camera: 4 glow, 5 spark, 7 puff, 9 flame, 10 dot, 11 clock.
+  edge), 2 clock (param: the share left), 3 disc. Facing the camera: 4 glow, 5 spark, 7 puff, 9 flame, 10 dot, 11 clock, 12 dot with a dark edge.
 - `scene` (`table.js`): `things` with `kind state x y z hx hy hz owner progress corner extra`, `balls`, `shape`, `now`, `me`, `floor(x, z)`,
   `g` (the view), `names`, `colors`, `teams` (a team per slot, or null), `eye` (this phone's place).
-- **Throwing** is drawn for every minigame with `throw` (`hold` and `fence` in `look.js`): the ball in hand with its charge, the
+- **Throwing** is drawn for every minigame with `throw` (`hold` and `fence` in `look.js`): the ball in hand with its power and the dotted
+  line as `gm_hand` gives them (game/README.md, "Throwing"), the
   striped line, near it a red wall, and too close a red flash. The closed ring is the core's thing 5. The button is there while
   the view's value 7 of the own slot says there is a ball to throw.
 - **Steering by phone** (`steers` in a module, Goals): the phone's place goes with every picture, in units of so many metres
@@ -365,8 +367,8 @@ Differences from version 1; another version is refused with `version`, and the p
 - Wishes: `mode`, `option`, `length_cm`, `width_cm` (12 to 150, the length at most 3 times the width; the side named counts, the
   other follows), `corners` (0.1 to 1), `team`, and `own_size: true`: back to the minigame's own shape. The room tells all of
   them but `team`. `own_size` holds until the host sets a side or the corners; then the size stays with every minigame.
-- Input: 16 bytes, or 40 with the phone's place (six f32: place and direction in the arena's unit), about 10 times a second.
-  The one that lets go of a throw always has it. The others' places come in the states (`gm_save`).
+- Input: 16 bytes, or 40 with the phone's place (six f32: place and direction in the arena's unit), about 10 times a second; in a
+  minigame that throws 56, with four f32 more for how the phone is held (`gm_hold`). The one that lets go of a throw always has them. The others' places come in the states (`gm_save`).
 
 ## The size of the arena (built 2026-12-29)
 Three numbers, each on its own: **x** (left and right on the table) and **y** (away and back), 12 to 150 cm, either may be the
@@ -381,7 +383,7 @@ longer one, and the **scale** of all that is on it, 0.5 to 3.
 - `gm_size(h, x_cm, y_cm, scale, corners) -> u32`, in the lobby; `corners` 0.1 to 1 of half the shorter side. `gm_scale(x_cm, y_cm,
   scale) -> f32`: the scale that is used, 0 for numbers that can't be. `gm_arena(h, out: [f32]) -> u32`: 5 values at full size: cm
   of a unit, 1 if turned, half its width, half its length, radius of its corners. `gm_shape` stays for tests and trials.
-- Saves are version 7. At its usual size every minigame plays as before.
+- Saves are version 8. At its usual size every minigame plays as before.
 - **Until somebody sets something** every minigame has its usual size, 24 cm wide at scale 1, and its usual corners. x, y or scale set
   once hold for all minigames and nights; so do the corners, on their own. "Usual size" gives all back. The phone remembers it.
 - **Page**: `sides.js` (rules and memory), `choice.js` (`Sizes`, the panel at the bottom), `ruler.js` (the lines in the arena).

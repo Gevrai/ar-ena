@@ -249,6 +249,7 @@ export const MARK_FS = `in vec2 c; in vec3 w; flat in vec4 color, k; uniform flo
     else if (k.x < 8.5) { vec2 q = vec2(abs(c.x) - .42, c.y + abs(c.x) * .28 - .1); float s = length(q * vec2(1., 1.25)); a = 1. - over(.3, .36, s); col = mix(col, vec3(.02, .05, .02), 1. - over(.09, .14, length(q + vec2(0., .06)))); a = max(a, .5 * max(0., 1. - s * 1.4)); }
     else if (k.x < 9.5) { float f = sin(time * 9. + t * 20.) * .08 * (c.y + 1.); vec2 q = vec2(c.x + f, c.y); float s = length(vec2(q.x * (1.7 + max(0., q.y) * 1.8), q.y * .9 + .15)); a = 1. - over(.35, .75, s); col = mix(vec3(1., .95, .7), col, over(0., .5, s)); add = .7; }
     else if (k.x < 10.5) a = 1. - over(.8, 1., d);
+    else if (k.x > 11.5) { float f = fwidth(d); a = 1. - over(1. - f * 1.5, 1., d); col = mix(col, vec3(.03, .04, .09), over(.62 - f, .62 + f, d)); }
     else { a = over(.76, .8, d) * (1. - over(.95, 1., d)); a *= atan(-c.x, -c.y) / 6.2832 + .5 < t ? 1. : .25; }
     if (k.x < 3.5) a *= step(edge(w.xz), 0.); // nothing beside the platform
     a = min(a, 1.) * color.a; o = vec4(min(col, 1.) * a, a * (1. - add)) * strength;

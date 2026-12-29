@@ -145,6 +145,19 @@ pub fn gm_phone(h: u64, slot: u32, x: f32, y: f32, z: f32, ax: f32, ay: f32, az:
     as_number(std.hot.try_with_box_mut<game.Game, bool>(h) { g => g.phone(slot, x, y, z, ax, ay, az) })
 }
 
+@export("gm_hold")
+pub fn gm_hold(h: u64, slot: u32, ux: f32, uy: f32, uz: f32, low: f32) -> u32 {
+    as_number(std.hot.try_with_box_mut<game.Game, bool>(h) { g => g.hold(slot, ux, uy, uz, low) })
+}
+
+@export("gm_hand")
+pub fn gm_hand(h: u64, slot: u32, spot: [f32], mut out: [f32]) -> u32 {
+    let .Some(g) = std.hot.try_box_take<game.Game>(h) else { return 0 }
+    let n = g.hand_of(slot, spot, mut out)
+    let _ = std.hot.try_box_put(h, move g)
+    n
+}
+
 @export("gm_phones")
 pub fn gm_phones(h: u64, mut out: [f32]) -> u32 {
     let .Some(g) = std.hot.try_box_take<game.Game>(h) else { return 0 }

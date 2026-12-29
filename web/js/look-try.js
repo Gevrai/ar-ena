@@ -69,6 +69,13 @@ const things = t => {
   return wide ? list.length : 0;
 };
 
+// A ball in hand as the core would give it, here with a straight row of dots.
+const inHand = (view, low, half, power) => {
+  const r = g[5], eye = [0, 1, 2].map(i => -(view[i * 4] * view[12] + view[i * 4 + 1] * view[13] + view[i * 4 + 2] * view[14]) / half - (i === 1 ? look.tall : 0));
+  const [x, y, z] = eye.map((e, i) => e - (view[i * 4 + 2] + view[i * 4 + 1] * low * 0.5) * 10 * r);
+  return { x, y, z, r, power, falls: args.has('falls'), dots: new Float32Array(Array.from({ length: 12 }, (_, i) => [x - view[2] * 1.8 * r * (i + 1), y + (1.2 - 0.06 * i) * r * (i + 1), z - view[10] * 1.8 * r * (i + 1)]).flat()) };
+};
+
 const phones = new Float32Array(SLOTS * 6);
 phones.set([0.5, 0.8, -1.6, 0, -0.4, 0.9], 3 * 6);
 const draw = (now, t) => {
@@ -82,7 +89,7 @@ const draw = (now, t) => {
   const theme = value('theme'), level = value('level');
   if (theme) look.theme(theme);
   if (level) { look.level = +level; look.fixed = true; } else if (!args.get('level')) look.fixed = false;
-  look.draw(proj, view, value('strength'), half, g, 0, now, args.has('aim') ? [0.6, -0.8] : null, { things: box, n: things(t), arena: [12, 0, value('wide'), long, Math.min(value('wide'), value('corner'))], walls: value('walls'), dark: value('dark'), phones: args.has('phones') ? phones : null, hand: args.has('hand') ? { charge: +args.get('hand') } : null });
+  look.draw(proj, view, value('strength'), half, g, 0, now, args.has('aim') ? [0.6, -0.8] : null, { things: box, n: things(t), arena: [12, 0, value('wide'), long, Math.min(value('wide'), value('corner'))], walls: value('walls'), dark: value('dark'), phones: args.has('phones') ? phones : null, hand: args.has('hand') ? inHand(view, tanY, half, +args.get('hand')) : null });
   document.body.classList.toggle('dark', value('dark') > 0.5); document.body.classList.toggle('white', ['wood', 'garden'].includes(theme));
 };
 

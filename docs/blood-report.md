@@ -300,3 +300,8 @@ Goals, first step: accepted by the first `check`; the linter objected to true/fa
 ## 2026-12-29: size so far
 17933 lines of Blood and 6251 of tests, against 7434 lines of JavaScript in the page. Gzipped: game 106 kB, room 217 kB (holds the
 game as well; loaded only by a phone that hosts), look 53 kB, sound 19 kB.
+
+## 2026-12-29: theme Schoolyard (Sonnet 5.6)
+473 lines, 6.6 kB more to download, about 9,000 triangles of the arena at most (13,400 corners), about 25 minutes of work.
+Refused once: a method that only another branch had yet. Its winding test found faces turned around in a lying stick's end
+and in a star-shaped rim.

@@ -145,9 +145,13 @@ priv struct Refusal {
     text: str
 }
 
-/// Where a phone is and the direction it looks in, in the arena's unit.
+/// Where a phone is and the direction it looks in, in the arena's unit; with `held`, then how it is held, for the ball in
+/// hand (`gm_hold`).
 @derive(Copy)
-priv struct Place { numbers: [f32; 6] }
+priv struct Place {
+    numbers: [f32; 10]
+    held: bool
+}
 
 /// Nobody at the table is further away than this.
 priv const FAR: f32 = 1000.0
@@ -166,19 +170,19 @@ priv struct Input {
 
 /// None when the length is wrong, or something isn't a number or lies nowhere near.
 priv fn read_input(m: [u8]) -> Option<Input> {
-    if m.len() != 16 && m.len() != 40 { return .None }
+    if m.len() != 16 && m.len() != 40 && m.len() != 56 { return .None }
     let x = std.f32.from_bits(std.bytes.load_u32_le(m, 5))
     let z = std.f32.from_bits(std.bytes.load_u32_le(m, 9))
     if !x.is_finite() || !z.is_finite() { return .None }
     let place: Option<Place> = .None
-    if m.len() == 40 {
-        let numbers: [f32; 6] = [0.0; 6]
-        for k in 0u64..6 {
+    if m.len() > 16 {
+        let numbers: [f32; 10] = [0.0; 10]
+        for k in 0..(m.len() - 16) / 4 {
             let v = std.f32.from_bits(std.bytes.load_u32_le(m, 16 + k * 4))
             if !(v.abs() <= FAR) { return .None }
             numbers[k] = v
         }
-        place = .Some(Place { numbers })
+        place = .Some(Place { numbers, held: m.len() == 56 })
     }
     .Some(Input { number: std.bytes.load_u32_le(m, 1), x, z, held: m[13], dashes: m[14], jumps: m[15], place })
 }

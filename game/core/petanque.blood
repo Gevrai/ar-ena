@@ -24,7 +24,7 @@ fn petanque() -> Mode {
     m.numbers[PETANQUE_TURN] = Tunable { start: 15.0, least: 5.0, most: 60.0 }
     m.numbers[PETANQUE_SLOW] = Tunable { start: 1.0, least: 0.5, most: 4.0 }
     m.numbers[PETANQUE_FAST] = Tunable { start: 7.0, least: 4.0, most: 7.8 }
-    m.numbers[PETANQUE_LIFT] = Tunable { start: 1.2, least: 0.0, most: 2.0 }
+    m.numbers[PETANQUE_LIFT] = Tunable { start: 0.9, least: 0.0, most: 2.0 }
     m.numbers[PETANQUE_DRAG] = Tunable { start: 5.0, least: 1.0, most: 12.0 }
     m.numbers[PETANQUE_BOUNCE] = Tunable { start: 0.25, least: 0.0, most: 0.8 }
     m.memo = 8
@@ -320,7 +320,7 @@ fn petanque_play(mut g: Game) {
         if g.turn_left > 0 { return }
         // Too late counts as a throw.
         g.balls[turn.to_u64()].throws += 1
-        g.balls[turn.to_u64()].charge = 0
+        g.call_off(turn.to_u64())
         g.tell(PETANQUE_LOST, turn, NOBODY, 1.0)
     }
     if !g.is_still() && g.memo[PETANQUE_ROLL] < PETANQUE_PATIENCE {

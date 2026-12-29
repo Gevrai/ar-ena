@@ -2,7 +2,8 @@ namespace game
 
 // Where the phones are, throwing from there, and loose balls: those on the arena that are nobody's own ball.
 
-/// Where a phone is and the unit direction it looks in, on the grid of the saves.
+/// Where a phone is, the unit direction it looks in, and the way from it to the ball in hand in units of `HAND_FAR`, all
+/// on the grid of the saves.
 @derive(Copy)
 pub struct Phone {
     pub x: f32 = 0.0
@@ -11,6 +12,9 @@ pub struct Phone {
     pub ax: f32 = 0.0
     pub ay: f32 = 0.0
     pub az: f32 = 0.0
+    pub hx: f32 = 0.0
+    pub hy: f32 = 0.0
+    pub hz: f32 = 0.0
     /// Steps since it was told; from `PHONE_OLD` on the place is unknown.
     pub age: u32 = PHONE_OLD
 }
@@ -18,6 +22,17 @@ pub struct Phone {
 const PHONE_OLD: u32 = 120
 const PHONE_FAR: f32 = 50.0
 const PHONE_GRID: f32 = 2048.0
+const LOOK_GRID: f32 = 16384.0
+const HAND_GRID: f32 = 8192.0
+
+/// The ball in hand is so many of its radii in front of the phone, so it looks equally large on every arena, and so far
+/// from the middle of the picture (0) to its lower edge (1).
+const HAND_FAR: f32 = 10.0
+const HAND_LOW: f32 = 0.5
+/// But never farther than so many centimetres, as an arm reaches: at a large scale the ball is nearer and looks larger.
+const HAND_MOST: f32 = 24.0
+/// The picture's lower edge of a phone that didn't tell it, as in `Game.hold`.
+const USUAL_LOW: f32 = 0.6
 
 /// How a mode throws, and how all its loose balls move. Speeds in arena units a second.
 @derive(Copy)
@@ -26,7 +41,7 @@ pub struct Throw {
     pub hands: u32 = 0
     /// So many throws in a round, 0 for any number.
     pub throws: u32 = 0
-    /// Speed of a short tap and after charging for `charge` seconds, 1 at most.
+    /// Speed of a short tap and at full power. The power rises for `charge` seconds, 1 at most, and falls again as long.
     pub slow: f32 = 2.0
     pub fast: f32 = 7.0
     pub charge: f32 = 1.0
@@ -60,6 +75,8 @@ pub const MOST_LOOSE: u64 = 24
 const LOBBY_STAY: f32 = 4.0
 /// A loose ball that fell this deep is gone.
 const GONE: f32 = -1.0
+/// `Ball.charge` of who held until the power was gone, or could no longer throw: nothing happens until the button is let go.
+const SPENT: u32 = 127
 
 /// A player's phone, in arena units. False, and nothing changes, for anything that can't be true.
 pub fn Game.phone(mut g: Game, slot: u32, x: f32, y: f32, z: f32, ax: f32, ay: f32, az: f32) -> bool {
@@ -67,26 +84,71 @@ pub fn Game.phone(mut g: Game, slot: u32, x: f32, y: f32, z: f32, ax: f32, ay: f
     g.set_phone(slot.to_u64(), x, y, z, ax, ay, az)
 }
 
-fn Game.set_phone(mut g: Game, i: u64, x: f32, y: f32, z: f32, ax: f32, ay: f32, az: f32) -> bool {
-    // Not a number is never within a limit.
-    for v in [x, y, z] {
-        if !(v.abs() <= PHONE_FAR) { return false }
-    }
-    for v in [ax, ay, az] {
+/// How the player's phone is held, right after its place: the direction of its screen's upper edge, and the lower edge of
+/// its picture as the tangent of the angle from the direction it looks in. False, and nothing changes, without a place.
+pub fn Game.hold(mut g: Game, slot: u32, ux: f32, uy: f32, uz: f32, low: f32) -> bool {
+    if slot >= NOBODY || !g.phones[slot.to_u64()].is_known() { return false }
+    let p = g.phones[slot.to_u64()]
+    if !p.grasp(ux, uy, uz, low) { return false }
+    g.phones[slot.to_u64()] = p
+    true
+}
+
+/// Puts the ball in hand below the middle of the picture. Every place of that ball, drawn or thrown, comes from here.
+fn Phone.grasp(mut p: Phone, ux: f32, uy: f32, uz: f32, low: f32) -> bool {
+    for v in [ux, uy, uz] {
         if !(v.abs() <= 1000.0) { return false }
     }
-    let size = std.f32.sqrt(ax * ax + ay * ay + az * az)
+    if !(low >= 0.0 && low <= 4.0) { return false }
+    // Only what is across the direction it looks in.
+    let along = ux * p.ax + uy * p.ay + uz * p.az
+    let x = ux - p.ax * along
+    let y = uy - p.ay * along
+    let z = uz - p.az * along
+    let size = std.f32.sqrt(x * x + y * y + z * z)
     if size < 0.001 { return false }
-    g.phones[i] = Phone {
+    let down = low * HAND_LOW / size
+    p.hx = sim.near(p.ax - x * down, HAND_GRID)
+    p.hy = sim.near(p.ay - y * down, HAND_GRID)
+    p.hz = sim.near(p.az - z * down, HAND_GRID)
+    true
+}
+
+/// Where the ball in the hand at this phone is.
+pub fn Game.hand(g: Game, p: Phone) -> (f32, f32, f32) {
+    let far = (HAND_FAR * g.radius()).min(HAND_MOST / g.unit)
+    (p.x + p.hx * far, p.y + p.hy * far, p.z + p.hz * far)
+}
+
+fn Game.set_phone(mut g: Game, i: u64, x: f32, y: f32, z: f32, ax: f32, ay: f32, az: f32) -> bool {
+    let .Some(p) = phone_at(x, y, z, ax, ay, az) else { return false }
+    g.phones[i] = p
+    true
+}
+
+/// A phone at a place, held upright. None for what can't be true.
+fn phone_at(x: f32, y: f32, z: f32, ax: f32, ay: f32, az: f32) -> Option<Phone> {
+    // Not a number is never within a limit.
+    for v in [x, y, z] {
+        if !(v.abs() <= PHONE_FAR) { return .None }
+    }
+    for v in [ax, ay, az] {
+        if !(v.abs() <= 1000.0) { return .None }
+    }
+    let size = std.f32.sqrt(ax * ax + ay * ay + az * az)
+    if size < 0.001 { return .None }
+    let p = Phone {
         x: sim.near(x, PHONE_GRID),
         y: sim.near(y, PHONE_GRID),
         z: sim.near(z, PHONE_GRID),
-        ax: sim.near(ax / size, sim.STICK_GRID),
-        ay: sim.near(ay / size, sim.STICK_GRID),
-        az: sim.near(az / size, sim.STICK_GRID),
+        ax: sim.near(ax / size, LOOK_GRID),
+        ay: sim.near(ay / size, LOOK_GRID),
+        az: sim.near(az / size, LOOK_GRID),
         age: 0,
     }
-    true
+    // Looking straight down it has no upper side by itself.
+    if !p.grasp(0.0, 1.0, 0.0, USUAL_LOW) { let _ = p.grasp(0.0, 0.0, -1.0, USUAL_LOW) }
+    .Some(p)
 }
 
 pub fn Phone.is_known(p: Phone) -> bool { p.age < PHONE_OLD }
@@ -114,6 +176,13 @@ fn Game.throwing(g: Game) -> Throw {
 
 /// Steps from a tap to the strongest throw.
 fn Throw.full(t: Throw) -> u32 { std.num.min(sim.ticks(t.charge), 60) }
+
+/// The power after so many steps of holding, 0 to 1: up, and down again.
+fn Throw.power(t: Throw, steps: u32) -> f32 {
+    let full = t.full()
+    if steps == SPENT { return 0.0 }
+    std.num.min(steps, (full * 2).saturating_sub(steps)).to_f32() / full.to_f32()
+}
 
 /// How many balls of a player are on the arena.
 pub fn Game.thrown(g: Game, slot: u32) -> u32 {
@@ -143,29 +212,45 @@ fn Game.in_hand(g: Game, i: u64, t: Throw) -> u32 {
 fn Game.charge(mut g: Game, i: u64) {
     let b = g.balls[i]
     if !b.charging && b.charge == 0 { return }
-    if !g.may_throw(i) {
-        g.balls[i].charge = 0
+    if b.charge == SPENT {
+        if !b.charging { g.balls[i].charge = 0 }
+    } else if !g.may_throw(i) {
+        // Called off in the middle: the same button that is still down doesn't begin again by itself.
+        g.call_off(i)
     } else if b.charging {
-        g.balls[i].charge = std.num.min(b.charge + 1, g.throwing().full())
+        g.balls[i].charge = b.charge + 1
+        if b.charge + 1 >= g.throwing().full() * 2 {
+            // Held too long: called off.
+            g.balls[i].charge = SPENT
+            g.tell(MISS, i.to_u32(), NOBODY, 1.0)
+        }
     } else {
         g.fling(i)
     }
 }
 
+/// Ends the charge without a throw. What is held has to be let go first.
+fn Game.call_off(mut g: Game, i: u64) { g.balls[i].charge = if g.balls[i].charging && g.balls[i].charge > 0 { SPENT } else { 0 } }
+
 fn Game.fling(mut g: Game, i: u64) {
     let t = g.throwing()
     let p = g.phones[i]
-    // The limit may have been tuned down meanwhile.
-    let power = (g.balls[i].charge.to_f32() / t.full().to_f32()).min(1.0)
-    let speed = t.slow + (t.fast - t.slow) * power
-    let (ux, uy, uz) = t.direction(p)
-    let before = g.radius() * 2.0
+    let power = t.power(g.balls[i].charge)
+    let (x, y, z) = g.hand(p)
+    let (vx, vy, vz) = t.leaves(p, power)
     g.balls[i].charge = 0
-    let made = g.add_ball(i.to_u32(), p.x + ux * before, p.y + uy * before, p.z + uz * before, ux * speed, uy * speed, uz * speed)
+    let made = g.add_ball(i.to_u32(), x, y, z, vx, vy, vz)
     let .Some(k) = made else { return }
     if g.phase is .Play { g.balls[i].throws = std.num.min(g.balls[i].throws + 1, 255) }
     let o = g.bodies[SLOTS + k]
     g.tell_at(THROW, i.to_u32(), NOBODY, power, o.x, o.y, o.z)
+}
+
+/// Its speed when it leaves the hand.
+fn Throw.leaves(t: Throw, p: Phone, power: f32) -> (f32, f32, f32) {
+    let speed = t.slow + (t.fast - t.slow) * power
+    let (ux, uy, uz) = t.direction(p)
+    (ux * speed, uy * speed, uz * speed)
 }
 
 /// The unit direction in which the ball leaves. Straight against the lift it only drops.
@@ -173,6 +258,71 @@ fn Throw.direction(t: Throw, p: Phone) -> (f32, f32, f32) {
     let up = p.ay + t.lift
     let size = std.f32.sqrt(p.ax * p.ax + up * up + p.az * p.az).max(0.01)
     (p.ax / size, up / size, p.az / size)
+}
+
+/// The dotted line shows the way of so many seconds: about a third of a full throw's to the middle of the arena, and less
+/// of a weak one's, so its length tells the power.
+const AHEAD: f32 = 0.3
+/// From dot to dot in radii of the ball, the first one beside the ball.
+const DOT_STEP: f32 = 1.8
+const DOTS: u64 = 12
+/// Numbers of a ball in hand before its dots.
+const HAND_SIZE: u64 = 6
+
+/// The ball in hand and the beginning of its flight if it left now, for a phone held in this very moment: `spot` has the
+/// numbers of `Game.phone` and `Game.hold`. Nothing in the game changes. Writes the ball's place (3), its radius, the
+/// power, 0 while the power rises, 1 while it falls and 2 when it is gone and the button still down, then the places of
+/// the dots. Returns how many numbers, 0 for what can't be true.
+pub fn Game.hand_of(g: Game, slot: u32, spot: [f32], mut out: [f32]) -> u32 {
+    if slot >= NOBODY || spot.len() < 10 || out.len() < HAND_SIZE + DOTS * 3 || !g.uses(USES_THROW) { return 0 }
+    let .Some(p) = phone_at(spot[0], spot[1], spot[2], spot[3], spot[4], spot[5]) else { return 0 }
+    let _ = p.grasp(spot[6], spot[7], spot[8], spot[9])
+    let t = g.throwing()
+    let steps = g.balls[slot.to_u64()].charge
+    let power = t.power(steps)
+    let (x, y, z) = g.hand(p)
+    let loose_size = g.rules().loose_size
+    let size = loose_size(Loose { id: 1, owner: slot })
+    let first: [f32; 6] = [x, y, z, g.radius() * size, power, if steps == SPENT { 2.0 } else if steps > t.full() { 1.0 } else { 0.0 }]
+    for k in 0..HAND_SIZE {
+        out[k] = first[k]
+    }
+    if power == 0.0 { return HAND_SIZE.to_u32() }
+    // The flight itself, by the same steps that a thrown ball makes.
+    let (vx, vy, vz) = t.leaves(p, power)
+    let o = sim.Body { being: .Solid, x, y, z, vx, vy, vz, flying: true, loose: true, fenced: false, size }
+    o.settle()
+    let bodies: Vec<sim.Body> = [o]
+    let reports: Vec<sim.Report> = []
+    let feel = g.physics()
+    let gap = DOT_STEP * g.radius() * size
+    let n: u64 = 0
+    let left = gap
+    for _ in 0..sim.ticks(AHEAD) {
+        let was = bodies[0]
+        for _ in 0u32..2 {
+            reports.clear()
+            sim.travel(mut bodies, g.blocks, g.rings, .None, feel, 0, mut reports)
+        }
+        let now = bodies[0]
+        now.settle()
+        bodies[0] = now
+        let dx = now.x - was.x
+        let dy = now.y - was.y
+        let dz = now.z - was.z
+        let way = std.f32.sqrt(dx * dx + dy * dy + dz * dz)
+        while left <= way && way > 0.0 && n < DOTS {
+            let k = left / way
+            let at = HAND_SIZE + n * 3
+            out[at] = was.x + dx * k
+            out[at + 1] = was.y + dy * k
+            out[at + 2] = was.z + dz * k
+            n += 1
+            left += gap
+        }
+        left -= way
+    }
+    (HAND_SIZE + n * 3).to_u32()
 }
 
 /// A new loose ball; `owner` may be `NOBODY`. Gives its place in `loose`, nothing when there are too many.
@@ -253,7 +403,7 @@ fn Game.drop_loose(mut g: Game, owner: u32) {
 }
 
 /// Bytes of one phone and of one loose ball in a save.
-const PHONE_SIZE: u64 = 13
+const PHONE_SIZE: u64 = 22
 const LOOSE_SIZE: u64 = 23
 
 fn Phone.save(p: Phone, mut out: [u8], mut at: u64) {
@@ -261,7 +411,10 @@ fn Phone.save(p: Phone, mut out: [u8], mut at: u64) {
         sim.put_far(mut out, mut at, v, PHONE_GRID)
     }
     for v in [p.ax, p.ay, p.az] {
-        sim.put_stick(mut out, mut at, v)
+        sim.put_grid(mut out, mut at, v, LOOK_GRID)
+    }
+    for v in [p.hx, p.hy, p.hz] {
+        sim.put_grid(mut out, mut at, v, HAND_GRID)
     }
     sim.put(mut out, mut at, 1, p.age)
 }
@@ -271,13 +424,16 @@ fn Phone.load(data: [u8], mut at: u64) -> Option<Phone> {
     p.x = sim.get_far(data, mut at, PHONE_GRID)
     p.y = sim.get_far(data, mut at, PHONE_GRID)
     p.z = sim.get_far(data, mut at, PHONE_GRID)
-    p.ax = sim.get_stick(data, mut at)
-    p.ay = sim.get_stick(data, mut at)
-    p.az = sim.get_stick(data, mut at)
+    p.ax = sim.get_grid(data, mut at, LOOK_GRID)
+    p.ay = sim.get_grid(data, mut at, LOOK_GRID)
+    p.az = sim.get_grid(data, mut at, LOOK_GRID)
+    p.hx = sim.get_grid(data, mut at, HAND_GRID)
+    p.hy = sim.get_grid(data, mut at, HAND_GRID)
+    p.hz = sim.get_grid(data, mut at, HAND_GRID)
     p.age = sim.get(data, mut at, 1)
     let size = p.ax * p.ax + p.ay * p.ay + p.az * p.az
     let good = p.is_known() && p.x.abs() <= PHONE_FAR + 0.01 && p.y.abs() <= PHONE_FAR + 0.01 && p.z.abs() <= PHONE_FAR + 0.01
-        && size > 0.95 && size < 1.05
+        && size > 0.95 && size < 1.05 && p.hx.abs() <= 3.0 && p.hy.abs() <= 3.0 && p.hz.abs() <= 3.0
     if good { .Some(p) } else { .None }
 }
 

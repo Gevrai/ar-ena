@@ -1,6 +1,6 @@
 // The sounds: every one of every theme measured, the minigames' table, and the page web/sound.html in a browser.
 // `node web/test/sound.mjs`; --models without the browser, --measure prints the numbers, --pictures <folder> draws the
-// spectrograms, one picture for each theme.
+// spectrograms, one picture for each theme. PORT (20036) for the files.
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { deflateSync, gzipSync } from 'node:zlib';
@@ -153,99 +153,68 @@ async function game(b, port) {
   await until('the context runs', () => p.eval("import('./js/sound-game.js').then(h => h.sound.ctx && h.sound.ctx.state === 'running')"));
   await p.eval(`(async () => { const hear = await __spy(); await hear.sound.load('neon'); })()`);
 
-  // Whole rounds of every minigame, by the core of the game with seven bots, faster than in life.
+  // Whole rounds of every minigame, by the core of the game with bots, faster than in life: the count and its go, nothing else.
   const rounds = await p.eval(`(async () => {
-    const hear = await __spy(), s = hear.sound, { LocalGame, WON, PLAY, OVER } = await import('./js/game.js'), core = await LocalGame.load(), out = [], assertStarted = (yes, key) => { if (!yes) throw new Error(key + ' does not start'); };
+    const hear = await __spy(), s = hear.sound, { LocalGame, PLAY, OVER } = await import('./js/game.js'), core = await LocalGame.load(), out = [];
     let now = 1e6;
     for (const m of core.modes) {
-      core.choose({ mode: m.mode, option: 0, size: [24, 24, 1, 1] }); assertStarted(core.start(Math.min(7, m.most - 1), 2), m.key);
-      const kinds = {}, heard = new Set(); let over = 0, rolls = 0, fuse = 0, t = 0;
+      core.choose({ mode: m.mode, option: 0, size: [24, 24, 1, 1] });
+      if (!core.start(Math.min(7, m.most - 1), 2)) throw new Error(m.key + ' does not start');
+      let over = 0, events = 0, starts = 0, t = 0;
       __log.length = 0; hear.hush();
-      const roll = s.roll, burn = s.fuse;
-      s.roll = (v, me) => { if (v.some(x => x > 0.05)) rolls++; roll.call(s, v, me); };
-      s.fuse = (v, at) => { if (v !== null) fuse++; burn.call(s, v, at); };
       for (let i = 0; i < 30 * 200 && over < 30; i++) {
         t += 1000 / 30; now += 1000 / 30; s.last = {}; s.voices.splice(0).forEach(v => s.stop(v));
         const g = core.view(t);
-        hear.picture(core, g, now, [0, 2, 3], 0);
-        for (const e of core.events()) {
-          s.last = {};
-          const before = __log.length;
-          hear.event(e);
-          if (e.kind === WON) hear.won(e.slot, false);
-          kinds[e.kind] = (kinds[e.kind] || 0) + 1;
-          if (__log.length > before) heard.add(e.kind);
-        }
+        hear.picture(core, g, now, 0);
+        for (const e of core.events()) { s.last = {}; events++; if (e.kind === 7) starts++; hear.event(e); }
         if (g[1] === OVER) over++;
         if (i % 300 === 299) await new Promise(done => setTimeout(done));
       }
-      s.roll = roll; s.fuse = burn;
-      out.push({ key: m.key, kinds, silent: Object.keys(kinds).map(Number).filter(k => !heard.has(k)), log: __log.slice(), rolls, fuse, phase: core.new[1] });
+      out.push({ key: m.key, events, starts, log: __log.slice(), rolls: s.rolls.length, phase: core.new[1] });
     }
     return out; })()`);
   for (const r of rounds) {
-    const n = count(r.log), loud = name => { const l = r.log.filter(x => x[0] === name).map(x => x[1]); return l.length ? `${Math.min(...l)}..${Math.max(...l)}` : ''; };
-    console.log(`     ${r.key.padEnd(9)} events ${JSON.stringify(r.kinds)}\n               sounds ${Object.keys(n).map(k => `${k} ${n[k]} (${loud(k)})`).join(', ')}; rolling in ${r.rolls} pictures${r.fuse ? `, fuse in ${r.fuse}` : ''}`);
-    // 5: out of lives, which the fall has said already. A few may be one with another of the same moment.
-    check(`${r.key}: go, three ticks, an end, rolling, every kind of event heard`, n.go === 1 && n.tick >= 3 && (n.win || 0) + (n.lose || 0) >= 1 && r.rolls > 30 && r.silent.every(k => k === 5 || k === 6) && (r.key !== 'bomb' || r.fuse > 30), JSON.stringify({ n, silent: r.silent, phase: r.phase }));
+    const n = count(r.log), { starts } = r; // a series counts before each round
+    check(`${r.key}: three ticks, then go, nothing of ${r.events} events`, starts >= 1 && n.go === starts && n.tick === 3 * starts && Object.keys(n).length === 2 && !r.rolls && r.log.slice(0, 4).map(x => x[0]).join() === 'tick,tick,tick,go', JSON.stringify({ n, starts, phase: r.phase }));
   }
 
-  // Own and others', twice, late, hidden, mute, theme.
+  // Late, hidden, standing still, paused, mute, theme.
   const cases = await p.eval(`(async () => {
-    const hear = await __spy(), s = hear.sound, G = await import('./js/game.js'), g = new Float32Array(849), me = 2, out = {};
-    s.place = null;
-    const from = { me, about: { key: 'sumo', teams: false }, x: {}, h: 0n, textPtr: 0 };
+    const hear = await __spy(), s = hear.sound, G = await import('./js/game.js'), g = new Float32Array(849), out = {};
+    const from = { me: 2 };
     let now = 2e6, tick = 600;
-    const picture = (ms = 33, phase = 2) => { now += ms; tick += 2; g[0] = tick; g[1] = phase; g[10] = 0; hear.picture(from, g, now, null, 0); };
-    const said = f => { __log.length = 0; s.last = {}; s.voices.splice(0).forEach(v => s.stop(v)); f(); return __log.map(x => [x[0], x[1]]); };
-    const ev = (kind, slot, other = -1, at = tick) => ({ kind, slot, other, strength: 1, x: 0, y: 0, z: 0, tick: at });
-    hear.hush(); for (let i = 0; i < 40; i++) picture(); // past the quiet second after a return
-    out.mine = said(() => hear.event(ev(G.HIT, me, 4)));
-    out.mineToo = said(() => hear.event(ev(G.HIT, 5, me)));
-    out.theirs = said(() => hear.event(ev(G.HIT, 6, 7)));
-    out.jumps = said(() => { hear.event(ev(G.JUMP, me)); s.last = {}; hear.event(ev(G.JUMP, 5)); });
-    out.twice = said(() => { hear.event(ev(G.HIT, 8, 9)); s.last = {}; hear.event(ev(G.HIT, 8, 9)); s.last = {}; picture(); hear.event(ev(G.HIT, 9, 8, tick - 4)); });
-    out.late = said(() => hear.event(ev(G.DASH, 1, -1, tick - 90)));
-    out.round = said(() => { hear.event(ev(G.ROUND, me)); hear.event(ev(G.ROUND, 4)); });
-    out.won = said(() => { hear.event(ev(G.WON, me)); hear.won(me, false); });
-    out.watched = said(() => hear.won(4, true));
-    from.about.teams = true; from.textPtr = 0;
-    const memory = new ArrayBuffer(64); new Uint32Array(memory).set([1, 2, 1, 2]); from.x = { memory: { buffer: memory }, gm_teams: () => 16 };
-    out.team = said(() => hear.won(0, false)); out.otherTeam = said(() => hear.won(1, false)); from.about.teams = false;
-    // Hidden: nothing then, and nothing of it afterwards.
+    const picture = (left = 0, ms = 33, paused = 0) => { now += ms; tick += 2; g[0] = tick; g[1] = left ? G.COUNTDOWN : G.PLAY; g[2] = left; hear.picture(from, g, now, paused); };
+    const said = f => { __log.length = 0; s.last = {}; s.voices.splice(0).forEach(v => s.stop(v)); f(); return __log.map(x => x[0]).join(); };
+    const go = (at = tick) => ({ kind: G.START, slot: -1, other: -1, strength: 1, x: 0, y: 0, z: 0, tick: at });
+    hear.hush(); picture(); picture();
+    out.go = said(() => hear.event(go()));
+    out.late = said(() => hear.event(go(tick - 90)));
+    out.count = said(() => { for (const left of [2.99, 2.5, 2.01]) { picture(left); s.last = {}; } picture(1.99); });
+    out.paused = said(() => picture(0.9, 33, 1));
     const hide = on => { Object.defineProperty(document, 'hidden', { get: () => on, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); };
-    out.hidden = said(() => { hide(true); hear.event(ev(G.HIT, me, 1, tick - 1)); hear.won(me, false); });
-    const meanwhile = [ev(G.FALL, me, -1, tick + 3), ev(G.FALL, 3, -1, tick + 30)];
+    out.hidden = said(() => { hide(true); picture(2.9); hear.event(go()); });
+    const meanwhile = go(tick + 3);
     hide(false);
     await new Promise(done => setTimeout(done, 100));
-    out.back = said(() => { tick += 40; picture(5000); meanwhile.forEach(hear.event); hear.won(me, false); });
-    out.after = said(() => { picture(); hear.event(ev(G.DASH, me)); });
-    out.stall = said(() => { const e = ev(G.HIT, me, 1, tick - 1); picture(900); hear.event(e); });
-    s.mute(true); picture(); out.muted = said(() => hear.event(ev(G.FALL, me))); out.gain = [0]; await new Promise(done => setTimeout(done, 100)); out.gain = [s.bus.gain.value]; s.mute(false);
-    await s.load('haunt'); const a = s.buffers[1][0].getChannelData(0).slice(0, 200).join();
-    await s.load('paper'); const c = s.buffers[1][0].getChannelData(0).slice(0, 200).join();
-    await s.load('nothing of this name'); const n = s.buffers[1][0].getChannelData(0).join();
-    await s.load('neutral'); out.theme = [a !== c, n === s.buffers[1][0].getChannelData(0).join()];
-    // What a picture costs, with every ball and thing there is.
-    for (let i = 0; i < 16; i++) { g[16 + i * 16] = 1; g[16 + i * 16 + 3] = 1; g[16 + i * 16 + 7] = 0.5; }
-    g[272] = 48; for (let k = 0; k < 48; k++) { g[273 + k * 12] = G.LOOSE; g[273 + k * 12 + 11] = k; }
-    picture();
-    const from_ = performance.now(); for (let i = 0; i < 3000; i++) picture(); out.cost = (performance.now() - from_) / 3000;
-    g.fill(0); return out; })()`);
-  const one = (l, name, loud) => l.length === 1 && l[0][0] === name && (loud === undefined || Math.abs(l[0][1] - loud) < 0.02);
-  check('own knocks full, others\' quieter', one(cases.mine, 'hit', 1) && one(cases.mineToo, 'hit', 1) && one(cases.theirs, 'hit', 0.4) && cases.jumps.length === 2 && cases.jumps[0][1] > 2 * cases.jumps[1][1], JSON.stringify(cases));
-  check('an event reported twice sounds once; an old one not at all', one(cases.twice, 'hit') && !cases.late.length, JSON.stringify([cases.twice, cases.late]));
-  check('win and lose: of a round, a series, a team; none for a watcher; once', cases.round[0]?.[0] === 'win' && cases.round[1]?.[0] === 'lose' && one(cases.won, 'win') && !cases.watched.length && one(cases.team, 'win') && one(cases.otherTeam, 'lose'), JSON.stringify([cases.round, cases.won, cases.team, cases.otherTeam]));
-  check('nothing while hidden, nothing of it afterwards, then on again', !cases.hidden.length && !cases.back.length && one(cases.after, 'dash') && !cases.stall.length, JSON.stringify([cases.hidden, cases.back, cases.after, cases.stall]));
-  check('muted: nothing starts and the bus is shut', !cases.muted.length && cases.gain[0] < 0.01, JSON.stringify([cases.muted, cases.gain]));
+    out.back = said(() => { tick += 40; picture(0, 5000); hear.event(meanwhile); });
+    out.stall = said(() => { const e = go(tick - 1); picture(0, 900); hear.event(e); });
+    out.after = said(() => { picture(); hear.event(go()); });
+    s.mute(true); picture(); out.muted = said(() => hear.event(go())); await new Promise(done => setTimeout(done, 100)); out.gain = s.bus.gain.value; s.mute(false);
+    const at = s.about.sounds.findIndex(x => x.name === 'go'), all = () => s.buffers[at][0].getChannelData(0).join();
+    await s.load('haunt'); const a = all(); await s.load('paper'); const c = all(); await s.load('nothing of this name'); const n = all(); await s.load('neutral'); out.theme = [a !== c, n === all()];
+    out.rendered = s.about.sounds.filter((_, i) => s.data[i].length).map(x => x.name).sort().join();
+    return out; })()`);
+  check('only tick and go are rendered', cases.rendered === 'go,tick', cases.rendered);
+  check('a tick a second, go once, none while paused', cases.go === 'go' && cases.count === 'tick,tick' && !cases.paused && !cases.late, JSON.stringify(cases));
+  check('nothing while hidden, nothing of it afterwards, then on again', !cases.hidden && !cases.back && !cases.stall && cases.after === 'go', JSON.stringify(cases));
+  check('muted: nothing starts and the bus is shut', !cases.muted && cases.gain < 0.01, JSON.stringify(cases));
   check('another theme sounds otherwise, an unknown one neutral', cases.theme.every(Boolean), JSON.stringify(cases.theme));
-  console.log(`     a picture with 16 balls and 48 loose balls: ${(cases.cost * 1000).toFixed(0)} microseconds`);
 
   // The page itself: a round against bots, the button, leaving.
   await p.eval(`(async () => { await __spy(); })()`);
   await p.click('flat');
   await until('the card', () => p.shown('card'));
-  const state = () => p.eval("import('./js/sound-game.js').then(h => ({ theme: h.sound.theme, ready: h.sound.ready, muted: h.sound.muted, rolls: h.sound.rolls.map(r => r.loud), name: h.sound.about && h.sound.buffers.length }))");
+  const state = () => p.eval("import('./js/sound-game.js').then(h => ({ theme: h.sound.theme, ready: h.sound.ready, muted: h.sound.muted, name: h.sound.about && h.sound.buffers.length }))");
   await until('the theme of the minigame', async () => (await state()).theme === await p.eval("document.getElementById('ar').dataset.theme"), 30000);
   const first = (await state()).theme;
   await p.click('choose'); await p.eval("document.querySelector('#soloGames [data-mode=\"1\"]').click()");
@@ -258,7 +227,7 @@ async function game(b, port) {
   await sleep(8000);
   const real = await p.eval('__log'), n = count(real);
   console.log(`     the first 8 s of a round of hill on the page: ${JSON.stringify(n)}`);
-  check('a round on the page: ticks, go, others', n.tick >= 3 && n.go === 1 && Object.keys(n).length > 2, JSON.stringify(n));
+  check('a round on the page: three ticks, go, nothing else', n.tick === 3 && n.go === 1 && Object.keys(n).length === 2, JSON.stringify(n));
   await shot(p, 'round');
   await p.click('mute');
   check('a tap on the button mutes, and it is remembered', (await state()).muted && await p.eval("document.getElementById('mute').getAttribute('aria-pressed') === 'true' && localStorage.getItem('sound-muted') === '1'"));
@@ -267,8 +236,6 @@ async function game(b, port) {
   for (const [w, h, a] of [[375, 667, 0], [667, 375, 90], [915, 412, 90]]) { await p.screen(w, h, a); await sleep(600); await shot(p, `round-${w}x${h}`); }
   await p.screen(412, 915, 0);
   await p.click('menu'); await p.eval("document.getElementById('leave').click()");
-  await sleep(100);
-  check('leaving stops the rolling', (await state()).rolls.every(v => v === 0), JSON.stringify(await state()));
   // The lobby, with the game run by this phone.
   await p.click('together');
   await until('the lobby', async () => await p.shown('lobby') && !await p.shown('note'), 20000);
@@ -301,7 +268,7 @@ async function game(b, port) {
 }
 
 if (!arg('--models')) {
-  const { Browser, serve, until, sleep } = await import('./tools.mjs'), port = 20036;
+  const { Browser, serve, until, sleep } = await import('./tools.mjs'), port = +process.env.PORT || 20036;
   const site = await serve(here('../'), port), b = await Browser.open(['--autoplay-policy=user-gesture-required']);
   try {
     const p = await b.page(`http://localhost:${port}/a/sound.html`);

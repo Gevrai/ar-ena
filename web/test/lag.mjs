@@ -1,11 +1,13 @@
 // How well the forecast of remote.js holds against a real server on bad lines, without a browser:
 //   node web/test/lag.mjs [port of the server, 20032] [port for the line, 20033] [seconds]
 // Three phones in one room roll about, turn, dash, jump and hit each other; a bot plays along.
+//   node web/test/lag.mjs PORT PORT SECONDS goals
+// Two phones play Goals and press Hit about when the ball touches: when the hit shows, and how far loose balls jump.
 import { readFile } from 'node:fs/promises';
 import { line, sleep, until } from './tools.mjs';
 import { server as over } from '../js/link.js';
 import { RemoteGame } from '../js/remote.js';
-import { HEAD, EACH, HIT, PLAY } from '../js/game.js';
+import { HEAD, EACH, HIT, PLAY, STRIKE, THINGS, THING, LOOSE } from '../js/game.js';
 
 process.removeAllListeners('warning');
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
@@ -66,9 +68,57 @@ export const measure = async (delay, late) => {
   return r;
 };
 
+export const measureGoals = async (delay, late) => {
+  const l = await line(via, server, { delay, late }), url = `wss://localhost:${via}/api/play`, phones = [];
+  for (let i = 0; i < 2; i++) {
+    const g = await game();
+    g.open(over(url), i ? phones[0].g.code : '', { name: 'Phone ' + i, color: i, pattern: i });
+    await until('welcome', () => g.status === 'on' && g.room);
+    phones.push({ g, last: new Map(), jumps: [], strikes: [], told: [], waits: [], pressed: 0, tick: 0 });
+  }
+  const about = phones[0].g.modes.find(m => m.key === 'goals');
+  phones[0].g.wish({ mode: about.mode, option: 1, lives: 9 });
+  const frame = (p, t) => {
+    const { g } = p, v = g.out, n = v[THINGS];
+    let paddle = -1, first = null;
+    for (let i = 0, s = THINGS + 1; i < n; i++, s += THING) if (v[s] === 10 && v[s + 8] === g.me) paddle = s;
+    let x = 0, z = 0, press = 0;
+    if (paddle >= 0) {
+      const side = Math.sign(v[paddle + 4]), c = Math.cos(v[paddle + 11]), s_ = Math.sin(v[paddle + 11]);
+      for (const [, b] of p.last) { const near = Math.abs(v[paddle + 4]) - b.z * side - b.r - 0.035, fast = b.vz * side; if (b.t === p.t && fast > 0.1 && near > -0.05 && (!first || near / fast < first.time)) first = { time: near / fast, x: b.x + b.vx * Math.min(1, near / fast) }; }
+      if (first) { const push = Math.max(-1, Math.min(1, (first.x - v[paddle + 2]) * c * 4)); x = c * push; z = s_ * push; if (first.time < 0.03 && t - p.pressed > 700) { press = 1; p.pressed = t; } }
+    }
+    g.input(x, z, press);
+    const w = g.view(t), dt = (t - p.t) / 1000, now = new Map();
+    for (let i = 0, s = THINGS + 1; i < w[THINGS]; i++, s += THING) {
+      if (w[s] !== LOOSE) continue;
+      const o = p.last.get(w[s + 11]), b = { t, x: w[s + 2], z: w[s + 4], r: w[s + 5], vx: 0, vz: 0 };
+      // A ball never moves faster than 3.6 a second: what is beyond that in a picture is a jump.
+      if (o) { b.vx = (b.x - o.x) / dt; b.vz = (b.z - o.z) / dt; p.jumps.push(Math.max(0, Math.hypot(b.x - o.x, b.z - o.z) - 3.65 * dt - 0.01)); }
+      now.set(w[s + 11], b);
+    }
+    p.last = now; p.t = t;
+    for (const e of g.events()) if (e.kind === STRIKE && e.slot === g.me) { p.strikes.push(e); p.waits.push(performance.now() - p.pressed); }
+  };
+  const timer = setInterval(() => { const t = performance.now(); phones.forEach(p => frame(p, t)); }, 16);
+  await until('both', () => phones.every(p => p.g.room.players.length === 2 && p.g.truth[10] === about.mode));
+  await sleep(1500);
+  phones[0].g.wish({ start: true });
+  await until('play', () => phones.every(p => p.g.truth[1] === PLAY), 10000);
+  phones.forEach(p => { p.jumps = []; p.g.trips = []; const h = p.g.hear; p.g.hear = (b, kind) => { h.call(p.g, b, kind); if (kind === 20) { const v = new Float32Array(b.slice(1)); for (let i = 0; i < v.length; i += 8) if (v[i] === STRIKE && v[i + 1] === p.g.me) p.told.push(v[i + 3]); } }; });
+  for (let i = 0; i < seconds * 10 && phones[0].g.truth[1] === PLAY; i++) await sleep(100);
+  await sleep(300);
+  clearInterval(timer);
+  const jumps = phones.flatMap(p => p.jumps), all = f => phones.flatMap(f);
+  const r = { delay, late, ping: at(phones[0].g.trips, 0.5), jump99: at(jumps, 0.99) * MM, jumpMost: Math.max(...jumps) * MM, hits_shown: all(p => p.strikes).length, hits_true: all(p => p.told).length, shown_best: all(p => p.strikes).filter(e => e.strength > 0.99).length, true_best: all(p => p.told).filter(s => s > 0.99).length, wait50: at(all(p => p.waits), 0.5), wait95: at(all(p => p.waits), 0.95) };
+  phones.forEach(p => p.g.end());
+  l.close();
+  return r;
+};
+
 if (process.argv[1].endsWith('lag.mjs')) {
   for (const [d, late] of [[5, 0], [5, 0.05], [30, 0], [30, 0.05], [60, 0], [60, 0.05]]) {
-    const r = await measure(d, late);
+    const r = await (process.argv[5] === 'goals' ? measureGoals : measure)(d, late);
     console.log(Object.entries(r).map(([k, v]) => `${k} ${+v.toFixed(2)}`).join(', '));
   }
   process.exit(0);

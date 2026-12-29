@@ -170,5 +170,5 @@ test "bots throw, miss at times, and the better ones score more" {
 }
 
 test "native play of hoops gives the recorded numbers" {
-    check_long_play(LongPlay { mode: 6, option: 0, long: 1.0, corner: 1.0, people: 2, bots: 3, sum: 4063415194 })
+    check_long_play(LongPlay { mode: 6, option: 0, long: 1.0, corner: 1.0, people: 2, bots: 3, sum: 1700794178 })
 }

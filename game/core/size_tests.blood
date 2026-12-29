@@ -148,13 +148,24 @@ fn check_size_play(p: SizePlay) needs { std.test.Asserts } {
 }
 
 test "native play on arenas of other sizes gives the recorded numbers" {
-    check_size_play(SizePlay { mode: 0, option: 0, x: 150.0, y: 150.0, scale: 0.5, corner: 1.0, people: 2, bots: 6, sum: 4136291907 })
-    check_size_play(SizePlay { mode: 1, option: 1, x: 150.0, y: 12.0, scale: 1.0, corner: 0.2, people: 1, bots: 3, sum: 759444807 })
-    check_size_play(SizePlay { mode: 2, option: 0, x: 60.0, y: 40.0, scale: 1.0, corner: 0.5, people: 0, bots: 4, sum: 3710995052 })
-    check_size_play(SizePlay { mode: 3, option: 0, x: 12.0, y: 150.0, scale: 3.0, corner: 1.0, people: 2, bots: 4, sum: 34916453 })
-    check_size_play(SizePlay { mode: 4, option: 0, x: 150.0, y: 150.0, scale: 3.0, corner: 0.1, people: 2, bots: 6, sum: 2653162109 })
-    check_size_play(SizePlay { mode: 5, option: 0, x: 90.0, y: 30.0, scale: 0.7, corner: 0.3, people: 1, bots: 7, sum: 1009739631 })
-    check_size_play(SizePlay { mode: 6, option: 0, x: 150.0, y: 100.0, scale: 0.5, corner: 1.0, people: 2, bots: 3, sum: 1040293426 })
-    check_size_play(SizePlay { mode: 7, option: 0, x: 150.0, y: 40.0, scale: 0.6, corner: 0.2, people: 1, bots: 1, sum: 150792949 })
-    check_size_play(SizePlay { mode: 8, option: 0, x: 120.0, y: 70.0, scale: 0.8, corner: 0.2, people: 1, bots: 1, sum: 3229825099 })
+    check_size_play(SizePlay { mode: 0, option: 0, x: 150.0, y: 150.0, scale: 0.5, corner: 1.0, people: 2, bots: 6, sum: 1515395811 })
+    check_size_play(SizePlay { mode: 1, option: 1, x: 150.0, y: 12.0, scale: 1.0, corner: 0.2, people: 1, bots: 3, sum: 2751599735 })
+    check_size_play(SizePlay { mode: 2, option: 0, x: 60.0, y: 40.0, scale: 1.0, corner: 0.5, people: 0, bots: 4, sum: 614206968 })
+    check_size_play(SizePlay { mode: 3, option: 0, x: 12.0, y: 150.0, scale: 3.0, corner: 1.0, people: 2, bots: 4, sum: 3153365173 })
+    check_size_play(SizePlay { mode: 4, option: 0, x: 150.0, y: 150.0, scale: 3.0, corner: 0.1, people: 2, bots: 6, sum: 238579785 })
+    check_size_play(SizePlay { mode: 5, option: 0, x: 90.0, y: 30.0, scale: 0.7, corner: 0.3, people: 1, bots: 7, sum: 262557447 })
+    check_size_play(SizePlay { mode: 6, option: 0, x: 150.0, y: 100.0, scale: 0.5, corner: 1.0, people: 2, bots: 3, sum: 449894108 })
+    check_size_play(SizePlay { mode: 7, option: 0, x: 150.0, y: 40.0, scale: 0.6, corner: 0.2, people: 1, bots: 1, sum: 751354411 })
+    check_size_play(SizePlay { mode: 8, option: 0, x: 120.0, y: 70.0, scale: 0.8, corner: 0.2, people: 1, bots: 1, sum: 1832442384 })
+}
+
+test "the ball in hand is within an arm's reach at every scale, and where it was before at the usual size" {
+    for size in SIZES {
+        let g = sized(6, 0, size, 1.0, 1)
+        let p = phone_at(0.0, 3.0, 5.0, 0.0, -0.5, -1.0) ?? Phone {}
+        let (x, y, z) = g.hand(p)
+        let far = std.f32.sqrt((x - p.x) * (x - p.x) + (y - p.y) * (y - p.y) + (z - p.z) * (z - p.z)) * g.unit
+        assert far > 3.0 && far < HAND_MOST * 1.1
+        if g.unit == UNIT { assert (y - p.y - p.hy * HAND_FAR * g.radius()).abs() < 0.001 }
+    }
 }

@@ -34,6 +34,11 @@ export const TUNES = [
   [105, 'HILL_WARN', 'Hill: warning before the next place shows (s)', 3, 0.5, 4, 0.5],
   [106, 'HILL_RISE', 'Hill: time to sink, and to rise again (s)', 0.5, 0.2, 2, 0.05],
   [800, 'GOALS_REACH', 'Goals: the phone’s way from the middle to an end (15 cm)', 1, 0.2, 4, 0.05],
+  [802, 'GOALS_WIDE', 'Goals: half a paddle (share of half the goal)', 0.42, 0.15, 0.8, 0.01],
+  [803, 'GOALS_FASTEST', 'Goals: top speed of a ball', 3.6, 2, 4.8, 0.1],
+  [804, 'GOALS_MORE', 'Goals: time until one ball more (s)', 20, 2, 120, 1],
+  [805, 'GOALS_EXACT', 'Goals: so far off the touch still hits fully (s)', 0.05, 0, 0.2, 0.01],
+  [806, 'GOALS_AWAY', 'Goals: so far off a press adds nothing (s)', 0.25, 0.05, 0.5, 0.01],
 ];
 
 const short = v => String(Math.round(v * 1000) / 1000);

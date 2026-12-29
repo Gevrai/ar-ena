@@ -18,7 +18,8 @@ Groundwork, once: core tools and guide 54 min and 316,000 tokens; four themes wi
 tokens. A further theme: Birthday cake took 24 min, 15 of them waiting, so 9 min of work, 158,000 tokens, one file of 293 lines, 1 line
 in the list and 4 shared; 4.5 kB more to download. Pop-up book: 35 min, 17 of them waiting, 173,000 tokens, 433 lines and 1 in the
 list, 7.0 kB more. Haunted night: 20 min, 6 of them waiting, 167,000 tokens, 462 lines and 1 in the list,
-6.9 kB more.
+6.9 kB more. Schoolyard: about 25 min of work and some waiting for the browser, tokens not counted, 473 lines and 1 in the
+list, 6.6 kB more.
 
 The page, afterwards: Petanque and Goals together (turn board, line, steering by phone or thumb, tests of whole rounds) took
 111 min including waiting and 280,000 tokens; 195 lines in their two files, and hooks in the page's shared files. Both need a
