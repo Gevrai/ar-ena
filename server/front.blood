@@ -1,0 +1,501 @@
+namespace arena
+
+// The public port. The http package can't hand over a WebSocket that came through TLS, so TLS ends here instead:
+// game connections go to the game's thread, all others are passed on byte for byte to the http server, which
+// listens on the loopback only. Nothing here waits for a single connection.
+
+priv const MAX_LINKS: u64 = 768
+priv const HANDSHAKE_MS: u64 = 10000
+/// A browser opens connections ahead of need, so an unused one may stay a while.
+priv const ASK_MS: u64 = 60000
+priv const FAREWELL_MS: u64 = 5000
+priv const CHUNK: u64 = 65536
+/// Rounds of copying for one connection before the others get their turn.
+priv const ROUNDS: u32 = 8
+priv const LOOK_MS: u64 = 500
+/// For this long a client may take nothing of what waits for it.
+priv const STALL_MS: u64 = 60000
+priv const TURNS: u64 = 0x3fff_ffff
+
+/// A game connection on its way to the game's thread, with the bytes that came right behind the request.
+pub struct Arrival {
+    pub stream: tls.io.Stream
+    pub early: std.bytes.Bytes
+    pub query: str
+}
+
+/// A connection passed on to the http server. `up` goes there, `down` comes back.
+priv struct Pipe {
+    stream: tls.io.Stream
+    inner: std.os.Fd
+    up: std.bytes.Bytes
+    up_at: u64 = 0
+    down: std.bytes.Bytes
+    connected: bool = false
+    /// The client has said its last word, and whether the http server knows.
+    ended: bool = false
+    told: bool = false
+    /// The http server takes no more; what it still says is passed on.
+    deaf: bool = false
+    /// When the client last took something, or nothing waited for it.
+    took_ms: u64
+}
+
+priv enum Link {
+    Empty
+    Shaking { hs: tls.io.Handshake }
+    Asking { stream: tls.io.Stream, head: std.bytes.Bytes, until_ms: u64 }
+    Passing { pipe: Pipe }
+    /// The last bytes go out; what still comes in is thrown away, or the client would lose the answer.
+    Leaving { wire: tls.io.Wire, until_ms: u64, told: bool }
+}
+
+priv struct Seat {
+    link: Link
+    /// Changes with every connection, so that late events of the last one are known as such.
+    turn: u64 = 0
+    outer: std.sys.Interest = std.sys.Interest.empty()
+    inner: std.sys.Interest = std.sys.Interest.empty()
+    queued: bool = false
+}
+
+/// What the front needs to know.
+pub struct FrontWork {
+    pub server: tls.TlsServer
+    pub doors: Doors
+    pub inner_port: u16
+    pub poll: std.sys.Poller
+}
+
+priv fn close_work(move w: FrontWork) {
+    let FrontWork { server, .. } = move w
+    server.close()
+}
+
+priv fn both() -> std.sys.Interest { std.sys.Interest.of(.Readable).with(.Writable) }
+
+priv fn token(slot: u64, turn: u64, inner: bool) -> std.sys.Token {
+    std.sys.Token { raw: ((turn & TURNS) << 32) | (slot + 1) << 1 | (if inner { 1 } else { 0 }) }
+}
+
+/// Ends TLS from our side and lets the last bytes flow.
+priv fn leave(move stream: tls.io.Stream, now_ms: u64) -> Link {
+    .Leaving { wire: stream.close_notify(), until_ms: now_ms + FAREWELL_MS, told: false }
+}
+
+priv fn drop_link(move link: Link) needs { std.sys.Net } {
+    match move link {
+        .Empty => ()
+        .Shaking { hs } => hs.close()
+        .Asking { stream, .. } => stream.close()
+        .Passing { pipe } => drop_pipe(move pipe)
+        .Leaving { wire, .. } => wire.close()
+    }
+}
+
+priv fn drop_pipe(move pipe: Pipe) needs { std.sys.Net } {
+    let Pipe { stream, inner, .. } = move pipe
+    std.sys.Net.close_quiet(move inner)
+    stream.close()
+}
+
+/// Begins to pass a connection on.
+priv fn pass_on(move stream: tls.io.Stream, move first: std.bytes.Bytes, port: u16, now_ms: u64) -> Link needs { std.sys.Net } {
+    try {
+        match move std.sys.Net.connect_start(std.sys.SocketAddr.localhost(port))? {
+            .Connected { fd } => .Passing { pipe: Pipe { stream, inner: fd, up: first, down: std.bytes.Bytes.new(), connected: true, took_ms: now_ms } }
+            .InProgress { fd } => .Passing { pipe: Pipe { stream, inner: fd, up: first, down: std.bytes.Bytes.new(), took_ms: now_ms } }
+        }
+    } catch {
+        std.sys.IoError { .. } => {
+            stream.close()
+            .Empty
+        }
+    }
+}
+
+/// Sends what the client said to the http server. True when something moved.
+priv fn feed(mut p: Pipe) -> bool needs { std.sys.Net } {
+    if p.deaf {
+        p.up.clear()
+        p.up_at = 0
+        return false
+    }
+    if p.up_at < p.up.len() {
+        try {
+            p.up_at += std.sys.Net.send_from(p.inner, p.up, p.up_at)?
+        } catch {
+            std.sys.IoError { kind, .. } => {
+                if !(kind is .WouldBlock) { p.deaf = true }
+                return false
+            }
+        }
+        if p.up_at < p.up.len() { return true }
+        p.up.clear()
+        p.up_at = 0
+        return true
+    }
+    if p.ended && !p.told {
+        p.told = true
+        std.sys.Net.shutdown_write(p.inner) ?? ()
+    }
+    false
+}
+
+/// Moves what can be moved in both directions. `again` tells that there is more to do without waiting.
+priv fn pump(move pipe: Pipe, now_ms: u64, mut again: bool) -> Link needs { std.sys.Net } {
+    let p = move pipe
+    if !p.connected {
+        try {
+            std.sys.Net.connect_finish(p.inner)?
+        } catch {
+            std.sys.IoError { .. } => {
+                drop_pipe(move p)
+                return .Empty
+            }
+        }
+        p.connected = true
+    }
+    for _ in 0..ROUNDS {
+        let moved = feed(mut p)
+        if p.up.is_empty() && !p.ended {
+            let Pipe { stream, inner, up, up_at, down, connected, ended, told, deaf, took_ms } = move p
+            let (next, flow) = stream.read(mut up)
+            p = Pipe { stream: next, inner, up, up_at, down, connected, ended, told, deaf, took_ms }
+            match flow {
+                .Moved { .. } => { moved = true }
+                .Blocked => ()
+                .Ended => {
+                    p.ended = true
+                    moved = true
+                }
+                .Failed { .. } => {
+                    drop_pipe(move p)
+                    return .Empty
+                }
+            }
+        }
+        if p.stream.wants_write() {
+            let waiting = p.stream.pending_write()
+            if p.stream.flush() is .Failed { .. } {
+                drop_pipe(move p)
+                return .Empty
+            }
+            if p.stream.pending_write() < waiting { p.took_ms = now_ms }
+        }
+        if !p.stream.wants_write() {
+            p.took_ms = now_ms
+            let got: Option<u64> = try {
+                .Some(std.sys.Net.recv_upto(p.inner, mut p.down, CHUNK)?)
+            } catch {
+                std.sys.IoError { kind, .. } => if kind is .WouldBlock { .None } else { .Some(0) }
+            }
+            if got is .Some(0) {
+                let Pipe { stream, inner, .. } = move p
+                std.sys.Net.close_quiet(move inner)
+                return leave(move stream, now_ms)
+            }
+            if got is .Some(_) {
+                let Pipe { stream, inner, up, up_at, down, connected, ended, told, deaf, took_ms } = move p
+                let (next, flow) = stream.write(down)
+                down.clear()
+                p = Pipe { stream: next, inner, up, up_at, down, connected, ended, told, deaf, took_ms }
+                if flow is .Failed { .. } {
+                    drop_pipe(move p)
+                    return .Empty
+                }
+                moved = true
+            }
+        }
+        if !moved { return .Passing { pipe: p } }
+    }
+    again = true
+    .Passing { pipe: p }
+}
+
+priv fn drive_asking(
+    move stream: tls.io.Stream,
+    move head: std.bytes.Bytes,
+    until_ms: u64,
+    now_ms: u64,
+    work: FrontWork,
+    players: std.sync.Channel<Arrival>,
+    bell: std.sys.Waker,
+    mut again: bool,
+) -> Link needs { std.sys.Net } {
+    let s = move stream
+    let seen = move head
+    if s.wants_write() && s.flush() is .Failed { .. } {
+        s.close()
+        return .Empty
+    }
+    loop {
+        let (next, flow) = s.read(mut seen)
+        s = next
+        match flow {
+            .Moved { .. } => ()
+            .Blocked => return .Asking { stream: s, head: seen, until_ms }
+            .Ended | .Failed { .. } => {
+                s.close()
+                return .Empty
+            }
+        }
+        match ask(seen, work.doors) {
+            .More => ()
+            .Web => {
+                again = true
+                return pass_on(move s, move seen, work.inner_port, now_ms)
+            }
+            .Refused { status, text } => {
+                let (last, _) = s.write(refusal(status, text))
+                return leave(move last, now_ms)
+            }
+            .Play { answer, query, used } => {
+                let (open, sent) = s.write(answer)
+                if !(sent is .Moved { .. }) {
+                    open.close()
+                    return .Empty
+                }
+                let early = std.bytes.Bytes.new()
+                early.push_bytes(seen.view_range(used, seen.len()))
+                match move players.try_send(Arrival { stream: open, early, query: query.clone() }) {
+                    .Ok(_) => bell.wake()
+                    .Err(e) => drop_arrival(move e)
+                }
+                return .Empty
+            }
+        }
+    }
+}
+
+priv fn drop_arrival(move e: std.sync.SendError<Arrival>) needs { std.sys.Net } {
+    match move e {
+        .Full { item } | .Closed { item } => close_arrival(move item)
+    }
+}
+
+pub fn close_arrival(move a: Arrival) needs { std.sys.Net } {
+    let Arrival { stream, .. } = move a
+    stream.close()
+}
+
+priv fn drive_leaving(move wire: tls.io.Wire, until_ms: u64, told: bool) -> Link needs { std.sys.Net } {
+    let w = move wire
+    let done = told
+    if !done {
+        match w.flush() {
+            .Pending => ()
+            .Failed { .. } => {
+                w.close()
+                return .Empty
+            }
+            .Done => {
+                w.half_close() ?? ()
+                done = true
+            }
+        }
+    }
+    for _ in 0..ROUNDS {
+        match w.receive() {
+            .Moved { .. } => w.clear_read()
+            .Blocked => break
+            .Ended | .Failed { .. } => {
+                w.close()
+                return .Empty
+            }
+        }
+    }
+    .Leaving { wire: w, until_ms, told: done }
+}
+
+/// Raw numbers of the sockets of a link, for the poller; -1 for none.
+priv fn sockets(link: Link) -> (i32, i32) {
+    match link {
+        .Empty => (-1, -1)
+        .Shaking { hs } => (hs.borrow_fd().raw_fd(), -1)
+        .Asking { stream, .. } => (stream.borrow_fd().raw_fd(), -1)
+        .Passing { pipe } => (pipe.stream.borrow_fd().raw_fd(), pipe.inner.borrow().raw_fd())
+        .Leaving { wire, .. } => (wire.borrow().raw_fd(), -1)
+    }
+}
+
+/// What a link waits for, outside and inside.
+priv fn wishes(link: Link) -> (std.sys.Interest, std.sys.Interest) {
+    let none = std.sys.Interest.empty()
+    let read = std.sys.Interest.of(.Readable)
+    match link {
+        .Empty => (none, none)
+        .Shaking { hs } => (if hs.wants_write() { std.sys.Interest.of(.Writable) } else { read }, none)
+        .Asking { stream, .. } => (if stream.wants_write() { both() } else { read }, none)
+        .Leaving { told, .. } => (if told { read } else { both() }, none)
+        .Passing { pipe } => {
+            let outer = if pipe.up.is_empty() && !pipe.ended { read } else { none }
+            let inner = none
+            if pipe.stream.wants_write() { outer = outer.with(.Writable) } else { inner = read }
+            if !pipe.connected || pipe.up_at < pipe.up.len() && !pipe.deaf { inner = inner.with(.Writable) }
+            (outer, inner)
+        }
+    }
+}
+
+/// Whether a link had its time. A handshake keeps its own.
+priv fn past(link: Link, now_ms: u64) -> bool {
+    match link {
+        .Asking { until_ms, .. } | .Leaving { until_ms, .. } => now_ms >= until_ms
+        .Passing { pipe } => pipe.stream.wants_write() && now_ms >= pipe.took_ms + STALL_MS
+        _ => false
+    }
+}
+
+/// Tells the poller what a socket waits for now. Empty means not registered, because the kernel reports a
+/// closed peer even to those who asked for nothing.
+priv fn watch(mut poll: std.sys.Poller, fd: i32, tag: std.sys.Token, mut now: std.sys.Interest, wanted: std.sys.Interest)
+    needs { std.sys.Poll }
+    fails { std.sys.IoError } {
+    if now == wanted { return }
+    if fd >= 0 {
+        if wanted.is_empty() {
+            // Closed already, most of the time.
+            std.sys.Poll.deregister(mut poll, fd) ?? ()
+        } else if now.is_empty() {
+            std.sys.Poll.register(mut poll, fd, tag, wanted)?
+        } else {
+            std.sys.Poll.modify(mut poll, fd, tag, wanted)?
+        }
+    }
+    now = wanted
+}
+
+priv struct Front {
+    seats: Vec<Seat>
+    free: Vec<u64>
+    /// Slots to work on in this round and in the next one.
+    ready: Vec<u64>
+    later: Vec<u64>
+}
+
+priv fn Front.close(move f: Front) needs { std.sys.Net } {
+    let Front { seats, .. } = move f
+    for seat in move seats {
+        let Seat { link, .. } = move seat
+        drop_link(move link)
+    }
+}
+
+priv fn Front.queue(mut f: Front, slot: u64) {
+    if f.seats[slot].queued { return }
+    f.seats[slot].queued = true
+    f.ready.push(slot)
+}
+
+/// Takes waiting connections. With all seats taken they are closed at once.
+priv fn Front.welcome(mut f: Front, listener: std.os.Fd, server: tls.TlsServer, now_ms: u64)
+    needs { std.sys.Net, std.sys.Random } {
+    for _ in 0u64..64 {
+        let fd = std.sys.Net.accept_nonblocking(listener) ?? return
+        let seed: [u8; 32] = [0; 32]
+        let luck = std.sys.Random.bytes(32) ?? []
+        if luck.len() < 32 || f.free.is_empty() && f.seats.len_linear() >= MAX_LINKS {
+            std.sys.Net.close_quiet(move fd)
+            continue
+        }
+        for i in 0u64..32 {
+            seed[i] = luck[i]
+        }
+        let link: Link = .Shaking { hs: tls.io.Handshake.server(server, move fd, seed, now_ms, HANDSHAKE_MS) }
+        let slot = f.free.pop() catch { std.NotFound {} => f.seats.len_linear() }
+        if slot == f.seats.len_linear() {
+            f.seats.push(Seat { link: .Empty })
+        }
+        let old = std.mem.replace(mut f.seats[slot].link, move link)
+        drop_link(move old)
+        f.queue(slot)
+    }
+}
+
+priv fn drive(
+    move link: Link, now_ms: u64, work: FrontWork, players: std.sync.Channel<Arrival>, bell: std.sys.Waker, mut again: bool,
+) -> Link needs { std.sys.Net } {
+    match move link {
+        .Empty => .Empty
+        .Shaking { hs } => try {
+            match move hs.drive(now_ms)? {
+                .Waiting { hs: next } => Link.Shaking { hs: next }
+                .Open { stream } => {
+                    drive_asking(move stream, std.bytes.Bytes.new(), now_ms + ASK_MS, now_ms, work, players, bell, mut again)
+                }
+            }
+        } catch {
+            tls.io.HandshakeError.Timeout | tls.io.HandshakeError.Io | tls.io.HandshakeError.Protocol => Link.Empty
+        }
+        .Asking { stream, head, until_ms } => {
+            drive_asking(move stream, move head, until_ms, now_ms, work, players, bell, mut again)
+        }
+        .Passing { pipe } => pump(move pipe, now_ms, mut again)
+        .Leaving { wire, until_ms, told } => drive_leaving(move wire, until_ms, told)
+    }
+}
+
+/// Serves the public port until `stop` is set and the bell of `poll` rings.
+pub fn run_front(
+    listener: std.os.Fd,
+    move work: FrontWork,
+    players: std.sync.Channel<Arrival>,
+    bell: std.sys.Waker,
+    stop: std.sync.Atomic<bool>,
+) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } fails { std.sys.IoError } {
+    let f = Front { seats: Vec.new_linear<Seat>(), free: [], ready: [], later: [] }
+    defer f.close()
+    defer close_work(move work)
+    let events: Vec<std.sys.PollEvent> = []
+    let looked_ms: u64 = 0
+    std.sys.Poll.register_fd(mut work.poll, listener.borrow(), std.sys.Token { raw: 0 }, std.sys.Interest.of(.Readable))?
+    while !stop.load(.Acquire) {
+        let wait: u64 = if f.later.is_empty() { LOOK_MS * 1_000_000 } else { 0 }
+        let _ = std.sys.Poll.wait(mut work.poll, mut events, .Some(wait))?
+        let now_ms = std.sys.Clock.now() / 1_000_000
+        std.mem.swap(mut f.ready, mut f.later)
+        for e in events {
+            if e.token.raw == 0 {
+                f.welcome(listener, work.server, now_ms)
+            } else if e.token != std.sys.WAKE_TOKEN {
+                let slot = ((e.token.raw & 0xffff_ffff) >> 1) - 1
+                if slot < f.seats.len_linear() && f.seats[slot].turn & TURNS == e.token.raw >> 32 { f.queue(slot) }
+            }
+        }
+        if now_ms >= looked_ms + LOOK_MS {
+            looked_ms = now_ms
+            for slot in 0..f.seats.len_linear() {
+                if f.seats[slot].link is .Shaking { .. } || past(f.seats[slot].link, now_ms) { f.queue(slot) }
+            }
+        }
+        for k in 0..f.ready.len() {
+            let slot = f.ready[k]
+            let again = false
+            let old = std.mem.replace(mut f.seats[slot].link, .Empty)
+            let (outer_fd, inner_fd) = sockets(old)
+            let link = if past(old, now_ms) {
+                drop_link(move old)
+                Link.Empty
+            } else {
+                drive(move old, now_ms, work, players, bell, mut again)
+            }
+            let (outer, inner) = wishes(link)
+            let (_, new_inner_fd) = sockets(link)
+            let gone = link is .Empty
+            let empty = std.mem.replace(mut f.seats[slot].link, move link)
+            drop_link(move empty)
+            let turn = f.seats[slot].turn
+            watch(mut work.poll, outer_fd, token(slot, turn, false), mut f.seats[slot].outer, outer)?
+            // The inner socket comes later than the outer one and goes earlier.
+            watch(mut work.poll, std.num.max(inner_fd, new_inner_fd), token(slot, turn, true), mut f.seats[slot].inner, inner)?
+            f.seats[slot].queued = again
+            if again { f.later.push(slot) }
+            if gone {
+                f.seats[slot].turn += 1
+                f.free.push(slot)
+            }
+        }
+        f.ready.clear()
+    }
+}

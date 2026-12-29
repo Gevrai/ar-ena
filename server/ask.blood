@@ -1,0 +1,82 @@
+namespace arena
+
+// What a new connection wants: to play, or something for the http server behind. Text only, no sockets.
+
+/// The start of every request for a game connection; a space or a question mark follows it.
+priv const PLAY: str = "GET /api/play"
+priv const MAX_ASK: u64 = 8192
+
+/// The origins allowed to open game connections besides the server's own.
+pub struct Doors {
+    pub origins: Vec<str>
+}
+
+@derive(Eq, Show)
+pub enum Ask {
+    /// Too few bytes to tell.
+    More
+    /// Anything else than a game connection: the http server's business.
+    Web
+    /// A game connection. `answer` is the complete reply, `used` the length of the request.
+    Play { answer: Vec<u8>, query: str, used: u64 }
+    Refused { status: u16, text: str }
+}
+
+priv fn header(rx: [u8], head: http.RequestHead, name: str) -> str {
+    let span = http.header(rx, head, name) ?? return ""
+    http.text(rx, span.off.to_u64(), span.off.to_u64() + span.len.to_u64()) ?? ""
+}
+
+/// Browsers always name the page's origin and other pages can't change it. Programs that send none aren't a
+/// visitor's browser.
+pub fn origin_ok(origin: str, host: str, doors: Doors) -> bool {
+    if origin.is_empty() { return true }
+    if !host.is_empty() && origin.eq_ignore_ascii_case("https://$host") { return true }
+    for allowed in doors.origins {
+        if origin.eq_ignore_ascii_case(allowed) { return true }
+    }
+    false
+}
+
+/// Looks at the first bytes of a connection.
+pub fn ask(rx: [u8], doors: Doors) -> Ask {
+    let n = std.num.min(rx.len(), PLAY.len())
+    for i in 0..n {
+        if rx[i] != PLAY.byte(i) { return .Web }
+    }
+    if rx.len() <= PLAY.len() { return .More }
+    let next = rx[PLAY.len()]
+    if next != ' ' && next != '?' { return .Web }
+    let scan: u64 = 0
+    match http.next_head(rx, mut scan, http.ConnLimits { max_head: MAX_ASK }) {
+        .More => if rx.len() > MAX_ASK { .Refused { status: 431, text: "too long" } } else { .More }
+        .Refused { status, .. } => .Refused { status, text: "bad request" }
+        .Whole { head, end } => {
+            let asked = head.upgrade_protocol(rx) ?? ""
+            if !asked.eq_ignore_ascii_case("websocket") || header(rx, head, "Sec-WebSocket-Version") != "13" {
+                return .Refused { status: 426, text: "only for WebSockets, version 13" }
+            }
+            if !origin_ok(header(rx, head, "Origin"), header(rx, head, "Host"), doors) {
+                return .Refused { status: 403, text: "not for pages from elsewhere" }
+            }
+            let answer = std.bytes.Bytes.new()
+            if !http.write_websocket_upgrade(mut answer, header(rx, head, "Sec-WebSocket-Key"), "", "") {
+                return .Refused { status: 400, text: "bad key" }
+            }
+            .Play { answer: std.bytes.Bytes.into_vec(move answer), query: http.query_text(rx, head), used: end }
+        }
+    }
+}
+
+/// A short answer to a refused request, after which the connection closes.
+pub fn refusal(status: u16, text: str) -> str {
+    let extra = if status == 426 { "Upgrade: websocket\r\nSec-WebSocket-Version: 13\r\n" } else { "" }
+    let reason = match status {
+        400 => "Bad Request"
+        403 => "Forbidden"
+        426 => "Upgrade Required"
+        431 => "Request Header Fields Too Large"
+        _ => "Refused"
+    }
+    "HTTP/1.1 $status $reason\r\nContent-Type: text/plain\r\nContent-Length: ${text.len() + 1}\r\n${extra}Connection: close\r\n\r\n$text\n"
+}

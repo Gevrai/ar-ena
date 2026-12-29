@@ -1,0 +1,42 @@
+namespace arena
+
+priv struct Phone {
+    stream: tls.io.Stream
+}
+
+/// Echo, for now.
+pub fn run_play(
+    players: std.sync.Channel<Arrival>, mut poll: std.sys.Poller, stop: std.sync.Atomic<bool>,
+) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    let phones: Vec<Phone> = Vec.new_linear<Phone>()
+    let events: Vec<std.sys.PollEvent> = []
+    while !stop.load(.Acquire) {
+        let _ = std.sys.Poll.wait(mut poll, mut events, .Some(10_000_000)) ?? 0
+        while move players.try_recv() is .Ok(a) {
+            let Arrival { stream, .. } = move a
+            phones.push(Phone { stream })
+        }
+        let kept: Vec<Phone> = Vec.new_linear<Phone>()
+        for phone in move phones {
+            let Phone { stream } = move phone
+            let got = std.bytes.Bytes.new()
+            let (s, flow) = stream.read(mut got)
+            if flow is .Failed { .. } | .Ended {
+                s.close()
+                continue
+            }
+            let at: u64 = 0
+            while http.ws_decode_frame(got.view_range(at, got.len()), 4096) is .Frame { frame, consumed } {
+                at += consumed
+                let (n, _) = s.write(http.ws_encode_frame(true, frame.opcode, frame.payload, .None))
+                s = n
+            }
+            kept.push(Phone { stream: s })
+        }
+        phones = kept
+    }
+    for phone in move phones {
+        let Phone { stream } = move phone
+        stream.close()
+    }
+}
