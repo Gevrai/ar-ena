@@ -93,16 +93,16 @@ await test('play', 'host and two guests: names, skins, sizes, start, a round, re
   await until('three everywhere', async () => (await Promise.all([h, g, c].map(count))).every(n => n === '3'));
   await shot(h, 'p2p-lobby');
   assert.ok(await h.shown('invite') && !(await g.shown('invite')) && !(await h.shown('room')) && !(await h.shown('copy')));
-  await tab(g, 'people'); await tab(h, 'round');
+  await tab(g, 'people'); await tab(h, 'arena');
   assert.deepEqual(await g.eval(`[...document.querySelectorAll('#people span')].map(e => e.textContent)`), ['Ada', '<b>Bo', 'Cy'], 'in the order they came');
-  await until('30 cm', async () => (await g.text('facts')).startsWith('Arena 30 cm'));
-  for (let cm = 31; cm <= 62; cm++) { await set(h, 'roomSize', cm); await sleep(16); }
-  await until('62 cm', async () => (await g.text('facts')).startsWith('Arena 62 cm'));
+  await until('30 cm', async () => (await g.text('facts')).startsWith('Arena 30 x 30 cm'));
+  for (let cm = 31; cm <= 62; cm++) { await set(h, 'roomWidth', cm); await sleep(16); }
+  await until('62 cm', async () => (await g.text('facts')).startsWith('Arena 62 x 62 cm'));
   await tab(g, 'skin');
   await g.eval(`document.querySelectorAll('#colors button')[8].click(); document.querySelectorAll('#patterns button')[12].click()`);
   await tab(c, 'skin');
   await until('the choice at the others', () => c.eval(`document.querySelectorAll('#colors button')[8].disabled`));
-  await h.click('livesFewer'); await h.click('livesFewer');
+  await tab(h, 'game'); await h.click('livesFewer'); await h.click('livesFewer');
   await until('all landed', async () => (await view(h))[7] === 0);
   await h.click('startRound');
   await Promise.all([is(h, 2), is(g, 2), is(c, 2)]);

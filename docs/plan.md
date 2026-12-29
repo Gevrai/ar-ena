@@ -210,7 +210,7 @@ Built. How it is laid out and how to add a minigame: `game/README.md`.
   Everything follows it. The size now, while it shrinks, stands in `gm_view` 4, 8 and 9.
 - **Mode**: `gm_mode(h, mode: u32, option: u32) -> u32`, in the lobby only: 0 sumo (option 0), 1 king of the hill
   (option 1: the hill moves). Anything else gives 0 and changes nothing.
-- **Things** on the arena that aren't balls: `gm_things(h, out: [f32]) -> u32` returns their number, at most 4, with 12
+- **Things** on the arena that aren't balls: `gm_things(h, out: [f32]) -> u32` returns their number, at most 48, with 12
   values each: 0 kind (1 hill), 1 state, 2-4 position x y z of the middle, 5-7 half sizes x y z, 8 owner's slot or -1,
   9 progress 0 to 1, 10 corner radius (as large as both half sizes: round), 11 free.
   **Hill states**: 0 free, 1 held by the owner, 2 contested, 3 the next place (flat, a second thing beside the hill), 4 sinks,
@@ -317,7 +317,7 @@ Three parts are built side by side. What stands here is fixed; whoever needs it 
 `rounds` is 0 where every player has a turn. The page and the room show and allow what stands there and name no minigame
 themselves, except in the one page module that a minigame may have.
 - **Ball size** belongs to the minigame, as a share of `BALL`, smaller with many players. The page takes it from `gm_view` 5.
-- **Controls**: `stick`, `dash`, `jump`, and `throw`: hold to charge, let go to throw. Bit 4 of the buttons in `gm_input` is
+- **Controls**: `stick`, `dash`, `jump`, and `throw`: hold to charge, let go to throw. The value 4 in the buttons of `gm_input` is
   "charging".
 - **The phone's place**: `gm_phone(h, slot: u32, x, y, z, ax, ay, az: f32) -> u32`, in arena units, `a` the direction it looks
   in. The page sends it with the inputs, about 10 times a second, in every minigame. `gm_phones(h, out: [f32]) -> u32` gives
@@ -343,3 +343,26 @@ Its progress runs from 0 to 1 (a fuse, time held). Themes may draw them their ow
 
 **Drawing, settled 2026-12-29.** `Look` (`web/js/look.js`) takes the place of `Arena` as a whole, with the same calls and one more
 argument for `draw`: `{things, n, walls, dark}`. `Arena` goes when that is done.
+
+### The drawing (`web/js/arena.js`)
+The calls from outside, which `Look` has to have too, since `play.js` uses no others:
+- `constructor(gl)`; `look(slot, name, color, pattern)`; `clear()`; `pictures(color, size)` for the page's buttons.
+- `event(e, now)`: every event of `events()`, for sparks, rings and trails.
+- `draw(projection, view, strength, metres, g, me, now, aim, more)`. `view`: the table to the camera in metres; `strength`:
+  below 1 see-through; `metres`: the game's unit, half the arena's width; `g`: the numbers of `gm_view`; `aim`: `[x, z]` or null.
+- `more`: `things` (12 numbers each, as `gm_things`), `n`, `walls` (true in the lobby: the wall is up, and it sinks by itself),
+  `dark` (0 to 1; always 0 so far), and `scores` (17 numbers in place of the lives over the balls, or null), `phones` (as
+  `gm_phones`, or null when figures are turned off), `page` (the minigame's module, whose `marks` may draw).
+- The platform's top is `HIGH` = 0.1 above the table. The arena's shape now: `g[4]`, `g[8]` half sides, `g[9]` corner.
+
+Inside, `table.js` turns the numbers into objects, `ground.js` draws platform and solid things, `labels.js` the names.
+`SHAPE_GLSL` and `outline()` of `ground.js` give a rounded rectangle of any size without a new mesh, so shrinking and sliders
+cost nothing. The theme's key is `about.theme` in `play.js`, `turnTo()`.
+
+### Messages, protocol version 2
+Differences from version 1; another version is refused with `version`, and the page says so.
+- Wishes: `mode`, `option`, `length_cm`, `width_cm` (12 to 150, the length at most 3 times the width; the side named counts, the
+  other follows), `corners` (0.1 to 1), `team`, and `own_size: true`: back to the minigame's own shape. The room tells all of
+  them but `team`. `own_size` holds until the host sets a side or the corners; then the size stays with every minigame.
+- Input: 16 bytes, or 40 with the phone's place (six f32: place and direction in the arena's unit), about 10 times a second.
+  The one that lets go of a throw always has it. The others' places come in the states (`gm_save`).

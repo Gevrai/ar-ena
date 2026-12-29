@@ -7,7 +7,7 @@
 //   onmessage(kind, buffer)   a room, state or events message; only after the welcome
 import { HELLO, PING, WELCOME, PONG, REFUSED } from './link.js';
 
-const VERSION = 1;
+const VERSION = 2;
 const SILENT = 2500;    // ms without a word: the connection is dead
 const TRY = 4000;       // ms for one attempt to connect
 const encoder = new TextEncoder(), decoder = new TextDecoder();
