@@ -193,6 +193,16 @@ export class CameraView {
     return m;
   }
 
+  // The sensors were turned the wrong way until now (motion.js): all that was worked out from them goes. The picture
+  // didn't turn, so the pose stays as it is.
+  sensorsTurned() {
+    const { core } = this.host;
+    if (!core || this.t === undefined) return;
+    const old = core.pose(this.t);
+    core.reset();
+    if (old.view) core.place(old.view, this.t);
+  }
+
   // Motion samples, for "up" when placing by hand.
   imu(s) {
     const a = s.slice(3);

@@ -249,7 +249,7 @@ const begin = async (xr, asked) => {
       if (view && view.imu) view.imu(s);
       if (stats) stats.imu(s);
       if (recorder) recorder.imu(t, s);
-    });
+    }, () => { if (view && view.sensorsTurned) view.sensorsTurned(); });
     if (navigator.wakeLock) navigator.wakeLock.request('screen').then(l => { lock = l; }).catch(() => {});
     say('');
     stats.clear();
