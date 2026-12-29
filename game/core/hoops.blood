@@ -1,0 +1,211 @@
+namespace game
+
+// Hoops: three rings in the air in the middle. Everybody throws from where their phone is, from behind the closed ring,
+// and a ball that falls through a ring from above scores: the smaller, higher and farther from the middle, the more.
+
+fn hoops() -> Mode {
+    let m = plain(6)
+    m.about = hoops_about
+    m.least = 1
+    m.controls = USES_THROW
+    m.ball = hoops_ball
+    m.throw = hoops_throw
+    m.numbers[HOOPS_TIME] = Tunable { start: 60.0, least: 10.0, most: 240.0 }
+    m.numbers[HOOPS_STAY] = Tunable { start: 10.0, least: 3.0, most: 60.0 }
+    m.numbers[HOOPS_SLOW] = Tunable { start: 1.2, least: 0.5, most: 4.0 }
+    m.numbers[HOOPS_FAST] = Tunable { start: 6.3, least: 4.0, most: 7.8 }
+    m.numbers[HOOPS_LIFT] = Tunable { start: 1.3, least: 0.0, most: 2.0 }
+    m.numbers[HOOPS_SIZE] = Tunable { start: 1.0, least: 0.6, most: 1.5 }
+    m.numbers[HOOPS_HIGH] = Tunable { start: 1.0, least: 0.5, most: 1.5 }
+    m.memo = 3
+    m.trusts = hoops_trusts
+    m.scores = true
+    m.begin = hoops_begin
+    m.play = hoops_play
+    m.won = hoops_won
+    m.longest = 0.0
+    m.left = hoops_left
+    m.show = hoops_show
+    m.wish = hoops_wish
+    m
+}
+
+const HOOPS_TIME: u64 = 0
+const HOOPS_STAY: u64 = 1
+const HOOPS_SLOW: u64 = 2
+const HOOPS_FAST: u64 = 3
+const HOOPS_LIFT: u64 = 4
+const HOOPS_SIZE: u64 = 5
+const HOOPS_HIGH: u64 = 6
+
+/// Event: a ball fell through a ring; `other` is the ring, 0 to 2, and the strength its points.
+const HOOPS_BASKET: u32 = 10
+/// Event: the rings start to move.
+const HOOPS_MOVE: u32 = 11
+
+/// `memo`: where the rings were at the start (in 65536ths of a turn), how often they moved, steps since the last move.
+const HOOPS_START: u64 = 0
+const HOOPS_MOVES: u64 = 1
+const HOOPS_CLOCK: u64 = 2
+
+/// A ring as it is at size and height 1: the radius a ball's middle has to pass, how high, how far from the middle.
+@derive(Copy)
+struct Hoop {
+    points: u32
+    inner: f32
+    high: f32
+    out: f32
+}
+
+const HOOPS: [Hoop; 3] = [
+    Hoop { points: 1, inner: 0.35, high: 0.35, out: 0.35 },
+    Hoop { points: 3, inner: 0.23, high: 0.55, out: 0.5 },
+    Hoop { points: 5, inner: 0.17, high: 0.75, out: 0.6 },
+]
+
+/// Half the thickness of a ring.
+const HOOPS_TUBE: f32 = 0.03
+/// From one place of the rings to the next, in turns: the golden angle, so that they come round to every side.
+const HOOPS_TURN: f32 = 0.381966
+/// Steps the rings take to get to the next place, and the longest they wait for a ball that is about to go in.
+const HOOPS_GLIDE: u32 = 90
+const HOOPS_PATIENCE: u32 = 180
+/// A ball as slow as this for so many steps has come to rest and goes.
+const HOOPS_SLOWEST: f32 = 0.3
+const HOOPS_REST: u32 = 30
+/// After a tie the round goes on so long at most.
+const HOOPS_EXTRA: f32 = 30.0
+
+fn hoops_about() -> About {
+    About { key: "hoops", name: "Hoops", help: "Hold to charge, let go to throw from your phone. Smaller rings give more.", theme: "neon" }
+}
+
+/// Small balls, so that the rings have room to be small too.
+fn hoops_ball(players: u32) -> f32 { 0.6 * usual_ball(players) }
+
+fn hoops_throw(g: Game) -> Throw {
+    Throw {
+        hands: 1,
+        slow: g.own(HOOPS_SLOW),
+        fast: g.own(HOOPS_FAST),
+        charge: 1.0,
+        lift: g.own(HOOPS_LIFT),
+        clear: 0.4,
+        bounce: 0.5,
+        drag: 2.0,
+        stay: 5.0,
+    }
+}
+
+fn hoops_trusts(memo: [u32]) -> bool { memo[HOOPS_MOVES] <= 1000 }
+
+fn hoops_begin(mut g: Game) {
+    if g.phase is .Countdown { g.memo[HOOPS_START] = g.draw() >> 16 }
+}
+
+/// Where ring `k` is now: the middle of its bottom side.
+fn hoops_place(g: Game, k: u64) -> (f32, f32, f32) {
+    let moves = g.memo[HOOPS_MOVES]
+    let done = (g.memo[HOOPS_CLOCK].to_f32() / HOOPS_GLIDE.to_f32()).min(1.0)
+    let steps = if moves == 0 { 0.0 } else { moves.to_f32() - 1.0 + done * done * (3.0 - 2.0 * done) }
+    let turn = g.memo[HOOPS_START].to_f32() / 65536.0 + steps * HOOPS_TURN + k.to_f32() / 3.0
+    let angle = (turn - std.f32.floor(turn)) * std.f32.TAU
+    let it = HOOPS[k]
+    (std.f32.cos(angle) * it.out, it.high * g.own(HOOPS_HIGH), std.f32.sin(angle) * it.out)
+}
+
+fn hoops_outer(g: Game, k: u64) -> f32 { HOOPS[k].inner * g.own(HOOPS_SIZE) + HOOPS_TUBE * 2.0 }
+
+/// The rings, in the order of `HOOPS`; `state` is what each gives.
+fn hoops_show(g: Game, mut things: Vec<Thing>) {
+    for k in 0..HOOPS.len() {
+        let (x, y, z) = hoops_place(g, k)
+        things.push(Thing { kind: RING, state: HOOPS[k].points, shape: sim.disc(hoops_outer(g, k)), x, y, z, high: HOOPS_TUBE * 2.0, solid: false, ring: true })
+    }
+}
+
+fn hoops_play(mut g: Game) {
+    hoops_score(mut g)
+    hoops_tidy(mut g)
+    if g.phase is .Play { hoops_move(mut g) }
+}
+
+/// A ball counts once for each ring: `state` has a bit for each, and above them how long it has been at rest.
+fn hoops_score(mut g: Game) {
+    if g.phase is .Countdown { return }
+    for p in g.passes {
+        if p.ball < SLOTS { continue }
+        let ball = p.ball - SLOTS
+        let l = g.loose[ball]
+        let points = g.things[p.ring].state
+        let bit = 1u32 << (points / 2)
+        if l.owner >= NOBODY || l.state & bit != 0 { continue }
+        g.loose[ball].state = l.state | bit
+        if g.phase is .Play { g.award(l.owner.to_u64(), points) }
+        let o = g.bodies[p.ball]
+        g.tell_at(HOOPS_BASKET, l.owner, points / 2, points.to_f32(), o.x, o.y, o.z)
+    }
+}
+
+/// Balls at rest go at once, so that their players can throw again.
+fn hoops_tidy(mut g: Game) {
+    for k in 0..g.loose.len() {
+        let o = g.bodies[SLOTS + k]
+        let marks = g.loose[k].state & 7
+        let slow = o.vx * o.vx + o.vy * o.vy + o.vz * o.vz < HOOPS_SLOWEST * HOOPS_SLOWEST
+        let still = if slow { std.num.min((g.loose[k].state >> 3) + 1, HOOPS_REST) } else { 0 }
+        g.loose[k].state = marks | (still << 3)
+        // Old enough for any mode's `stay`: the core takes it away at the end of this step.
+        if still >= HOOPS_REST { g.loose[k].age = 65535 }
+    }
+}
+
+/// Is a ball in the air near a ring?
+fn hoops_is_busy(g: Game) -> bool {
+    for k in 0..HOOPS.len() {
+        let (x, y, z) = hoops_place(g, k)
+        for i in SLOTS..g.bodies.len() {
+            let o = g.bodies[i]
+            if o.flying && o.y > y && sim.length(o.x - x, o.z - z) < hoops_outer(g, k) + 0.3 { return true }
+        }
+    }
+    false
+}
+
+fn hoops_move(mut g: Game) {
+    let stay = sim.ticks(g.own(HOOPS_STAY))
+    let clock = std.num.min(g.memo[HOOPS_CLOCK] + 1, stay + HOOPS_PATIENCE)
+    g.memo[HOOPS_CLOCK] = clock
+    if clock < stay || clock < stay + HOOPS_PATIENCE && hoops_is_busy(g) { return }
+    g.memo[HOOPS_MOVES] = std.num.min(g.memo[HOOPS_MOVES] + 1, 1000)
+    g.memo[HOOPS_CLOCK] = 0
+    g.tell_at(HOOPS_MOVE, NOBODY, NOBODY, 1.0, 0.0, 0.0, 0.0)
+}
+
+fn hoops_left(g: Game) -> f32 { (g.own(HOOPS_TIME) - g.played.to_f32() / 60.0).max(0.0) }
+
+/// When time is up the most points win; with a tie the next basket that breaks it, or nobody after a while.
+fn hoops_won(g: Game) -> Option<u32> {
+    if g.played < sim.ticks(g.own(HOOPS_TIME)) { return .None }
+    if g.leader() is .Some(i) { return .Some(i) }
+    if g.played >= sim.ticks(g.own(HOOPS_TIME) + HOOPS_EXTRA) { return .Some(NOBODY) }
+    .None
+}
+
+/// By level: how often a bot takes the easy ring, and one of the first two; and how far off it aims.
+const HOOPS_EASY: [f32; 3] = [0.7, 0.45, 0.25]
+const HOOPS_MIDDLE: [f32; 3] = [0.95, 0.8, 0.6]
+const HOOPS_MISS: [f32; 3] = [0.4, 0.22, 0.08]
+
+fn hoops_wish(mut g: Game, i: u64) {
+    // Not at once: a bot takes its time before the next throw.
+    if !g.may_throw(i) || g.random() >= 0.25 { return }
+    let level = (g.balls[i].level - 1).to_u64()
+    let pick = g.random()
+    let k: u64 = if pick < HOOPS_EASY[level] { 0 } else if pick < HOOPS_MIDDLE[level] { 1 } else { 2 }
+    let (x, y, z) = hoops_place(g, k)
+    let off = HOOPS_MISS[level]
+    let dx = (g.random() * 2.0 - 1.0) * off
+    let dz = (g.random() * 2.0 - 1.0) * off
+    let _ = g.throw_at(i, x + dx, y + HOOPS_TUBE, z + dz)
+}

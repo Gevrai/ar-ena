@@ -6,6 +6,7 @@ pub fn mode_of(id: u32) -> Option<Mode> {
     match id {
         0 => .Some(sumo())
         1 => .Some(hill())
+        6 => .Some(hoops())
         _ => .None
     }
 }

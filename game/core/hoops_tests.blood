@@ -1,0 +1,174 @@
+namespace game
+
+/// A round of hoops in play, for so many people.
+fn hoops_round(people: u32) -> Game needs { std.test.Asserts } {
+    let g = Game.new(9)
+    assert g.choose(6, 0)
+    for _ in 0..people {
+        let _ = g.join(0)
+    }
+    assert g.start()
+    run(mut g, 180)
+    assert g.phase is .Play
+    g.events.clear()
+    g
+}
+
+/// A ball of `slot` above or under ring `k`, moving up or down.
+fn hoops_drop(mut g: Game, slot: u32, k: u64, above: f32, vy: f32) {
+    let (x, y, z) = hoops_place(g, k)
+    let _ = g.add_ball(slot, x, y + HOOPS_TUBE + above, z, 0.0, vy, 0.0)
+}
+
+/// Holds the button for `steps` at a phone's place, looking a little above ring `k`, and lets go. The phone is `far` from
+/// the middle, on the ring's side or, with `far` below 0, across from it.
+fn hoops_throw_from(mut g: Game, k: u64, far: f32, high: f32, steps: u32) needs { std.test.Asserts } {
+    let (x, y, z) = hoops_place(g, k)
+    let size = sim.length(x, z)
+    let px = x / size * far
+    let pz = z / size * far
+    assert g.phone(0, px, high, pz, x - px, y + 0.25 - high, z - pz)
+    g.input(0, 0.0, 0.0, 4)
+    run(mut g, steps)
+    g.input(0, 0.0, 0.0, 0)
+    run(mut g, 1)
+}
+
+test "every ring gives its points once to a ball from above, and none from below" {
+    let g = hoops_round(2)
+    for k in 0u64..3 {
+        g.events.clear()
+        let before = g.balls[1].score
+        hoops_drop(mut g, 1, k, 0.15, -1.0)
+        run(mut g, 40)
+        assert g.balls[1].score == before + HOOPS[k].points && how_many(events_of(mut g), HOOPS_BASKET) == 1
+        // Once again through the same ring with the same ball: nothing.
+        if g.loose.len() > 0 {
+            let (x, y, z) = hoops_place(g, k)
+            g.bodies[SLOTS] = sim.Body { being: .Solid, x, y: y + 0.2, z, loose: true, flying: true, fenced: false }
+            run(mut g, 20)
+            assert g.balls[1].score == before + HOOPS[k].points
+        }
+        g.drop_loose(NOBODY)
+    }
+    g.events.clear()
+    hoops_drop(mut g, 0, 2, -0.3, 3.5)
+    run(mut g, 12)
+    assert g.balls[0].score == 0 && how_many(events_of(mut g), HOOPS_BASKET) == 0
+}
+
+test "a throw from any phone's place can score the easy ring, and reaches the hard one" {
+    // Distances from the middle and heights in arena units: near and far, held low and high.
+    for (far, high) in [(1.45f32, 0.55f32), (-1.45, 2.0), (3.0, 2.5), (-4.8, 1.8), (2.7, 4.6)] {
+        for k in [0u64, 2] {
+            let scored: u32 = 0
+            for steps in 1u32..=60 {
+                let g = Game.new(1)
+                assert g.choose(6, 0) && g.join(0) is .Some(_)
+                hoops_throw_from(mut g, k, far, high, steps)
+                for _ in 0..150 {
+                    g.step()
+                    if g.loose.is_empty() { break }
+                }
+                if events_of(mut g).contains(HOOPS_BASKET) { scored += 1 }
+            }
+            // A tenth of a second of the thumb is six steps.
+            if scored < (if k == 0 { 5u32 } else { 1 }) { std.test.fail_msg("ring $k from $far, $high: $scored charges score") }
+        }
+    }
+}
+
+test "from inside the closed ring nobody throws, and a line shows it" {
+    let g = hoops_round(1)
+    assert [t.kind for t in g.things if t.kind == LINE].len() == 1
+    assert g.phone(0, 1.3, 1.0, 0.0, -1.0, -0.5, 0.0) && g.is_too_near(0) && !g.may_throw(0)
+    g.input(0, 0.0, 0.0, 4)
+    run(mut g, 20)
+    g.input(0, 0.0, 0.0, 0)
+    run(mut g, 2)
+    assert g.loose.is_empty()
+    assert g.phone(0, 1.5, 1.0, 0.0, -1.0, -0.5, 0.0) && g.may_throw(0)
+}
+
+test "a ball at rest goes soon, one that left the arena too, and then the next can be thrown" {
+    let g = hoops_round(1)
+    assert g.phone(0, 2.0, 1.0, 0.0, -1.0, -0.5, 0.0)
+    let _ = g.add_ball(0, 0.0, g.radius(), 0.9, 0.0, 0.0, 0.0)
+    assert !g.may_throw(0)
+    run(mut g, 40)
+    assert g.loose.is_empty() && g.may_throw(0)
+    let _ = g.add_ball(0, 2.0, 0.5, 0.0, 1.0, 0.0, 0.0)
+    run(mut g, 60)
+    assert g.loose.is_empty()
+}
+
+test "the rings move now and then, and wait for a ball that is about to go in" {
+    let g = hoops_round(1)
+    let (x, _, z) = hoops_place(g, 1)
+    run(mut g, 598)
+    assert how_many(events_of(mut g), HOOPS_MOVE) == 0
+    // A ball over a ring holds them back.
+    hoops_drop(mut g, 0, 0, 0.6, 2.0)
+    run(mut g, 3)
+    assert how_many(events_of(mut g), HOOPS_MOVE) == 0
+    run(mut g, 200)
+    assert how_many(events_of(mut g), HOOPS_MOVE) == 1
+    run(mut g, 100)
+    let (nx, _, nz) = hoops_place(g, 1)
+    assert sim.length(nx - x, nz - z) > 0.4
+    let copy = Game.new(1)
+    assert copy.load(bytes_of(g)) && bytes_of(copy) == bytes_of(g)
+    let (cx, _, cz) = hoops_place(copy, 1)
+    assert cx == nx && cz == nz
+}
+
+test "one can play alone; when time is up the most points win, a tie waits for a basket" {
+    let g = hoops_round(1)
+    assert g.tune(600, 10.0)
+    run(mut g, 300)
+    assert g.phase is .Play && hoops_left(g) > 4.0
+    hoops_drop(mut g, 0, 0, 0.15, -1.0)
+    run(mut g, 400)
+    assert g.phase is .Over && g.winner == 0
+
+    let tie = hoops_round(2)
+    assert tie.tune(600, 10.0)
+    run(mut tie, 700)
+    assert tie.phase is .Play
+    hoops_drop(mut tie, 1, 1, 0.15, -1.0)
+    run(mut tie, 40)
+    assert tie.phase is .Over && tie.winner == 1
+
+    let none = hoops_round(2)
+    assert none.tune(600, 10.0)
+    run(mut none, 60 * 40 + 1)
+    assert none.phase is .Over && none.winner == NOBODY
+}
+
+test "bots throw, miss at times, and the better ones score more" {
+    let total: [u32; 3] = [0; 3]
+    let thrown: u32 = 0
+    for seed in 1u32..=6 {
+        let g = Game.new(seed)
+        assert g.choose(6, 0)
+        for i in 0u32..6 {
+            let _ = g.join(1 + i % 3)
+        }
+        assert g.start()
+        while !(g.phase is .Over) {
+            g.step()
+            thrown += how_many(events_of(mut g), THROW).to_u32()
+        }
+        for i in 0u64..6 {
+            total[i % 3] += g.balls[i].score
+        }
+    }
+    let points = total[0] + total[1] + total[2]
+    // Between two and four throws in ten seconds each, and not every one is a basket.
+    assert thrown > 36 * 12 && thrown < 36 * 27 && points > 0
+    assert total[2] > total[0]
+}
+
+test "native play of hoops gives the recorded numbers" {
+    check_long_play(LongPlay { mode: 6, option: 0, long: 1.0, corner: 1.0, people: 2, bots: 3, sum: 480273384 })
+}
