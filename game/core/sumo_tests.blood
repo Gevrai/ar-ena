@@ -135,7 +135,7 @@ priv fn checksums(p: Same) -> (u32, u32) {
     let sum: u32 = 2166136261
     let round = sum
     let first = true
-    let out: [u8; 1024] = [0; 1024]
+    let out: [u8; 2048] = [0; 2048]
     for k in 0u32..4000 {
         c = c.wrapping_mul(1664525).wrapping_add(1013904223)
         if p.people > 0 {
@@ -146,8 +146,8 @@ priv fn checksums(p: Same) -> (u32, u32) {
         if k % 900 == 899 { let _ = g.start() }
         g.step()
         for i in 0..g.save(mut out).to_u64() {
-            // The numbers are from before modes and shapes: version 4, without the five bytes for them.
-            if i >= HEAD - 5 && i < HEAD { continue }
+            // The numbers are from before modes and shapes: version 4, without the six bytes for them.
+            if i >= HEAD - 6 && i < HEAD { continue }
             let byte = if i == 0 { 4 } else { out[i].to_u32() }
             sum = (sum ^ byte).wrapping_mul(16777619)
             if first && i > 0 { round = (round ^ byte).wrapping_mul(16777619) }

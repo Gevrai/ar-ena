@@ -31,6 +31,31 @@ pub struct Block {
     pub z: f32 = 0.0
     pub top: f32 = 0.0
     pub ground: bool = true
+    /// Share of the speed that comes back from its sides.
+    pub bounce: f32 = 0.0
+    /// The ground only: it curves up to this height in its middle, and balls run down from there.
+    pub dome: f32 = 0.0
+}
+
+/// A level ring in the air: the middle of its tube, the radius of the circle in the tube's middle, and the tube's own.
+@derive(Copy)
+pub struct Ring {
+    pub x: f32
+    pub y: f32
+    pub z: f32
+    pub radius: f32
+    pub tube: f32
+}
+
+/// How high the dome is at a place whose `out` is known, and how steep.
+fn Block.rise(b: Block, out: f32) -> f32 {
+    let share = (out / b.shape.hx).max(0.0).min(1.0)
+    b.dome * (1.0 - share * share)
+}
+
+fn Block.slope(b: Block, out: f32) -> f32 {
+    if out <= 0.0 || out >= b.shape.hx { return 0.0 }
+    2.0 * b.dome * out / (b.shape.hx * b.shape.hx)
 }
 
 pub fn length(x: f32, z: f32) -> f32 { std.f32.sqrt(x * x + z * z) }
