@@ -166,3 +166,11 @@ decided. Never delete an entry; write a new one that replaces it.
   player's colour and pattern stay the same in every theme, since they tell the balls apart. A theme is a folder of its
   own like a minigame: colours, materials, light, small effects, letters, later sounds. Which themes: after the user has
   seen pictures.
+
+## 2026-12-29 — Around the minigames (user: "all good!")
+- **Game night**: several minigames in a row, points from each, a winner at the end. The host picks the next one or
+  leaves it to chance. A single game stays possible.
+- **Teams** are built once in the shared part; any minigame can use them.
+- **Sound**: every theme brings its own, played on every phone, with a mute button.
+- Each minigame says which controls it needs; a picture and a sentence explain it before it starts; phones share their
+  places around the table; bots wherever they make sense, so that one can play alone.
