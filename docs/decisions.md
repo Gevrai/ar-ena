@@ -82,3 +82,14 @@ decided. Never delete an entry; write a new one that replaces it.
 - **There is a jump.**
 - Details (orchestrator): the heavy ball pushes others with normal strength, so coming back is a protection and not a
   weapon. A jump clears another ball, steers only a little in the air, and needs the platform under the ball.
+
+## 2026-12-29 — Lobby (user)
+- **Waiting happens in the arena**: the balls roll around on the platform with walls around it. Players drop in from
+  the sky as they join. The host presses start.
+- **Labels over the balls**: the player's name and present lives, small.
+- **Skins**: in the lobby every player picks the look of their ball.
+- **The host sets the arena's size, for everybody**, so that it fits the table.
+- Details (orchestrator): the first player is the host, and the next one takes over when the host leaves. A colour
+  belongs to one player at a time, since it tells the balls apart. The tracker's size is shared the same way as the
+  arena's. The walls sink at the start. Several games at once are kept apart by a 4-character code.
+- **Several phones play first through this server**, then phone to phone with the same messages (orchestrator).

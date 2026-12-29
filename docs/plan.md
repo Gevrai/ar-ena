@@ -2,7 +2,8 @@
 
 1. **Tracking demo** (works, being improved): a phone shows a neon arena fixed on the tracker; live metrics reach this server.
 2. **Game** (now): rules and physics in Blood, one phone, joystick, dash, bots, lives.
-3. **Multiplayer**: the same Blood game on the dedicated server and inside a host phone (P2P), lobby, QR.
+3. **Multiplayer** (server side started): the same Blood game on the dedicated server, then inside a host phone (P2P),
+   lobby, QR.
 4. GitHub Pages and PWA.
 
 ## Tracking demo: parts and contracts
@@ -103,3 +104,38 @@ Moto, camera mode, landscape, 640x360, measured from the user's recordings (kept
 - While moving sideways instead of turning, these corrections change little: the position is what is missing (95% off
   by 90 to 150 px). That needs the accelerometer for short losses and details on the table for long ones.
 - The other phones will have other delays and lenses: both should be found while playing, not written in.
+
+## Playing together
+
+One side holds the true game: the dedicated server, or later the host's phone. It runs the core at 60 steps a second.
+Everybody sends inputs and gets states; each phone also runs the core to show its own ball without delay.
+
+**Lobby in the core** (to come): in phase 0 walls stand at the rim, nobody can fall, and a new ball drops in from above.
+At the start the walls sink and the balls go to their starting places. Names, skins, sizes and host aren't part of the
+core; they are the room's.
+
+### Messages, protocol version 1
+WebSocket `/api/play?room=CODE` (4 characters from `ABCDEFGHJKMNPQRSTUVWXYZ23456789`; without a code a new room is
+made). Binary messages, first byte is the kind, little-endian. JSON where noted, UTF-8, at most 2 KB. The same messages
+go over WebRTC later, where they can get lost, so inputs and states always carry everything needed.
+
+To the server:
+- 1 hello, JSON `{"v": 1, "name": "", "color": 0-15, "pattern": 0-15, "token": "" }`. The token from an earlier
+  welcome gives the old place back.
+- 2 input: `u32` number, `f32` x, `f32` z, `u8` buttons held, `u8` dashes pressed so far, `u8` jumps pressed so far
+  (both wrap around). At most 60 a second.
+- 3 wish, JSON with any of: `name`, `color`, `pattern`; from the host also `start: true`, `diameter_cm` (12 to 80),
+  `tag_mm` (20 to 200), `bots` (0 to 15), `bot_level` (1 to 3), `lives` (1 to 9).
+- 4 ping: `f64` any number.
+
+From the server:
+- 17 welcome, JSON `{"v": 1, "room": "", "slot": n, "token": ""}`.
+- 18 room, JSON `{"host": slot, "diameter_cm": 24, "tag_mm": 45, "bot_level": 1, "players": [{"slot": 0, "name": "",
+  "color": 0, "pattern": 0, "bot": 0, "here": true}]}`, on every change.
+- 19 state: `u32` number of the last input used, then `gm_save`. 30 a second.
+- 20 events: as from `gm_events`, `f32` each.
+- 21 pong: the `f64`, then `u32` tick.
+- 22 refused, JSON `{"code": "full|version|room|busy", "text": ""}`, then it closes.
+
+Rules of a room: up to 16 balls, bots make room for people. Who joins during a round watches until the next one. A lost
+connection keeps its place for 20 s, without input. An empty room is closed after 60 s.
