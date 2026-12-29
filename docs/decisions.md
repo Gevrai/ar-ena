@@ -252,3 +252,8 @@ decided. Never delete an entry; write a new one that replaces it.
 - Size: x and y, independent of each other (length needn't be the longer one), to fit any table. A third control "scale" for
   balls, hoops, decoration and so on that leaves x and y alone. They stay as set over all minigames, so the table is set up once.
 - The sliders for size and scale belong at the bottom of the screen: at the top they hide the arena.
+
+## 2026-12-29 — Marbles (user)
+- "id like the game to be more marble themed ! the ball hould be marble like they looked like in the 90s with different skins.
+  it should still be efficient to render though." So the balls become glass marbles of the 90s, in all themes, with several
+  kinds as skins; the colour still tells the players apart.
