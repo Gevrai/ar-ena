@@ -12,9 +12,11 @@ fn most(a: f32, b: f32) -> f32 { std.f32.max(a, b) }
 
 fn soft(t: f32) -> f32 { t * t * (3.0 - 2.0 * t) }
 
+@overflow(wrap)
 fn row(x: u32, y: u32, key: u32, f: f32) -> f32 { std.f32.lerp(shape.hash(x, y, key), shape.hash(x + 1, y, key), f) }
 
 /// Smooth chance in space, 0 to 1: bumps of size 1.
+@overflow(wrap)
 fn bump(p: shape.Point, seed: u32) -> f32 {
     let q = p.plus(shape.at(64.0, 64.0, 64.0))
     let x = q.x.to_u32()
@@ -41,6 +43,7 @@ struct Near {
     own: f32
 }
 
+@overflow(wrap)
 fn near(p: shape.Point, seed: u32) -> Near {
     let q = p.plus(shape.at(64.0, 64.0, 64.0))
     let n = Near { first: 9.0, second: 9.0, own: 0.0 }

@@ -565,7 +565,7 @@ export class GameScreen {
     $('scores').hidden = !list.length;
     $('scores').textContent = '';
     for (const [i, n] of list) { const e = document.createElement('span'), b = document.createElement('b'); e.textContent = this.names[i]; e.dir = 'auto'; e.style.color = wordCss(this.colors[i]); b.textContent = `${n} ${(UNIT[about.score] || UNIT.points)(n)}`; const row = document.createElement('div'); row.append(e, b); $('scores').append(row); }
-    text($('choose'), this.result ? 'Another minigame or arena' : 'Minigame and arena');
+    text($('choose'), this.result ? 'Another minigame or marble' : 'Minigame, arena, marble');
     this.soloTeam.show(!this.remote && !!about.teams, this.local ? this.local.team : 0);
     $('card').classList.toggle('teamed', !this.remote && !!about.teams);
     text($('botCount'), this.bots === 1 ? '1 bot' : `${this.bots} bots`);

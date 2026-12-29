@@ -222,13 +222,13 @@ export const BALL_FS = `#define BALL
   #endif
   #ifdef BLADES
   // One blade around the upright axis, laid over or under those before it. near: how far away the nearest one was.
-  void blade(vec3 O, vec3 d, vec2 u, float odd, inout vec4 all, inout float near) {
-    vec2 across = vec2(-u.y, u.x); float slant = dot(d.xz, across), away = dot(O.xz, across); slant += slant < 0. ? -1e-3 : 1e-3;
-    float t = -away / slant, r = dot(O.xz + d.xz * t, u);
+  void blade(vec3 P, vec3 d, vec2 u, float odd, inout vec4 all, inout float near) {
+    vec2 across = vec2(-u.y, u.x); float slant = dot(d.xz, across), away = dot(P.xz, across); slant += slant < 0. ? -1e-3 : 1e-3;
+    float t = -away / slant, r = dot(P.xz + d.xz * t, u);
     #ifdef RICH
-    t = (how.z * r * abs(r) - away) / slant; r = dot(O.xz + d.xz * t, u); // it bends
+    t = (how.z * r * abs(r) - away) / slant; r = dot(P.xz + d.xz * t, u); // it bends
     #endif
-    float y = (O.y + d.y * t) / .8, w = (odd > .5 ? .42 : .6) * (1. - y * y), a = clamp(min(r + .04, w - r) * max(abs(slant), .1) / size.x + .5, 0., 1.);
+    float y = (P.y + d.y * t) / .8, w = (odd > .5 ? .42 : .6) * (1. - y * y), a = clamp(min(r + .04 - .04 * odd, w - r) * max(abs(slant), .1) / size.x + .5, 0., 1.);
     if (a <= 0.) return;
     vec3 k = (odd > .5 ? mix(two.rgb, c.rgb, .25) : c.rgb) * (.75 + .8 * r + .3 * abs(dot(across, sunB.xz)));
     #ifdef RICH
@@ -252,16 +252,22 @@ export const BALL_FS = `#define BALL
       vec3 q0 = vec3(p.x, -p.y, p.z), h = eye + (q0 - eye) * eye.y / (eye.y - q0.y); float under = step(edge(h.xz), -.01); v = (vec3(eye.x, -eye.y, eye.z) - p) * one;
     #endif
     // Glass bends the look once, towards the middle: P is where it comes closest to that.
-    float nv = max(dot(O, V), 0.); vec3 d = refract(-V, O, .66); float b = dot(O, d); vec3 P = O - d * b, q = reflect(-v, N), k; vec4 t = vec4(0., 0., .5, 1.);
+    float nv = max(dot(O, V), 0.);
+    #if LEVEL > 0
+    vec3 d = refract(-V, O, .66), P = O - d * dot(O, d);
+    #else // the same place, without turning the look
+    vec3 d = -V, P = (O - V * nv) * .66;
+    #endif
+    vec3 q = 2. * nv * N - v, k; vec4 t = vec4(0., 0., .5, 1.);
     float s = sun(p, N), a = mix(.5, 1., smoothstep(-1., .7, N.y)), caught = 0.;
     vec3 clear = mix(vec3(.62, .72, .7), c.rgb, fine.w);
     if (two.a > .5) { caught = max(0., -1.5 * dot(P, sunB)); caught *= caught * caught; } // the sun, gathered at the far side
     #ifdef BLADES
       vec4 all = vec4(0.); float near = 9.;
       vec2 step1 = how.y < 2.5 ? vec2(-1., 0.) : how.y < 3.5 ? vec2(-.5, .866) : vec2(0., 1.), u = vec2(1., 0.);
-      blade(O, d, u, 0., all, near); u = step1; blade(O, d, u, how.w, all, near);
-      if (how.y > 2.5) { u = vec2(u.x * step1.x - u.y * step1.y, u.x * step1.y + u.y * step1.x); blade(O, d, u, 0., all, near); }
-      if (how.y > 3.5) blade(O, d, vec2(0., -1.), how.w, all, near);
+      blade(P, d, u, 0., all, near); u = step1; blade(P, d, u, how.w, all, near);
+      if (how.y > 2.5) { u = vec2(u.x * step1.x - u.y * step1.y, u.x * step1.y + u.y * step1.x); blade(P, d, u, 0., all, near); }
+      if (how.y > 3.5) blade(P, d, vec2(0., -1.), how.w, all, near);
       k = all.rgb; t.a = all.a;
     #else
       float far = sqrt(max(0., how.x * how.x - dot(P, P)));
@@ -280,7 +286,7 @@ export const BALL_FS = `#define BALL
     if (two.a > .5) r = mix(body, r, t.a);
     float sunny = dot(q, sunDir);
     #ifndef BLADES
-    if (fine.y > .5) r = (k * (.4 + .8 * smoothstep(.1, .9, sunny) + .4 * smoothstep(.1, .9, -q.y)) + .3 * smoothstep(.7, 1., sunny)) * (skyCol * .7 + sunCol * .6 * mix(.5, 1., s));
+    if (fine.y > .5) r = ((k * .93 + .04) * mix(.22 + .6 * smoothstep(.1, .9, -q.y), 1.3 - .6 * q.y, smoothstep(-.3, .15, q.y)) + .3 * smoothstep(.7, 1., sunny)) * (skyCol * .7 + sunCol * .6 * mix(.5, 1., s)); // the room in it: floor, a dark horizon, sky
     #endif
     float edgeW = size.x * 1.5;
     if (l.z > .5) { // heavy: a cage of steel, the marble stays to be seen in its windows
