@@ -1,0 +1,163 @@
+namespace game
+
+/// A round with `n` people at rest, in the first step after the first zombie's wait; it is slot 0 and the others stand
+/// around.
+priv fn zombie_round(n: u32) -> Game {
+    let g = Game.new(5)
+    for _ in 0..n {
+        let _ = g.join(0)
+    }
+    assert g.choose(5, 0) && g.start()
+    g.turn = 0
+    g.memo[ZOMBIES_WHO] = 1
+    run(mut g, 181)
+    assert events_of(mut g).contains(ZOMBIES_FIRST)
+    g.played = zombies_head(g) + 1
+    zombies_stand(mut g, n)
+    g
+}
+
+/// Everybody at rest, apart from each other.
+priv fn zombies_stand(mut g: Game, n: u32) {
+    for i in 0..n.to_u64() {
+        let angle = i.to_f32() / n.to_f32() * std.f32.TAU
+        put_ball(mut g, i, std.f32.cos(angle) * 0.7, std.f32.sin(angle) * 0.7, 0.0, 0.0)
+    }
+}
+
+/// Ball `i` against ball `j`, which stays where it is.
+priv fn zombies_touch(mut g: Game, i: u64, j: u64) {
+    let at = g.bodies[j]
+    put_ball(mut g, i, at.x + g.radius() * 1.9, at.z, 0.0, 0.0)
+    g.step()
+}
+
+test "a touch makes a zombie, who passes it on; the later the more points, and the first gets his for speed" {
+    let g = zombie_round(4)
+    assert g.things.len() == 1 && g.things[0].owner == 0 && g.things[0].state == 4
+    zombies_touch(mut g, 1, 0)
+    assert zombies_is(g, 1) && g.balls[1].score == 1 && g.things.len() == 2
+    assert how_many(events_of(mut g), ZOMBIES_CAUGHT) == 1
+    // Who was just caught stands and catches nobody.
+    zombies_stand(mut g, 4)
+    zombies_touch(mut g, 2, 1)
+    assert !zombies_is(g, 2) && g.bodies[1].vx == 0.0
+    run(mut g, sim.ticks(g.own(ZOMBIES_RISE)))
+    zombies_stand(mut g, 4)
+    zombies_touch(mut g, 2, 1)
+    assert zombies_is(g, 2) && g.balls[2].score == 2 && g.phase is .Play
+    run(mut g, sim.ticks(g.own(ZOMBIES_RISE)))
+    zombies_stand(mut g, 4)
+    zombies_touch(mut g, 3, 2)
+    assert g.phase is .Over && g.balls[3].score == 3 && g.balls[0].score >= 3 && g.winner == NOBODY
+    let kinds = events_of(mut g)
+    assert kinds.contains(ZOMBIES_POINTS) && kinds.contains(ROUND)
+}
+
+test "who is never caught gets the most, the first for those caught; who is off the arena then gets less" {
+    let g = zombie_round(4)
+    zombies_touch(mut g, 1, 0)
+    zombies_stand(mut g, 4)
+    g.played = zombies_length(g) - 1
+    g.step()
+    assert g.phase is .Over && g.balls[0].score == 1 && g.balls[1].score == 1 && g.balls[2].score == 4 && g.balls[3].score == 4
+
+    let h = zombie_round(4)
+    h.tuned[5 * MODE_NUMBERS + ZOMBIES_FALL] = 0.0
+    put_ball(mut h, 1, 1.4, 0.0, 0.0, 0.0)
+    run(mut h, 30)
+    assert !h.is_up(1) && !zombies_is(h, 1)
+    h.played = zombies_length(h) - 1
+    h.step()
+    assert h.phase is .Over && h.balls[1].score == 1 && h.balls[2].score == 4
+}
+
+test "the first one waits in the middle and then is faster" {
+    let g = zombie_round(3)
+    g.played = 0
+    put_ball(mut g, 0, 0.3, 0.3, 1.0, 0.0)
+    g.input(0, 1.0, 0.0, 1)
+    run(mut g, 2)
+    assert g.bodies[0].x == 0.0 && g.bodies[0].z == 0.0 && g.things[0].progress > 0.9
+    g.input(0, 0.0, 0.0, 0)
+    put_ball(mut g, 1, -0.3, 0.0, 0.0, 0.0)
+    zombies_touch(mut g, 1, 0)
+    assert !zombies_is(g, 1)
+    g.played = zombies_head(g) - 1
+    g.step()
+    assert events_of(mut g).contains(ZOMBIES_OFF)
+    put_ball(mut g, 0, -0.6, 0.3, 0.0, 0.0)
+    put_ball(mut g, 1, -0.6, -0.3, 0.0, 0.0)
+    put_ball(mut g, 2, 0.0, 1.0, 0.0, 0.0)
+    g.input(0, 1.0, 0.0, 0)
+    g.input(1, 1.0, 0.0, 0)
+    run(mut g, 40)
+    assert g.bodies[0].x > g.bodies[1].x + 0.03
+}
+
+test "a fall makes a zombie, and who fell comes back" {
+    let g = zombie_round(4)
+    put_ball(mut g, 1, 1.4, 0.0, 0.0, 0.0)
+    run(mut g, 30)
+    assert zombies_is(g, 1) && g.balls[1].score == 1 && g.balls[1].lives == 3
+    run(mut g, sim.ticks(3.0))
+    assert g.is_up(1)
+}
+
+test "as many rounds as players, each begins one, and the most points win" {
+    let g = Game.new(3)
+    for i in 0u32..4 {
+        let _ = g.join(1 + i % 3)
+    }
+    assert g.choose(5, 0) && g.start()
+    let began: u32 = 0
+    for round in 1u32..=4 {
+        assert g.round == round && g.rounds() == 4 && g.turn < 4 && zombies_is(g, g.turn.to_u64())
+        began = began | (1u32 << g.turn)
+        let steps: u32 = 0
+        while !(g.phase is .Over) {
+            g.step()
+            steps += 1
+            assert steps < sim.ticks(22.0)
+        }
+        if round < 4 { run(mut g, sim.ticks(g.feel[OVER])) }
+    }
+    assert began == 15 && events_of(mut g).contains(WON)
+    assert g.winner == (g.leader() ?? NOBODY)
+}
+
+test "a round is shorter with more players" {
+    let g = zombie_round(3)
+    let few = zombies_length(g)
+    g.memo[ZOMBIES_STARTERS] = 16
+    assert zombies_length(g) < few && zombies_length(g) >= sim.ticks(ZOMBIES_LEAST)
+}
+
+test "when the last zombie leaves, one of the others is it" {
+    let g = zombie_round(4)
+    g.leave(0)
+    run(mut g, 1)
+    assert g.phase is .Play && g.things.len() == 1
+}
+
+test "zombies don't all go for the same one" {
+    let g = zombie_round(5)
+    zombies_turn(mut g, 1)
+    put_ball(mut g, 0, -0.5, 0.0, 0.0, 0.0)
+    put_ball(mut g, 1, -0.4, 0.1, 0.0, 0.0)
+    put_ball(mut g, 2, 0.0, 0.0, 0.0, 0.0)
+    put_ball(mut g, 3, -0.4, -0.45, 0.0, 0.0)
+    put_ball(mut g, 4, 0.6, 0.9, 0.0, 0.0)
+    assert zombies_prey(g, 0) != zombies_prey(g, 1)
+}
+
+test "broken data about the zombies is refused" {
+    assert zombies_trusts([65535u32, 16, 1])
+    assert !zombies_trusts([0u32, 17, 0]) && !zombies_trusts([0u32, 3, 2])
+}
+
+test "native play of zombies gives the recorded numbers" {
+    check_long_play(LongPlay { mode: 5, option: 0, long: 1.5, corner: 0.6, people: 0, bots: 3, sum: 1307526713 })
+    check_long_play(LongPlay { mode: 5, option: 0, long: 1.0, corner: 1.0, people: 3, bots: 5, sum: 1315926819 })
+    check_long_play(LongPlay { mode: 5, option: 0, long: 2.5, corner: 0.3, people: 2, bots: 14, sum: 4208051697 })
+}

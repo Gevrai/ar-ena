@@ -7,6 +7,7 @@ pub fn mode_of(id: u32) -> Option<Mode> {
         0 => .Some(sumo())
         1 => .Some(hill())
         2 => .Some(bomb())
+        5 => .Some(zombies())
         _ => .None
     }
 }
