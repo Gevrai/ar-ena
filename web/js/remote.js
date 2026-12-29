@@ -8,12 +8,12 @@
 // All balls are forecast alike, the others with their last known joystick. The core knows it, and in the short time
 // ahead a ball can't leave its way far; shown late instead, others would be hit where they no longer are.
 //
-// Events: hits, dashes, jumps and landings come from the forecast, at the moment they are seen; the server's report of
+// Events: hits, dashes, strikes, jumps and landings come from the forecast, at the moment they are seen; the server's report of
 // the same one is left out. What the forecast didn't foresee, such as the dash of somebody else, comes from the server.
 // Falls, lives, scores, the end of a round and its winner come only from the server, since they must be true, and so do
 // the events that belong to a minigame. The things on the arena are forecast with the balls: a hill is solid and rises
 // here at the same step as there, and whose it is shows at once.
-import { CoreGame, blend, readEvents, HEAD, EACH, SLOTS, SIZE, PLACE, STEP, LOBBY, COUNTDOWN, PLAY, PLAYING, FALLING, PROTECTED, HIT, DASH, BACK, JUMP, LAND, DASH_BIT, JUMP_BIT, PRESSES } from './game.js';
+import { CoreGame, blend, readEvents, HEAD, EACH, SLOTS, SIZE, PLACE, STEP, LOBBY, COUNTDOWN, PLAY, PLAYING, FALLING, PROTECTED, HIT, DASH, BACK, JUMP, LAND, STRIKE, THINGS, THING, LOOSE, DASH_BIT, JUMP_BIT, PRESSES } from './game.js';
 
 import { Connection, jsonOf } from './connection.js';
 import { INPUT, WISH, ROOM, STATE, EVENTS, NIGHT } from './link.js';
@@ -27,7 +27,7 @@ const SAME = 20;        // steps apart that two reports of the same event can be
 const SAMPLES = 6;      // states that settle how far ahead to run
 const PACE = 100;       // ms between two sizes while a slider moves
 const SIZES = ['length_cm', 'width_cm', 'corners', 'tag_mm'];
-const FORESEEN = [HIT, DASH, BACK, JUMP, LAND];
+const FORESEEN = [HIT, DASH, BACK, JUMP, LAND, STRIKE];
 const now = () => performance.now();
 const middle = a => a.sort((x, y) => x - y)[a.length >> 1];
 const p95 = a => { a.sort((x, y) => x - y); return a.length ? a[Math.min(a.length - 1, Math.floor(a.length * 0.95))] : undefined; };
@@ -43,6 +43,7 @@ export class RemoteGame extends CoreGame {
     [this.truth, this.before] = [0, 0].map(() => new Float32Array(SIZE));
     this.off = new Float32Array(SLOTS * 3);
     this.turn = new Float32Array(SLOTS * 4);
+    this.astray = new Map(); // the same as `off` for loose balls, by their number
     this.at = new Int32Array(KEPT); this.xs = new Float32Array(KEPT); this.zs = new Float32Array(KEPT); this.bits = new Uint8Array(KEPT); this.spots = new Array(KEPT).fill(null);
     const bytes = new ArrayBuffer(16 + PLACE * 4);
     this.packet = new DataView(bytes, 0, 16); this.longer = new DataView(bytes); // the second one with the phone's place
@@ -71,7 +72,7 @@ export class RemoteGame extends CoreGame {
   quiet() {
     this.old.fill(0); this.old[4] = 1; this.old[5] = 0.15; this.old[3] = -1;
     this.new.set(this.old); this.truth.set(this.old);
-    this.off.fill(0); this.turn.fill(0);
+    this.off.fill(0); this.turn.fill(0); this.astray.clear();
     this.tick = this.rest = 0; this.rate = 1;
     this.state = null; this.known = false;
   }
@@ -244,6 +245,7 @@ export class RemoteGame extends CoreGame {
     if (this.tick > tick) { this.read(this.new); if (this.tick === tick + 1) this.old.set(this.truth); }
     this.drain(null);
     this.ease(start);
+    this.easeLoose(start);
   }
 
   // In the lobby the arena has the shape that belongs to the size in the list of players: the two come by different ways,
@@ -277,6 +279,21 @@ export class RemoteGame extends CoreGame {
       const l = Math.hypot(turn[q], turn[q + 1], turn[q + 2]);
       if (l > 1) { turn[q] /= l; turn[q + 1] /= l; turn[q + 2] /= l; }
     }
+  }
+
+  // The same for loose balls: somebody else's paddle hit one harder than foreseen.
+  easeLoose(start) {
+    const { before: a, new: b, astray } = this, next = new Map();
+    for (let i = 0, s = THINGS + 1; start !== true && i < b[THINGS]; i++, s += THING) {
+      if (b[s] !== LOOSE) continue;
+      for (let k = 0, o = THINGS + 1; k < a[THINGS]; k++, o += THING) {
+        if (a[o] !== LOOSE || a[o + 11] !== b[s + 11]) continue;
+        const was = astray.get(b[s + 11]) || [0, 0, 0], off = was.map((v, n) => v + a[o + 2 + n] - b[s + 2 + n]);
+        if (Math.hypot(...off) <= FAR) next.set(b[s + 11], off);
+        break;
+      }
+    }
+    this.astray = next;
   }
 
   // ---- What to draw
@@ -321,6 +338,10 @@ export class RemoteGame extends CoreGame {
       out[s + 12] = tw * z + tx * y - ty * x + tz * w;
       out[s + 13] = tw * w - tx * x - ty * y - tz * z;
       out[s + 2] = truth[s] ? truth[s + 2] : out[s + 2];
+    }
+    for (let i = 0, s = THINGS + 1; this.astray.size && i < out[THINGS]; i++, s += THING) {
+      const by = out[s] === LOOSE && this.astray.get(out[s + 11]);
+      if (by) for (let n = 0; n < 3; n++) out[s + 2 + n] += by[n] *= keep;
     }
     // The end of a countdown may be foreseen, nothing else about the round.
     if (!(truth[1] === COUNTDOWN && out[1] === PLAY)) { out[1] = truth[1]; out[3] = truth[3]; if (out[1] !== COUNTDOWN) out[2] = truth[2]; }

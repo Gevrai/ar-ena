@@ -16,14 +16,18 @@ spectrograms). `web/sound.html` has a button for each sound, for ears.
 
 ## In the game
 
+**The game plays only the 3-2-1 before a round and its "go"** (`tick`, `go`): the user found all others annoying, and they
+would come from every phone at once. The rest stays here and in `web/sound.html`. `HEARD` and
+`EVENTS` in `web/js/sound-game.js` list what is rendered and which events play; `roll` and `fuse` also need their calls
+in `picture` to come back.
+
 `web/js/sound-game.js` is between `play.js` and `sound.js`; `play.js` only tells it what happens:
 
 | From `play.js` | What it does |
 |---|---|
-| the look shows a theme (`drawing.onshow`) | `theme(key)`: renders its sounds in the worker |
-| every picture, before its events | `picture(..)`: minigame, place of the phone, countdown, bomb's fuse, rolling (also loose balls) |
-| an event (`happened`) | `event(e)`: once each; none of a time in which the page was hidden; others' quieter |
-| a round's end (`won`) | `won(slot, watched)`: win or lose, with teams by the side |
+| the look shows a theme (`drawing.onshow`) | `theme(key)`: renders the sounds of `HEARD` in the worker |
+| every picture, before its events | `picture(..)`: minigame and countdown |
+| an event (`happened`) | `event(e)`: none of a time in which the page was hidden |
 | the AR view closes | `hush()` |
 
 - The mute button is `#mute` in `index.html`; what it says is remembered on the phone. Without WebAudio it stays hidden.

@@ -36,6 +36,7 @@ fn Mode.card(m: Mode) -> str {
     if m.uses(USES_DASH) { controls.push("dash") }
     if m.uses(USES_JUMP) { controls.push("jump") }
     if m.uses(USES_THROW) { controls.push("throw") }
+    if m.uses(USES_HIT) { controls.push("hit") }
     let score = if !m.scores { "lives" } else if m.score_unit == 60.0 { "seconds" } else { "points" }
     let out = "{"
     put_number(mut out, "mode", m.id)

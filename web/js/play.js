@@ -210,8 +210,10 @@ export class GameScreen {
     this.page = pageOf(about.key);
     this.variant = option;
     const has = c => about.controls.includes(c), { page } = this;
-    this.controls.offer(page.stick ? page.stick(option, this.still) : has('stick'), [has('dash'), has('jump'), has('throw')]);
-    $('pad').classList.toggle('nodash', !has('dash'));
+    this.hits = has('hit'); // the same button and the same bit as the dash, but the moment counts: nothing is kept for later
+    this.controls.offer(page.stick ? page.stick(option, this.still) : has('stick'), [has('dash') || this.hits, has('jump'), has('throw')]);
+    text($('dashButton').firstElementChild, this.hits ? 'Hit' : 'Dash');
+    $('pad').classList.toggle('nodash', !has('dash') && !this.hits);
     this.shown = '';
   }
 
@@ -345,7 +347,6 @@ export class GameScreen {
   won(slot, tick) {
     this.ended = tick;
     const won = slot === this.source.me;
-    hear.won(slot, this.watching);
     if (won) { this.result = { place: 1 }; buzz([60, 60, 60, 60, 200]); }
     const { scores } = this.source, list = this.about.score === 'lives' ? [] : this.slots.map(i => [i, Math.floor(scores[i] + 0.001), scores[i]]).sort((a, b) => (b[0] === slot) - (a[0] === slot) || b[2] - a[2]);
     if (!this.result) this.result = { place: this.watching ? 0 : Math.max(2, list.findIndex(([i]) => i === this.source.me) + 1) };
@@ -409,7 +410,7 @@ export class GameScreen {
     } else { controls.rest(); this.wish = 0; }
     const g = this.g = source.view(f.t), list = source.events();
     const before = this.phase, { about } = source;
-    hear.picture(source, g, now, this.there && f.view ? placeOf(f.view, metres, this.drawing.tall) : null, this.paused);
+    hear.picture(source, g, now, this.paused);
     this.phase = g[1]; this.tick = g[0]; this.long = g[8];
     if (about !== this.about || g[11] !== this.variant) this.turnTo(about, g[11]);
     this.slots = this.taken(g);
@@ -461,7 +462,8 @@ export class GameScreen {
   // Passes on what the thumbs want.
   act(c) {
     const play = this.phase !== COUNTDOWN, { now } = this;
-    if (c.pressed[0] && play) this.wish = now + EARLY;
+    const hit = this.hits && c.pressed[0] && play;
+    if (c.pressed[0] && play && !hit) this.wish = now + EARLY;
     // Pressed a little too early, before it is ready or just before landing: it waits here.
     const dash = this.wish > now && this.ready === 1 && !this.air;
     if (dash) { this.wish = 0; this.aimed = now + EARLY; }
@@ -469,7 +471,7 @@ export class GameScreen {
     // dash along its movement and not where the thumb points. So the direction counts in full for that moment.
     const full = this.aimed > now, { page } = this, [x, z] = page && page.steer ? page.steer(c.x, this.heading.turn(1, 0), this.g, this.source.me) : this.heading.turn(full ? c.dx : c.x, full ? c.dy : c.y);
     this.aim = c.dx || c.dy ? this.heading.turn(c.dx, c.dy) : null;
-    this.source.input(x, z, (dash ? DASH_BIT : 0) | (c.pressed[1] && play ? JUMP_BIT : 0) | (c.held[2] && play ? CHARGE_BIT : 0));
+    this.source.input(x, z, (dash || hit ? DASH_BIT : 0) | (c.pressed[1] && play ? JUMP_BIT : 0) | (c.held[2] && play ? CHARGE_BIT : 0));
   }
 
   pause(why, seen) {
@@ -486,7 +488,7 @@ export class GameScreen {
     const own = HEAD + me * EACH, there = g[own + 3] === PLAYING || g[own + 3] === PROTECTED;
     const air = !there || g[own + 5] > g[5] + floorAt(g, g[own + 4], g[own + 6]) + 0.03, ready = Math.floor(g[own + 14] * 40) / 40;
     if (air !== this.air) { this.air = air; $('jumpButton').classList.toggle('ready', !air); } // neither works in the air
-    const can = ready === 1 && !air;
+    const can = ready === 1 && (this.hits || !air);
     if (can !== this.can) { this.can = can; $('dashButton').classList.toggle('ready', can); }
     if (ready !== this.ready) { this.ready = ready; $('dashButton').style.setProperty('--k', ready * 360 + 'deg'); }
 
