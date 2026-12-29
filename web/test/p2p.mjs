@@ -1,7 +1,7 @@
 // Tests of playing phone to phone: pages that talk over real WebRTC, with nothing but static files from a server:
-// `node web/test/p2p.mjs [part ...]`. $CHROMIUM must be set. Ports: PORT (20034) for the files, and four for the bad lines (udp.mjs, UDP_PORT, 20035 on).
+// and with nothing that brings them together but texts carried by hand (with a code: code.mjs). `node web/test/p2p.mjs [part ...]`. $CHROMIUM must be set. Ports: PORT (20034) for the files, and four for the bad lines (udp.mjs, UDP_PORT, 20035 on).
 //   --shots DIR   keep the screenshots there
-// Parts, all by default: play, camera, lost, away, bye, busy, wrong, half. Numbers: p2p-lag.mjs.
+// Parts, all by default: play, early, camera, lost, away, bye, busy, wrong, half. Numbers: p2p-lag.mjs.
 import assert from 'node:assert/strict';
 import { writeFile, mkdir } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
@@ -32,29 +32,34 @@ const spy = `(() => { const start = WebAssembly.instantiate, log = window.__gm =
   const P = RTCPeerConnection; window.__pcs = []; window.RTCPeerConnection = function (...a) { const p = new P(...a); __pcs.push(p); return p; };
   const send = RTCDataChannel.prototype.send; window.__lose = 0; RTCDataChannel.prototype.send = function (d) { if (this.label === 'quick' && Math.random() < window.__lose) return; send.call(this, d); }; })();`;
 const remember = o => Object.entries(o).map(([k, v]) => `localStorage.getItem('ar-ena.${k}') || localStorage.setItem('ar-ena.${k}', ${JSON.stringify(JSON.stringify(v))});`).join('');
+// The page is loaded, and knows that it plays phone to phone.
+const READY = `!document.getElementById('together').disabled && !document.getElementById('joinPhone').hidden && document.getElementById('meet').hidden`;
 const open = async (o = {}, { site = 'static', named = false } = {}) => {
-  const p = await browser.page('about:blank', { inject: [spy, `if (location.origin === '${ORIGIN}') { ${remember({ way: 'flat', ...o })} }`] });
+  const p = await browser.page('about:blank', { inject: [spy, `if (location.origin === '${ORIGIN}') { ${remember({ way: 'flat', runs: 'phone', ...o })} }`] });
   if (!named) await browser.call('Browser.grantPermissions', { origin: ORIGIN, permissions: ['videoCapture'], browserContextId: p.context });
-  await p.call('Page.navigate', { url: `${ORIGIN}/${site}/?p2p` });
-  await until('the buttons', () => p.eval(`document.getElementById('hostPhone').onclick !== null && !document.getElementById('phones').hidden`).catch(() => false));
+  await p.call('Page.navigate', { url: `${ORIGIN}/${site}/` });
+  await until('the buttons', () => p.eval(READY).catch(() => false));
   return p;
 };
 const put = (p, t) => p.eval(`(() => { const e = document.getElementById('meetIn'); e.value = ${JSON.stringify(t)}; e.dispatchEvent(new Event('input')); })()`);
 const out = p => until('a text', () => p.eval(`document.getElementById('meetOutBox').hidden ? '' : document.getElementById('meetOut').value`));
-const host = async (o, more) => { const p = await open(o, more); await p.click('hostPhone'); await until('the panel', () => p.shown('meetPlay')); return p; };
+const host = async (o, more) => { const p = await open(o, more); await p.click('together'); await until('the lobby', () => p.shown('lobby'), 15000); return p; };
+// The host's panel for texts by hand, out of sight behind two buttons.
+const invite = async h => { if (!(await h.shown('meet'))) await h.click('invite'); if (await h.shown('meetOffline')) await h.click('meetOffline'); await h.eval(`document.getElementById('meetTexts').open = true`); };
+const back = async h => { while (await h.shown('meet')) await h.click('meetClose'); };
 // The texts go through `line` when there is one.
 const meet = async (h, g, line) => {
   await g.click('joinPhone');
   const offer = await out(g);
+  await invite(h);
   await h.eval(`document.getElementById('meetOut').value = ''`);
-  if (!(await h.shown('meet'))) await h.click('invite');
   await put(h, line ? line.offer(offer) : offer);
   const answer = await out(h);
   await put(g, line ? line.answer(answer) : answer);
   await until('connected', () => g.shown('meetPlay'), 15000);
   return [offer, answer];
 };
-const enter = async p => { await p.click('meetPlay'); await until('the lobby', () => p.shown('lobby')); };
+const enter = async p => { if (await p.shown('lobby')) { await back(p); return; } await p.click('meetPlay'); await until('the lobby', () => p.shown('lobby')); };
 const bad = async (n, o) => { const l = await udpLine([UDP + 2 * n, UDP + 2 * n + 1], o); lines.push(l); return l; };
 const view = p => p.eval('__gm.view'), slot = p => p.eval('__gm.me'), loads = p => p.eval('__gm.loads');
 const is = (p, want) => until('phase ' + want, async () => (await view(p))?.[1] === want, 25000);
@@ -65,7 +70,7 @@ const set = (p, id, v) => p.eval(`(() => { const e = document.getElementById('${
 const shot = async (p, name) => { if (shotDir) await writeFile(join(shotDir, name + '.png'), await p.shot()); };
 const goesOn = async (p, what, ms = 8000) => { const n = await loads(p); await until(what, async () => (await loads(p)) > n + 10, ms); };
 const hide = (p, on) => p.eval(`(() => { Object.defineProperty(document, 'hidden', { configurable: true, value: ${on} }); document.dispatchEvent(new Event('visibilitychange')); })()`);
-const quiet = (...pages) => pages.forEach(p => assert.deepEqual(p.errors.filter(e => !/api\/live|ERR_|404/.test(e)), []));
+const quiet = (...pages) => pages.forEach(p => assert.deepEqual(p.errors.filter(e => !/api\/live|ERR_|404|peerjs/.test(e)), []));
 const small = p => p.text('small');
 
 if (shotDir) await mkdir(shotDir, { recursive: true });
@@ -75,19 +80,16 @@ const run = async () => {
 await test('play', 'host and two guests: names, skins, sizes, start, a round, result, back to the lobby, somebody who comes late', async () => {
   const h = await host({ name: 'Ada', size: 30 }, { named: true }), g = await open({ name: '<b>Bo', color: 0 }, { named: true });
   await shot(h, 'p2p-host');
-  await g.click('joinPhone'); await out(g); await shot(g, 'p2p-guest'); await g.click('meetClose');
+  await g.click('joinPhone'); await out(g); await g.eval(`document.getElementById('meetTexts').open = true`); await shot(g, 'p2p-guest'); await g.click('meetClose');
   const texts = await meet(h, g); // by the made-up names of the browser: no camera allowed
   assert.ok(texts.every(t => t.length === 114), texts.map(t => t.length).join());
-  // The guest may be faster than the host.
-  await g.click('meetPlay');
-  await until('waits', async () => /Joining/.test(await small(g)));
   await shot(h, 'p2p-host-answer');
-  await enter(h);
+  await enter(g); await enter(h);
   const c = await open({ name: 'Cy', color: 5 }), short = await meet(h, c);
   assert.deepEqual(short.map(t => t.length), [96, 114]); // a guest with the permission, a host without
   await enter(c);
   await shot(h, 'p2p-invite');
-  await h.click('meetClose');
+  await back(h);
   await until('three everywhere', async () => (await Promise.all([h, g, c].map(count))).every(n => n === '3'));
   await shot(h, 'p2p-lobby');
   assert.ok(await h.shown('invite') && !(await g.shown('invite')) && !(await h.shown('room')) && !(await h.shown('copy')));
@@ -105,15 +107,14 @@ await test('play', 'host and two guests: names, skins, sizes, start, a round, re
   await h.click('startRound');
   await Promise.all([is(h, 2), is(g, 2), is(c, 2)]);
   const d = await open({ name: 'Late', color: 4 });
-  // The host invites from the lobby only; during a round nobody is let in.
-  assert.equal(await h.shown('invite'), false);
+  assert.equal(await h.shown('invite'), false); // during a round it is in the menu
   await off(g); await off(c);
   await Promise.all([is(h, 3), is(g, 3), is(c, 3)]);
   for (const p of [h, g, c]) await until('the result', () => p.shown('card'));
   assert.deepEqual(await Promise.all([h, g, c].map(p => p.text('title'))), ['You win!', 'Ada wins', 'Ada wins']);
   await h.click('toLobby');
   await Promise.all([h, g, c].map(p => until('the lobby', () => p.shown('lobby'))));
-  await meet(h, d); await enter(d); await h.click('meetClose');
+  await meet(h, d); await enter(d); await back(h);
   await until('four', async () => (await count(g)) === '4');
   // A guest leaves: gone at once for the wire; the ball stays its 20 seconds.
   await c.click('menu'); await c.click('leave');
@@ -124,13 +125,27 @@ await test('play', 'host and two guests: names, skins, sizes, start, a round, re
   quiet(h, g, c, d);
 });
 
+await test('early', 'a guest who is in before the host has entered: waits, and gets a place', async () => {
+  const h = await open({ name: 'Ada' }), g = await open({ name: 'Bo', color: 3 });
+  await h.eval(`import('./js/host.js').then(async ({ HostRoom }) => { const { Wire } = await import('./js/rtc.js'); window.room = await HostRoom.load(); window.answer = t => new Promise(ok => { const w = new Wire({ send: ok }); room.join(w); w.hear(t); }); })`);
+  await g.click('joinPhone');
+  await put(g, await h.eval(`answer(${JSON.stringify(await out(g))})`));
+  await until('connected', () => g.shown('meetPlay'), 15000);
+  await g.click('meetPlay');
+  await until('waits', async () => /Joining/.test(await small(g)));
+  // The host's own page is another peer without a network: its hello brings the welcome, and with it the room's code.
+  await h.eval(`(() => { const l = room.dial(); l.onmessage = () => {}; l.onclose = () => {}; l.onopen = () => { const t = new TextEncoder().encode('\\x01{"v":1,"name":"Ada","color":1,"pattern":0,"token":""}'); l.send(t); }; })()`);
+  await until('in', async () => (await g.shown('lobby')) && (await count(g)) === '2');
+  quiet(h, g);
+});
+
 await test('camera', 'with the camera: opened for the addresses, then for the game; invited from within the AR view; telemetry when a server is there', async () => {
   const h = await host({ name: 'Ada', way: 'camera' }, { site: 'a' }), g = await open({ name: 'Bo', color: 3, way: 'camera' }, { site: 'a' });
   await enter(h);
   const texts = await meet(h, g);
   assert.ok(texts.every(t => t.length === 96), texts.map(t => t.length).join());
   assert.ok(await h.eval(`document.getElementById('ar').contains(document.getElementById('meet'))`));
-  await enter(g); await h.click('meetClose');
+  await enter(g); await back(h);
   await until('both', async () => (await count(g)) === '2' && (await count(h)) === '2');
   assert.ok(await g.eval(`document.getElementById('video').videoWidth > 0`));
   const { batches } = files.site('a');
@@ -162,7 +177,7 @@ await test('lost', 'a guest cut off for 4 and for 12 seconds, page loaded again:
   while ((await view(h))[1] !== 3) { await off(g); await sleep(500); }
   await h.click('toLobby'); await until('lobby', () => h.shown('lobby'));
   await g.call('Page.reload');
-  await until('loaded', () => g.eval(`document.getElementById('hostPhone').onclick !== null && document.getElementById('meet').hidden`).catch(() => false));
+  await until('loaded', () => g.eval(READY).catch(() => false));
   l.close(); lines = [];
   await sleep(200);
   await meet(h, g, await bad(1)); await enter(g);
@@ -172,7 +187,7 @@ await test('lost', 'a guest cut off for 4 and for 12 seconds, page loaded again:
   // For good: words and a way back.
   lines[0].cut = true;
   await until('given up', () => g.shown('note'), 40000);
-  assert.match(await g.text('noteText'), /exchange their texts again/);
+  assert.match(await g.text('noteText'), /exchange their codes or texts again/);
   await shot(g, 'p2p-gone');
   quiet(h, g);
 });
@@ -223,7 +238,7 @@ await test('busy', 'junk from a guest: the room goes on, the guest is thrown out
   const h = await host({ name: 'Ada' }), g = await open({ name: 'Bo', color: 3 }), e = await open({ name: 'Eve', color: 4 });
   await meet(h, g); await enter(h); await enter(g);
   await e.eval(`import('./js/rtc.js').then(({ Wire }) => { window.w = new Wire({ send: t => { window.t = t; } }); w.onword = x => { (window.words = window.words || []).push(x); }; return w.call(); })`);
-  await h.click('invite'); await put(h, await e.eval('t'));
+  await invite(h); await put(h, await e.eval('t'));
   await e.eval(`w.hear(${JSON.stringify(await out(h))})`);
   await until('open', () => e.eval('w.open'));
   await e.eval(`(() => { const r = n => crypto.getRandomValues(new Uint8Array(n)); w.word('open 1'); for (let i = 0; i < 30; i++) { w.sure.send(r(i * 100)); w.quick.send(r(i * 40)); } w.word('open 2'); w.sure.send(new Uint8Array([1, 123])); w.sure.send(new Uint8Array(60000)); for (let i = 0; i < 40; i++) w.sure.send(r(30)); })()`);
@@ -239,6 +254,7 @@ await test('wrong', 'wrong texts: plain words, and the right one still works', a
   const h = await host({ name: 'Ada' }), g = await open({ name: 'Bo' });
   await g.click('joinPhone');
   const offer = await out(g), says = async (p, t, re) => { await put(p, t); await until('words ' + re, async () => re.test(await p.text('meetSays')), 4000); };
+  await invite(h);
   await says(h, 'hello', /not a text/); await says(h, offer.slice(0, -4), /damaged|missing/);
   await says(g, offer, /guest’s text/);
   await put(h, offer);
@@ -249,7 +265,7 @@ await test('wrong', 'wrong texts: plain words, and the right one still works', a
   await put(g, ' ' + answer.toLowerCase() + '\n');
   await until('connected', () => g.shown('meetPlay'));
   await shot(g, 'p2p-connected');
-  await h.click('meetClose'); // back to the start: the room is gone, and the guest learns it
+  await back(h); await h.click('menu'); await h.click('leave'); // back to the start: the room is gone, and the guest learns it
   await until('told', async () => /is gone/.test(await g.text('meetSays')));
   quiet(h, g);
 });

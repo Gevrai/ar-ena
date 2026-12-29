@@ -22,11 +22,13 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
 
 // Every first folder of the address (/a/, /b/) is its own copy of the site with its own API, which also proves that
 // all paths are relative. /static/ is like GitHub Pages: no API. realWasm: this file is served as track.wasm; without it, the page's stand-in answers.
+// root can be a function that gives the folder of a request (site, path), or null for a line that is cut.
 export const serve = (root, port, realWasm) => new Promise(done => {
   const sites = {};
   const site = n => (sites[n] = sites[n] || { batches: [], recordings: [], live: new Set(), refused: [] });
   const server = http.createServer(async (q, a) => {
-    const url = new URL(q.url, 'http://x'), [, name, ...rest] = url.pathname.split('/'), path = rest.join('/') || 'index.html', s = site(name);
+    const url = new URL(q.url, 'http://x'), [, name, ...rest] = url.pathname.split('/'), path = rest.join('/') || 'index.html', s = site(name), from = typeof root === 'function' ? root(name, path) : root;
+    if (from === null) { q.socket.destroy(); return; }
     const body = async () => { const b = []; for await (const c of q) b.push(c); return Buffer.concat(b); };
     if (path.startsWith('api/') && name !== 'static') {
       if (path === 'api/live') {
@@ -46,11 +48,11 @@ export const serve = (root, port, realWasm) => new Promise(done => {
       return;
     }
     if (path.startsWith('api/')) s.refused.push(q.method + ' ' + path);
-    if (path === 'wasm/track.wasm' && !realWasm && name !== 'nowasm') { a.writeHead(200).end('stand-in'); return; }
+    if (path === 'wasm/track.wasm' && !realWasm && typeof root !== 'function' && name !== 'nowasm') { a.writeHead(200).end('stand-in'); return; }
     try {
       if (path === 'wasm/track.wasm' && realWasm && name !== 'nowasm') { a.writeHead(200).end(await readFile(realWasm)); return; }
       if (name === 'nowasm' && path.endsWith('.wasm')) throw 0;
-      const f = await readFile(join(root, normalize('/' + path)));
+      const f = await readFile(join(from, normalize('/' + path)));
       a.writeHead(200, { 'Content-Type': TYPES[extname(path)] || 'application/octet-stream', 'Cache-Control': 'no-store' }).end(f);
     } catch (e) { a.writeHead(404).end('not here'); }
   });
@@ -64,6 +66,7 @@ export class Browser {
     // The container has no fonts of its own: use those that came with the tools, so screenshots show text.
     await writeFile(join(dir, 'fonts.conf'), `<fontconfig><dir>/usr/share/fonts</dir><dir>${homedir()}/.local/ar-ena-tools/usr/share/fonts</dir><cachedir>${dir}/fonts</cachedir></fontconfig>`);
     b.child = spawn('nice', [process.env.CHROMIUM, '--remote-debugging-pipe', `--user-data-dir=${dir}`, '--no-sandbox', '--no-first-run',
+      ...(flags.includes('--real-service') ? [] : ['--host-resolver-rules=MAP *.peerjs.com 127.0.0.1:9']), // no test contacts it
       '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--use-fake-device-for-media-stream', ...flags, 'about:blank'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], env: { ...process.env, FONTCONFIG_FILE: join(dir, 'fonts.conf') } });
     b.n = 0; b.calls = new Map(); b.contexts = []; b.listeners = [];
     const heard = text => {

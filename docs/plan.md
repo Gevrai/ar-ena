@@ -217,7 +217,7 @@ public service (decided by the user), in part 2.
   `corners`, in place of `diameter_cm`.
 
 ### Phone to phone, part 1: done, 2026-12-29
-Behind `?p2p`: "Host on this phone", "Join another phone", texts of about 100 signs copied by hand. Modules: `link.js`
+Texts of about 100 signs copied by hand (since part 2 the last way, behind "Send texts instead of scanning"). Modules: `link.js`
 (what a link is), `rtc.js` (WebRTC), `invite.js` (the texts), `guest.js`, `host.js` (room and its clock), `meet.js`.
 Tests: `web/test/p2p.mjs`, `invite.mjs`, `p2p-lag.mjs`. `rm_take` returns the needed length when the space is too small;
 the seed of `rm_open` is ignored.
@@ -229,6 +229,27 @@ the seed of `rm_open` is ignored.
 - PeerJS: its library isn't needed, its small WebSocket protocol is enough (type, src, dst, payload; a heartbeat).
 - Open: a lost wire needs new texts, no inviting during a round, no moving of the host to another phone. Only real
   phones can show: screen lock, hotspot, iPhone, battery.
+
+### Phone to phone, part 2: codes, QR, kept page
+
+One way to play together: "Play together" and "Join". Where a game server answers it runs the game, otherwise the
+phone does (setting "Who runs the game", for tests). `?room=CODE` is a game on the server, `?join=CODE` one in a phone.
+Engine modules, all without a word of the game: `broker.js` (code through a service that speaks PeerJS's protocol),
+`qr.js` (codes as pictures), `scan.js` (reading them), `keep.js` with `sw.js` (kept page), `edges.js` (room at the
+edges of the screen), `meet.js` (the panel). A guest calls again through the host's code when its wire is gone; guests who
+came by QR are told that code over the wire (word `code CCCC`).
+
+- **Kept page**: only a site built by `.github/site.mjs` has a version. All of its files are taken over together, each
+  checked against its fingerprint; a new version starts at the next visit when no other page of the site is open. The test
+  server serves `web/` as it is, without a version: nothing is kept there, and an old service worker removes itself.
+- **Bar of the phone in WebXR**: Chrome keeps the status bar on purpose when a page asks for the camera pictures
+  (`XrImmersiveOverlay`, request type `kForXrArWithCamera`) and tells no insets. A page can't change that, so it keeps
+  48 pixels free upright and 28 sideways (`--bar`), and reports what it measured.
+- **STUN**: none is used. It would only help phones in different networks, would tell its service the internet address of
+  each phone, and often isn't enough there without a relay (TURN).
+- **Not read on iPhones**: Safari has no `BarcodeDetector`. A small reader in Blood would be a later step.
+- Tests: `web/test/code.mjs` with `broker.mjs` (a stand-in for the service; no test may contact the real one), `qr.mjs`,
+  `keep.mjs`, `edges.mjs`.
 
 ## iPhone 8 (iOS 16.7) in camera mode, first look, 2026-12-29
 From the telemetry of about 100 s in the lobby, alone; no recording yet.

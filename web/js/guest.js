@@ -46,6 +46,7 @@ export class HostWay {
       this.link = null;
       if (link) link.onclose();
     };
+    if (wire.over) wire.onclose(); // given up before anybody listened
   }
 
   get over() { return this.left || this.failed || this.wire.over && !(this.call && this.meeting); }
@@ -75,7 +76,7 @@ export class HostWay {
   forget() { const { next } = this; this.next = null; clearTimeout(this.soon); if (next) { next.onclose = () => {}; next.close(); } }
 
   dial() {
-    if (this.over || this.closed) return null;
+    if (this.closed || this.over && !this.failed) return null;
     const way = this, link = this.link = {
       heard: false, begun: false, mute: false,
       get ready() { return link.begun && way.wire.open; },
@@ -84,6 +85,7 @@ export class HostWay {
       send: data => { if (link.heard || !link.mute) way.wire.send(data); },
       close: () => { if (this.link === link) this.link = null; },
     };
+    if (this.failed) { setTimeout(() => { if (this.link === link) { this.link = null; link.onclose(); } }); return link; } // told as if it happened now
     if (this.wire.over || this.wire.open && !this.answered && !this.away) this.renew();
     this.greet();
     return link;

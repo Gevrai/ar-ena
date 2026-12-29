@@ -12,6 +12,7 @@ import { median } from './mat.js';
 import { HOLD, server } from './link.js';
 import { Meeting, NOT_FOUND } from './meet.js';
 import { arSession, atHome, measured } from './edges.js';
+import { settled } from './keep.js';
 import * as net from './net.js';
 
 const $ = id => document.getElementById(id);
@@ -38,7 +39,7 @@ const about = () => {
     : xrOk && $('way').value === 'auto' ? 'This phone supports WebXR: the arena stays put even when the tracker is out of sight.'
       : 'Uses the camera and the motion sensors. Keep the tracker in the picture.';
 };
-XRView.supported().then(ok => { xrOk = ok; about(); $('play').disabled = $('playGame').disabled = false; return net.known; })
+settled.then(() => XRView.supported()).then(ok => { xrOk = ok; about(); $('play').disabled = $('playGame').disabled = false; return net.known; })
   .then(() => { $('together').disabled = false; joinable(); running(); });
 
 $('homeHint').hidden = !isIOS() || atHome() || net.load('homeHint', false);
@@ -97,7 +98,7 @@ const phones = new Meeting({
   ready: () => flat() || !xrOk || $('way').value !== 'auto' || !navigator.userActivation || navigator.userActivation.isActive,
   play(way) {
     const old = kept(), mine = way !== phones.room && old.phone && (!old.meet || !way.meeting || old.meet === way.meeting);
-    seat = { way, phone: true, code: '', token: mine ? old.token : '', name: $('name').value.trim(), first: first() };
+    seat = { way, phone: true, own: way === phones.room, code: '', token: mine ? old.token : '', name: $('name').value.trim(), first: first() };
     way.onmeeting = () => { if (seat && seat.way === way) { remember(seat.token); this.changed(); } };
     go(flat() ? 'flat' : 'game', false, true);
   },
@@ -130,7 +131,7 @@ const remember = token => {
   const { code, phone, way } = seat;
   seat.token = token;
   try { sessionStorage.setItem('ar-ena.seat', JSON.stringify({ code, token, phone, meet: phone ? way.meeting : undefined })); } catch (e) { /* private mode */ }
-  if (!phone) address(code); else if (way !== phones.room) address(way.meeting, 'join');
+  if (!phone) address(code); else if (!seat.own) address(way.meeting, 'join');
 };
 
 const REFUSED = {
@@ -351,7 +352,7 @@ const closeView = () => {
 const leave = () => {
   closeView();
   if (screen) screen.leaveRoom();
-  if (seat) { address(''); if (!seat.phone || seat.way !== phones.room) $('joinCode').value = (seat.phone ? seat.way.meeting : seat.code) || ''; joinable(); }
+  if (seat) { address(''); if (!seat.own) $('joinCode').value = (seat.phone ? seat.way.meeting : seat.code) || ''; joinable(); }
   phones.hide();
   seat = null;
 };
@@ -514,4 +515,4 @@ const sendRecording = async () => {
 };
 recordButton();
 net.connect();
-if (/[?&]try/.test(location.search)) { const code = codeOf($('joinCode').value); if (code.length === 4) playWith(code, 'flat'); else go('flat'); } // index.html?try, and ?try&circle for a camera that circles
+if (/[?&]try/.test(location.search)) settled.then(() => { const code = codeOf($('joinCode').value); if (code.length === 4) playWith(code, 'flat'); else go('flat'); }); // index.html?try, and ?try&circle for a camera that circles

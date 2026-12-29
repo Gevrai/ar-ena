@@ -56,18 +56,17 @@ for (const [name, w, h, guess] of [['upright', 412, 915, 48], ['sideways', 915, 
     await start(p, 'playGame');
     assert.equal(await bar(p), 0);
     assert.ok((await span(p))[0] < 20);
-    await p.call('Emulation.setSafeAreaInsetsOverride', { insets: { top: 60, left: 40, right: 40, bottom: 30 } });
+    const side = w > h ? 40 : 0;
+    await p.call('Emulation.setSafeAreaInsetsOverride', { insets: { top: 60, left: side, right: side, bottom: 30 } });
     await sleep(200);
     const [top, bottom, left, right] = await span(p);
-    assert.ok(top >= 60 && bottom <= h - 30 && left >= 40 && right <= w - 40, [top, bottom, left, right].join());
+    assert.ok(top >= 60 && bottom <= h - 30 && left >= side && right <= w - side, [top, bottom, left, right].join());
     await shot(p, `edges-inset-${name}`);
   });
 }
-await test('a page that begins below the bar: the first touch shows it, and the room is given back', async () => {
+await test('where the page begins is measured at the first touch; at the top edge the room stays', async () => {
   const p = await open(412, 915, { inject: xr(412, 915) });
   await start(p, 'playGame');
-  const touch = y => p.eval(`(() => { const e = new PointerEvent('pointerdown', { clientX: 200, clientY: 300, screenX: 200, screenY: ${y} }); Object.defineProperty(e, 'isTrusted', { value: true }); return e.isTrusted; })()`);
-  assert.equal(await touch(332), false, 'a page can’t pretend a touch, so this is only seen on a phone');
   await p.tap(200, 300);
   await until('the measure', () => files.site('edges412').batches.some(b => b.m.view_top === 0));
   assert.equal(await bar(p), 48, 'begins at the top edge: the room stays');

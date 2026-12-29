@@ -79,6 +79,7 @@ export class Meeting {
         words = 'Scan this with the camera of the other phone. Or open the page there, type the code and tap “Join”.' + (game.phone ? ' Both phones must be in the same wifi, or one in the hotspot of the other.' : '');
         ['meetCode', 'qr', 'meetCopyLink'].forEach(p => on.add(p));
         if (navigator.share) on.add('meetShareLink');
+        this.say(this.reception && this.reception.state !== 'open' ? 'Right now the meeting service can’t be reached, so this works only for guests who are in already. Others can join by scanning.' : '');
       } else words = this.reception && this.reception.state === 'calling' ? 'Getting a code…' : 'There is no code, because the meeting service can’t be reached. It needs internet. Without it, guests join by scanning.';
       if (this.room) on.add('meetOffline');
     }
@@ -95,7 +96,7 @@ export class Meeting {
       on.add('meetTexts');
       if (this.offer) { on.add('qr'); if (this.scans) on.add('meetScan'); }
     }
-    if (view === 'wifi') { title = 'Code for a wifi or hotspot'; words = 'Type the name and password as your phone shows them. The other phone’s camera then offers to connect. Both stay on this phone.'; on.add('wifiBox'); }
+    if (view === 'wifi') { title = 'Code for a wifi or hotspot'; words = 'Type the name and password as your phone shows them. The other phone’s camera then offers to connect. The name and the password stay on this phone.'; on.add('wifiBox'); }
     if (view === 'scan') { title = { offer: 'Scan the guest’s phone', answer: 'Scan the host’s phone', link: 'Scan the host’s phone' }[this.wanted]; words = 'Hold the phones 15 to 30 cm apart, until the whole code is in the picture.'; on.add('scan'); }
     text($('meetTitle'), title); text($('meetText'), words);
     PARTS.forEach(p => { $(p).hidden = !on.has(p); });
@@ -103,7 +104,7 @@ export class Meeting {
     text($('meetClose'), view === 'scan' || view === 'wifi' || view === 'byHand' ? 'Back' : game || this.released ? 'Back to the game' : 'Back');
     if (view === 'invite' && on.has('qr')) { text($('meetCode'), game.code); this.draw(game.link); }
     if (view === 'byHand') { $('meetIn').value = $('meetOut').value = ''; $('meetOutBox').hidden = true; $('meetInBox').hidden = false; }
-    if (view === 'offer') { $('meetInBox').hidden = !this.offer; if (this.offer) this.draw(this.offer); }
+    if (view === 'offer') { $('meetInBox').hidden = $('meetOutBox').hidden = !this.offer; if (this.offer) this.draw(this.offer); }
     if (view === 'answer') this.draw($('meetOut').value);
     if (view === 'wifi') this.drawWifi();
     $('meet').hidden = false;

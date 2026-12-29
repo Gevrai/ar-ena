@@ -1,4 +1,6 @@
-// The optional test server. On GitHub Pages it doesn't exist: api/live then fails and nothing is ever sent.
+// The optional test server. A published page (keep.js) never asks for it; elsewhere, without one, api/live fails and nothing is
+// ever sent.
+import { kept } from './keep.js';
 
 const store = (() => { try { return window.localStorage; } catch (e) { return null; } })();
 export const load = (key, other) => {
@@ -31,7 +33,7 @@ const setUp = up => {
 };
 
 export const connect = () => {
-  if (!window.EventSource) return;
+  if (kept || !window.EventSource) { answer(); return; }
   let was = false;
   const open = () => {
     const es = new EventSource('api/live');
