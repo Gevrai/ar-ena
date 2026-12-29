@@ -78,7 +78,7 @@ const RINGER_PATIENCE: u32 = 600
 const RINGER_PAUSE: u32 = 30
 
 fn ringer_about() -> About {
-    About { key: "ringer", name: "Ringer", help: "Shoot the small marbles out of the arena. Win one, stay inside, and you shoot again, three times at most. Most marbles win.", theme: "yard" }
+    About { key: "ringer", name: "Ringer", help: "Shoot marbles over the edge to win them. Win one and stay inside to shoot again.", theme: "yard" }
 }
 
 /// Real marbles don't get smaller with more players.

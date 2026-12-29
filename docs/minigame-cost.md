@@ -13,6 +13,7 @@ and trying it with real people come on top.
 | Zombies, first version | the guide, improved | 55 min, 45 of them waiting: 10 min of work | 142,000 | 381 / 163 | nothing of its own | 2 in lists |
 | Petanque, first version | the guide, improved | 46 min, 27 of them waiting: 19 min of work | 179,000 | 369 / 193 | nothing of its own | 41 shared for three hooks (size of loose balls, where one may stand, early end), 1 in a list |
 | Goals, first step for 2 players (high effort) | the guide and more of the core | 24 min, 2.5 of them waiting | 256,000 | 580 / 388 | nothing of its own yet | 95 shared (dome that falls to the ends, and what paddles need), 1 in a list |
+| Ringer | the guide with the new throwing; more of the core read than needed, to decide how to shoot low | 62 min, about 25 of them waiting for the computer: about 37 min of work, page and its tests included | not known to the worker | 397 / 278 | 65, and 77 to measure | 1 in the core's list, 2 in the page's; 1 old test that used number 9; 65 in the page's tests |
 
 Groundwork, once: core tools and guide 54 min and 316,000 tokens; four themes with their tools in Blood 82 min and 346,000
 tokens. A further theme: Birthday cake took 24 min, 15 of them waiting, so 9 min of work, 158,000 tokens, one file of 293 lines, 1 line
@@ -25,3 +26,7 @@ The page, afterwards: Petanque and Goals together (turn board, line, steering by
 111 min including waiting and 280,000 tokens; 195 lines in their two files, and hooks in the page's shared files. Both need a
 control or a board of their own; Tag and Zombies needed only a word file of 13 and 15 lines. So a minigame that uses the stick
 is cheap on both sides, and one with a new way of playing costs more in the page than in the core.
+
+What the guide lacked for Ringer, now in it: the page's line in `list.js` and its checks; how to shoot low, and that `g.throw_at` can't;
+that `throws` and `clear` also decide what the page shows; that `strength` ends at 1; how to lay down a loose ball; balls that creep; the
+names of the themes. Half of the work went into numbers: landing, length of a round, and the advantage of whoever begins.

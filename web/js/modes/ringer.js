@@ -12,7 +12,7 @@ const inHand = (g, slot) => g[HEAD + slot * EACH + 7] > 0;
 
 export const ringer = {
   key: 'ringer',
-  you: ' Aim with the phone, hold Throw and let go. The first shot of a round never gives another one.',
+  you: ' Aim with the phone, hold Throw, let go.',
 
   says(e, me, name) {
     const mine = e.slot === me;
