@@ -150,3 +150,11 @@ turning 19 -> 2.3 left/right and 16 -> 1.3 up/down; sideways 34 -> 6.5; out of v
 arena trembles slightly more. The old up/down lag was real: the tilt ran about 50 ms ahead of the picture.
 **Following details on the table** looks worthwhile there: 48 to 78 usable corners between pictures (median), but only
 4 to 15 in the worst tenth. Planned after playing together.
+
+### What a page must know about the server
+- Send an input right after the welcome: the first one only tells where the press counters stand.
+- Keep the token and send it when connecting again; take `host` from every room message.
+- Read lives and phase from the state: events can be left out for a phone that is more than 0.5 s behind.
+- Text frames and messages over 2 KB count as broken; too many close the connection.
+- Server metrics come as device `server`, mode `server`, once a second while a room is open.
+- `server/play-smoke.mjs` is the load test of games. Run `server/smoke.mjs` only while no game is open.
