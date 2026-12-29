@@ -22,13 +22,14 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
 
 // Every first folder of the address (/a/, /b/) is its own copy of the site with its own API, which also proves that
 // all paths are relative. /static/ is like GitHub Pages: no API. realWasm: this file is served as track.wasm; without it, the page's stand-in answers.
-// root can be a function that gives the folder of a request (site, path), or null for a line that is cut.
+// root can be a function that gives the folder of a request (site, path), null for a line that is cut, or 'never' for no answer.
 export const serve = (root, port, realWasm) => new Promise(done => {
   const sites = {};
-  const site = n => (sites[n] = sites[n] || { batches: [], recordings: [], live: new Set(), refused: [] });
+  const site = n => (sites[n] = sites[n] || { batches: [], versions: [], recordings: [], live: new Set(), refused: [] });
   const server = http.createServer(async (q, a) => {
     const url = new URL(q.url, 'http://x'), [, name, ...rest] = url.pathname.split('/'), path = rest.join('/') || 'index.html', s = site(name), from = typeof root === 'function' ? root(name, path) : root;
     if (from === null) { q.socket.destroy(); return; }
+    if (from === 'never') return;
     const body = async () => { const b = []; for await (const c of q) b.push(c); return Buffer.concat(b); };
     if (path.startsWith('api/') && name !== 'static') {
       if (path === 'api/live') {
@@ -42,7 +43,7 @@ export const serve = (root, port, realWasm) => new Promise(done => {
         return;
       }
       const b = await body();
-      if (path === 'api/telemetry') { const j = JSON.parse(b); s.batches.push(j); s.live.forEach(l => l.write(`data: ${JSON.stringify(j)}\n\n`)); }
+      if (path === 'api/telemetry') { const j = JSON.parse(b); (j.mode === 'page' ? s.versions : s.batches).push(j); s.live.forEach(l => l.write(`data: ${JSON.stringify(j)}\n\n`)); }
       if (path === 'api/recording') s.recordings.push({ query: url.searchParams, body: b });
       a.writeHead(204).end();
       return;

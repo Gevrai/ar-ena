@@ -159,6 +159,7 @@ h1 { margin: 0; font-size: 44px; line-height: 1.1; letter-spacing: 1px; color: #
 #ar.lobby #stats { top: auto; bottom: calc(230px + var(--edge-bottom)); }
 /* Phone to phone: the code is the one of the meeting service, once it is there; copying the link is in the panel. */
 #ar.phone:not(.coded) #room, #ar.phone #copy, #ar.phone #share, #ar.phone:not(.coded):not(.hosting) #invite, #ar.phone:not(.coded):not(.hosting) #inviteMore { display: none; }
+@media (orientation: portrait) { #bar #copy, #bar #share { display: none; } } /* also behind Invite, and the bar is narrow */
 #meet { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 5; overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; padding: calc(16px + var(--edge-top)) calc(12px + var(--edge-right)) calc(20px + var(--edge-bottom)) calc(12px + var(--edge-left)); background: #070714; }
 #meet > * { max-width: 480px; margin: 0 auto 12px; }
 #meet h2 { font-size: 24px; line-height: 1.2; }

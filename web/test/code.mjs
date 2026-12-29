@@ -10,6 +10,7 @@ import { serve, Browser, until, sleep, readPng } from './tools.mjs';
 import { broker } from './broker.mjs';
 import { udpLine } from './udp.mjs';
 import { fromPicture } from './unqr.mjs';
+import { OFFER, ANSWER, fromSdp, toSdp, write, read } from '../js/invite.js';
 
 const here = dirname(fileURLToPath(import.meta.url)), at = process.argv.indexOf('--shots'), shotDir = at > 0 ? process.argv[at + 1] : null;
 const parts = process.argv.slice(2).filter((a, i, l) => a !== '--shots' && l[i - 1] !== '--shots');
@@ -24,7 +25,7 @@ const test = async (part, name, f) => {
   try { await f(); console.log(`ok   ${name} (${Date.now() - t} ms)`); } catch (e) { failed++; console.log(`FAIL ${name}\n     ${e.stack}`); }
   await browser.tidy();
   lines.splice(0).forEach(l => l.close());
-  service.closed = service.mute = false;
+  service.closed = service.mute = service.lax = false;
   service.change = m => m;
   service.drop();
 };
@@ -84,8 +85,10 @@ await test('code', 'three at once by code, one by link during a round, page load
   await goesOn(g, 'states again', 15000);
   assert.equal(await slot(g), mine);
   await until('the round ends', async () => { if ((await view(h))[1] === 3) return true; for (const p of [g, g2, all[2]]) await off(p); await sleep(400); }, 30000);
-  const texts = service.log.filter(m => m.type !== 'HEARTBEAT' && m.payload !== '?');
-  assert.ok(texts.length >= 10 && texts.every(m => /^ar-ena-([A-Z2-9]{4}|g-[0-9a-v]{20})$/.test(m.src) && /^[0-9A-Z*\-./:]+$/.test(m.payload) && m.size < 400 && Object.keys(m).sort().join() === 'dst,payload,size,src,type'), JSON.stringify(texts.slice(0, 3)));
+  const texts = service.log.filter(m => m.type !== 'HEARTBEAT' );
+  assert.equal(service.thrown, 0);
+  assert.ok(texts.length >= 10 && texts.every(m => /^ar-ena-([A-Z2-9]{4}|g-[0-9a-v]{20})$/.test(m.src) && /^dc_[0-9a-v]{12}$/.test(m.payload.connectionId) && m.size < 1500 && Object.keys(m).sort().join() === 'dst,payload,size,src,type'), JSON.stringify(texts.slice(0, 3)));
+  assert.deepEqual([...new Set(texts.flatMap(m => Object.keys(m.payload)))].sort(), ['candidate', 'connectionId', 'label', 'reliable', 'sdp', 'serialization', 'type'].filter(k => k !== 'candidate' || texts.some(m => m.type === 'CANDIDATE')));
   assert.doesNotMatch(JSON.stringify(service.log), /adalove|bobguest/i);
   console.log(`     ${texts.length} texts for 5 meetings, the longest ${Math.max(...texts.map(m => m.size))} signs`);
   quiet(h, g, g2, late);
@@ -142,7 +145,15 @@ await test('service', 'service away before: the way without internet is offered;
 await test('lost', 'a guest whose wire goes dead comes back by itself over a new one, in the middle of a round; so does one who came by hand', async () => {
   const h = await host({ name: 'Ada' }), c = await codeOf(h), l = await udpLine([UDP, UDP + 1]);
   lines.push(l);
-  service.change = m => (m.payload === '?' || m.type === 'EXPIRE' ? m : m.type === 'OFFER' ? { ...m, payload: l.offer(m.payload) } : m.type === 'ANSWER' ? { ...m, payload: l.answer(m.payload) } : null);
+  // Everything between the two goes over the bad line: the addresses in the descriptions are changed, later ones left out.
+  const through = m => {
+    if (m.type === 'EXPIRE') return m;
+    if (m.type !== 'OFFER' && m.type !== 'ANSWER') return null;
+    const first = m.type === 'OFFER', { sdp } = m.payload.sdp;
+    const d = first ? read(l.offer(write(fromSdp(sdp, OFFER))), OFFER) : read(l.answer(write(fromSdp(sdp, ANSWER), l.given)), ANSWER, l.told);
+    return { ...m, payload: { ...m.payload, sdp: { ...m.payload.sdp, sdp: toSdp(d) } } };
+  };
+  service.change = through;
   const g = await guest(c, { name: 'Bo', color: 3 });
   await inside(g);
   service.change = m => m;
@@ -222,7 +233,7 @@ await test('qr', 'without internet: guest shows, host scans, host shows, guest s
   await sleep(100);
   assert.equal((await reads(h)).text, 'WIFI:T:WPA;S:Ada\\; phone;P:pass\\:word1;;');
   await shot(h, 'qr-wifi');
-  assert.doesNotMatch(JSON.stringify(service.log), /pass|phone/);
+  assert.doesNotMatch(JSON.stringify(service.log), /word1|; phone/);
   await h.click('meetClose'); await h.click('meetClose');
   assert.ok(await h.shown('lobby') && !(await h.shown('meet')));
   // Without a reader: said, with the texts as a way on.
@@ -253,10 +264,11 @@ await test('camera', 'in the camera game: scanning takes the camera for a while,
 await test('junk', 'anything that comes through the service: the game goes on, and others still get in', async () => {
   const h = await host({ name: 'Ada' }), c = await codeOf(h), g = await guest(c, { name: 'Bo', color: 3 });
   await inside(g);
+  service.lax = true; // all of it arrives
   const e = await open({ name: 'Eve' });
   await e.eval(`(async () => { const to = 'ar-ena-${c}', r = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ*-./:'[b % 41]).join('');
     for (let i = 0; i < 60; i++) await new Promise(ok => { const w = new WebSocket('ws://localhost:${BROKER}/peerjs?key=peerjs&id=ar-ena-g-junk' + i + '&token=x'); w.onopen = () => {
-      for (const m of ['x', '[]', 'null', JSON.stringify({ type: 'OFFER', dst: to, payload: { a: 1 } }), JSON.stringify({ type: 'OFFER', dst: to, payload: r(100) }), JSON.stringify({ type: 'OFFER', dst: to, payload: 'x'.repeat(5000) }), ...Array(30).fill(JSON.stringify({ type: 'CANDIDATE', dst: to, payload: r(24) })), JSON.stringify({ type: 'ANSWER', dst: to, payload: r(90) }), JSON.stringify({ type: 'EXPIRE', dst: to }), JSON.stringify({ type: 'ID-TAKEN', dst: to })]) w.send(m);
+      for (const m of ['x', '[]', 'null', ...[{ a: 1 }, { connectionId: 'x' }, { connectionId: 'x', sdp: null }, { connectionId: 'x', sdp: { sdp: r(300) } }, { connectionId: 'x', sdp: { sdp: ['v=0'] } }].map(payload => JSON.stringify({ type: 'OFFER', dst: to, payload })), JSON.stringify({ type: 'OFFER', dst: to, payload: r(100) }), JSON.stringify({ type: 'OFFER', dst: to, payload: 'x'.repeat(5000) }), ...Array(30).fill(JSON.stringify({ type: 'CANDIDATE', dst: to, payload: { connectionId: 'x', candidate: { candidate: r(24) } } })), JSON.stringify({ type: 'ANSWER', dst: to, payload: r(90) }), JSON.stringify({ type: 'EXPIRE', dst: to }), JSON.stringify({ type: 'ID-TAKEN', dst: to })]) w.send(m);
       setTimeout(() => { w.close(); ok(); }, 10); }; }); })()`);
   await goesOn(g, 'the game goes on');
   assert.equal(await codeOf(h), c);

@@ -240,11 +240,19 @@ edges of the screen), `meet.js` (the panel). A guest calls again through the hos
 came by QR are told that code over the wire (word `code CCCC`).
 
 - **Kept page**: only a site built by `.github/site.mjs` has a version. All of its files are taken over together, each
-  checked against its fingerprint; a new version starts at the next visit when no other page of the site is open. The test
+  checked against its fingerprint; at every
+  start the page asks for news first (2.5 s at most), so one reload brings the new version. What comes later waits for a
+  tap on the start page, and never while another page of the site is open. The test
   server serves `web/` as it is, without a version: nothing is kept there, and an old service worker removes itself.
+- **Version** on the start page and in the telemetry (mode `page`, `version`): published, the time it was built; from the
+  test server, a number out of the files that run (`version.js`). `node .github/site.mjs` tells the number of a checkout.
 - **Bar of the phone in WebXR**: Chrome keeps the status bar on purpose when a page asks for the camera pictures
   (`XrImmersiveOverlay`, request type `kForXrArWithCamera`) and tells no insets. A page can't change that, so it keeps
   48 pixels free upright and 28 sideways (`--bar`), and reports what it measured.
+- **The real meeting service, tried by hand on 2026-12-29** with two headless pages: it closes the connection on any message
+  that isn't a genuine one of PeerJS (texts of our own, a message to oneself), so `broker.js` sends real descriptions in
+  PeerJS's form. Then: guest in after 0.8 s, unknown code told at once (`EXPIRE` after 0.1 s), host's connection quiet for
+  50 s with a heartbeat every 5 s. Our own prefix is accepted, the parameter `version` isn't needed.
 - **STUN**: none is used. It would only help phones in different networks, would tell its service the internet address of
   each phone, and often isn't enough there without a relay (TURN).
 - **Not read on iPhones**: Safari has no `BarcodeDetector`. A small reader in Blood would be a later step.

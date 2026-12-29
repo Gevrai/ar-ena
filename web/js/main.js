@@ -12,7 +12,7 @@ import { median } from './mat.js';
 import { HOLD, server } from './link.js';
 import { Meeting, NOT_FOUND } from './meet.js';
 import { arSession, atHome, measured } from './edges.js';
-import { settled } from './keep.js';
+import { settled, news, running as codeRunning } from './keep.js';
 import * as net from './net.js';
 
 const $ = id => document.getElementById(id);
@@ -42,6 +42,17 @@ const about = () => {
 settled.then(() => XRView.supported()).then(ok => { xrOk = ok; about(); $('play').disabled = $('playGame').disabled = false; return net.known; })
   .then(() => { $('together').disabled = false; joinable(); running(); });
 
+// Which version runs, and since when on this phone. A new one waits for a tap, here where no game is open.
+news.idle = () => $('ar').hidden;
+news.onready = () => { $('newVersion').hidden = false; };
+$('newVersion').onclick = async () => { $('newVersion').textContent = 'Loading…'; if (!await news.take()) $('newVersion').textContent = 'New version: close the other open pages of the game first, then tap'; };
+settled.then(codeRunning).then(async version => {
+  let first = net.load('version', {});
+  if (first.version !== version) net.save('version', first = { version, at: Date.now() });
+  $('version').textContent = `Version ${version}. New on this phone since ${new Date(first.at).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}.`;
+  await net.known;
+  net.send('page', { version: +version });
+}).catch(() => {});
 $('homeHint').hidden = !isIOS() || atHome() || net.load('homeHint', false);
 $('homeHintGone').onclick = () => { net.save('homeHint', true); $('homeHint').hidden = true; };
 

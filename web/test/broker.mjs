@@ -1,5 +1,6 @@
 // A stand-in for the PeerJS service, after peerjs-server's src (webSocketServer, transmission, messagesExpire,
-// checkBrokenConnections), with a WebSocket server of its own, since Node has none. No test contacts the real one.
+// checkBrokenConnections), and as strict as the real one was on 2026-12-29: it closes on anything that isn't a genuine message
+// of PeerJS. It has a WebSocket server of its own, since Node has none. No test contacts the real one.
 import http from 'node:http';
 import { createHash } from 'node:crypto';
 
@@ -7,7 +8,7 @@ const frame = text => { const d = Buffer.from(text), n = d.length; return Buffer
 
 export const broker = (port, { expire = 5000, alive = 90000 } = {}) => new Promise((done, fail) => {
   const clients = new Map(), queues = new Map(), sockets = new Set(); // id: {id, token, socket, ping}; id: {at, list}
-  const b = { clients, log: [], closed: false, mute: false, connections: 0, change: m => m }; // change: for bad lines
+  const b = { clients, log: [], closed: false, mute: false, connections: 0, thrown: 0, lax: false, change: m => m }; // lax: passes everything on; change: for bad lines
   const say = (socket, m) => { if (!socket.destroyed) socket.write(frame(JSON.stringify(m))); };
   const pass = was => {
     const m = b.change(was);
@@ -23,6 +24,8 @@ export const broker = (port, { expire = 5000, alive = 90000 } = {}) => new Promi
     try { m = JSON.parse(text); } catch (e) { return; }
     if (!m || typeof m !== 'object') return; // the original throws the socket out or ignores it
     b.log.push({ ...m, src: c.id, size: text.length });
+    const { payload: p } = m, genuine = p && p.type === 'data' && typeof p.connectionId === 'string' && (m.type === 'CANDIDATE' ? p.candidate && /^candidate:/.test(p.candidate.candidate) : p.sdp && p.sdp.type === m.type.toLowerCase() && /^v=0\r\n/.test(p.sdp.sdp));
+    if (['OFFER', 'ANSWER', 'CANDIDATE'].includes(m.type) && !genuine && !b.lax) { b.thrown++; c.socket.end(Buffer.from([0x88, 2, 3, 232])); return; }
     if (m.type === 'HEARTBEAT') { c.ping = Date.now(); return; }
     if (['OFFER', 'ANSWER', 'CANDIDATE', 'LEAVE', 'EXPIRE'].includes(m.type)) pass({ type: m.type, src: c.id, dst: m.dst, payload: m.payload });
   };

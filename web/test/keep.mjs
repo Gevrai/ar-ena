@@ -1,6 +1,6 @@
 // Tests of the published page on the phone: starts without a network, new versions, never two mixed: `node web/test/keep.mjs
 // [part ...]`. $CHROMIUM must be set, PORT is 20034 unless told otherwise. Sites are built by .github/site.mjs.
-// Parts, all by default: offline, update, halfway, off.
+// Parts, all by default: offline, update, late, halfway, off.
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, cp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -8,6 +8,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { serve, Browser, until, sleep } from './tools.mjs';
 import { build } from '../../.github/site.mjs';
+import { numberOf } from '../js/version.js';
 
 const web = join(dirname(fileURLToPath(import.meta.url)), '..'), PORT = +process.env.PORT || 20034, ORIGIN = `http://localhost:${PORT}`, parts = process.argv.slice(2);
 const dir = await mkdtemp(join(tmpdir(), 'ar-ena-site-')), asked = [];
@@ -37,6 +38,8 @@ const READY = `!document.getElementById('together').disabled`;
 const loaded = p => until('the page', () => p.eval(READY).catch(() => false), 20000);
 const open = async (name, page = '') => { const p = await browser.page(`${ORIGIN}/${name}/${page}`, { inject: [spy] }); if (!page) await loaded(p); return p; };
 const again = async p => { await p.call('Page.reload'); await sleep(200); await loaded(p); };
+// One reload by the user, and what runs once the page can be used.
+const one = async (p, n) => { await p.call('Page.reload'); await until('version ' + n, async () => (await number(p).catch(() => []))[0] === versions[n - 1] && await p.eval(READY), 15000); await is(p, n); };
 const number = p => p.eval(`[document.querySelector('meta[name=version]').content, String(window.__script), getComputedStyle(document.documentElement).getPropertyValue('--number').trim(), String(!!navigator.serviceWorker.controller)]`);
 const is = async (p, n) => assert.deepEqual(await number(p), [versions[n - 1], String(n), String(n), 'true']);
 const next = p => until('a new version waits', () => p.eval(`navigator.serviceWorker.getRegistration().then(r => !!r && !!r.waiting)`), 15000);
@@ -59,8 +62,9 @@ await test('offline', 'kept at the first visit; without any network it starts, p
   await p.click('together');
   await until('the lobby', () => p.shown('lobby'), 15000);
   assert.deepEqual(await p.eval('__parts'), { game: 1, room: 1 });
+  await sleep(300); // the bar has found its places
   await p.click('invite');
-  assert.match(await p.text('meetText'), /Without it, guests join by scanning|Getting a code/);
+  await until('words', async () => /Without it, guests join by scanning|Getting a code/.test(await p.text('meetText')));
   await p.call('Page.navigate', { url: `${ORIGIN}/offline/tracker.html` });
   await until('the tracker', () => p.eval(`document.querySelectorAll('#screenTag rect').length > 2`).catch(() => false));
   // With a link, and an address the site doesn't know.
@@ -69,31 +73,51 @@ await test('offline', 'kept at the first visit; without any network it starts, p
   quiet(p);
 });
 
-await test('update', 'a new version comes at the next start, whole; a game that runs keeps the old one to its end, also beside a second page', async () => {
+await test('update', 'a file changed on the site: one reload, and the new version runs, whole; without a network the last one does', async () => {
   site = join(dir, '1');
   const p = await open('update');
   await is(p, 1);
+  assert.ok((await p.text('version')).includes(versions[0]), await p.text('version'));
   site = join(dir, '2');
-  await again(p); // asks for news only now, so this is still the old one
-  await is(p, 1);
-  await next(p);
-  await p.click('playGame'); await until('the card', () => p.shown('card'));
-  await p.eval(`document.getElementById('leave').click()`);
-  await p.click('together'); await until('the lobby', () => p.shown('lobby'), 15000); // loads the room only now
-  assert.deepEqual(await p.eval('__parts'), { game: 1, room: 1 });
-  // Another page on this phone, such as the tracker: nothing is changed under either of them.
-  const { targetId } = await browser.call('Target.createTarget', { url: `${ORIGIN}/update/`, browserContextId: p.context });
-  await sleep(2500);
-  await again(p);
-  await is(p, 1);
-  await browser.call('Target.closeTarget', { targetId });
-  await sleep(300);
-  await again(p);
-  await until('the new one', async () => (await number(p))[0] === versions[1], 8000).catch(() => {}); await loaded(p);
-  await is(p, 2);
+  await one(p, 2); // well inside the time after the first load
+  await until('shown', async () => (await p.text('version')).includes(versions[1]));
   await p.click('together'); await until('the lobby', () => p.shown('lobby'), 15000);
   assert.equal((await p.eval('__parts')).room, 2);
   assert.equal(await p.eval(`caches.keys().then(k => k.length)`), 1, 'the old one is thrown away');
+  site = () => null;
+  await again(p); await is(p, 2);
+  // A site that answers nothing at all, as in a wifi without internet: starts after a short wait.
+  site = () => 'never';
+  const t = Date.now();
+  await again(p); await is(p, 2);
+  assert.ok(Date.now() - t < 6000, `${Date.now() - t} ms`);
+  quiet(p);
+});
+
+await test('late', 'a new version during a game or beside a second page: nothing changes by itself, and a tap loads it', async () => {
+  site = join(dir, '1');
+  const p = await open('late');
+  await is(p, 1);
+  await p.click('playGame'); await until('the card', () => p.shown('card'));
+  site = join(dir, '2');
+  await p.eval(`document.dispatchEvent(new Event('visibilitychange'))`); // the app comes back to the front
+  await next(p); await sleep(500);
+  assert.ok(await p.shown('card')); await is(p, 1);
+  await p.eval(`document.getElementById('leave').click()`);
+  await p.click('together'); await until('the lobby', () => p.shown('lobby'), 15000); // loads the room only now
+  assert.deepEqual(await p.eval('__parts'), { game: 1, room: 1 });
+  await p.eval(`document.getElementById('leave').click()`);
+  assert.ok(await p.shown('newVersion'));
+  const { targetId } = await browser.call('Target.createTarget', { url: `${ORIGIN}/late/tracker.html`, browserContextId: p.context });
+  await sleep(2500);
+  await p.click('newVersion');
+  await until('words', async () => /close the other/.test(await p.text('newVersion')));
+  await again(p); await is(p, 1);
+  assert.ok(await p.shown('newVersion'));
+  await browser.call('Target.closeTarget', { targetId }); await sleep(300);
+  await p.click('newVersion');
+  await until('the new one', async () => (await number(p).catch(() => []))[0] === versions[1], 8000);
+  await loaded(p); await is(p, 2);
   quiet(p);
 });
 
@@ -109,8 +133,7 @@ await test('halfway', 'files of two versions on the site at the same moment: nev
   await again(p);
   await is(p, 2);
   site = join(dir, '3');
-  await again(p); await next(p); await again(p); await sleep(500); await loaded(p);
-  await is(p, 3);
+  await one(p, 3);
   // The browser threw a file away meanwhile, and the site has gone on: an error, never a file of another version.
   await p.eval(`caches.keys().then(([k]) => caches.open(k)).then(c => c.delete('${ORIGIN}/halfway/wasm/room.wasm'))`);
   site = path => (path === 'sw.js' ? null : join(dir, '1'));
@@ -130,6 +153,15 @@ await test('off', 'the plain folder, as on the test server: nothing is kept; and
   await again(q); await sleep(1000); await again(q);
   assert.deepEqual(await q.eval(`Promise.all([navigator.serviceWorker.getRegistration().then(r => !!r), caches.keys().then(k => k.length)])`), [false, 0]);
   assert.equal(await q.eval(`document.querySelector('meta[name=version]').content`), '');
+  // Its number comes from the files, is the one that site.mjs tells, and changes with any of them.
+  const shown = async () => until('a number', async () => (/^Version (\d{6})\./.exec(await q.text('version')) || [])[1]), first = await shown();
+  assert.equal(first, await numberOf('index.html', path => readFile(join(web, path))));
+  await until('sent', () => files.site('was').versions.some(b => b.m.version === +first));
+  await q.call('Page.reload'); await sleep(300); await loaded(q);
+  assert.equal(await shown(), first);
+  site = join(dir, 'src2');
+  await q.call('Page.reload'); await sleep(300); await loaded(q);
+  assert.notEqual(await shown(), first);
 });
 };
 try { await run(); } finally { await browser.close(); files.close(); await rm(dir, { recursive: true, force: true }); }
