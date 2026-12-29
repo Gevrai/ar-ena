@@ -2,7 +2,7 @@
 // `spill` for its light on the table; all may use everything in LIGHT. Lengths: the arena's half width is 1, y = 0 is the platform's top.
 
 const LIGHT = `
-  uniform vec3 eye, sunDir, sunCol, skyCol, gndCol; uniform vec3 arena; uniform vec4 hot; uniform vec4 full; uniform float time, dark, high, strength; uniform mat3 frame;
+  uniform vec3 eye, sunDir, sunCol, skyCol, gndCol; uniform vec3 arena; uniform vec4 hot; uniform vec4 full; uniform float time, dark, high, strength, bare; uniform mat3 frame;
   uniform sampler2D noiseT, tileT;
   vec3 S(vec3 c) { return pow(c, vec3(2.2)); }
   vec3 S(float r, float g, float b) { return S(vec3(r, g, b)); }
@@ -22,6 +22,9 @@ const LIGHT = `
   uniform highp sampler2DShadow shadowT; uniform mat4 shadowM; uniform float soft;
   // How much sun arrives, 0 to 1.
   float sun(vec3 p, vec3 n) {
+    #ifdef TABLE
+    if (bare > .5) return 1.; // there LIVE_FS draws it
+    #endif
     vec3 s = (shadowM * vec4(p + n * .014, 1.)).xyz * .5 + .5;
     if (max(abs(s.x - .5), abs(s.y - .5)) > .495) return 1.;
     float k = soft; s.z -= .0009 + k * .5; float a = 0.;
@@ -38,6 +41,7 @@ const LIGHT = `
     return 1.;
     #endif
     #ifdef TABLE
+    if (bare > .5) return 1.;
     return mix(1., smoothstep(-.05, .05, edge(p.xz - sunDir.xz / sunDir.y * p.y)), smoothstep(-.02, .025, edge(p.xz)));
     #endif
     return p.y > -.02 ? 1. : mix(1., smoothstep(-.05, .05, edge(p.xz - sunDir.xz / sunDir.y * p.y)), step(.02, away));
@@ -48,6 +52,7 @@ const LIGHT = `
     #if defined(FLOOR) || defined(BALL)
     return 1.;
     #else
+    if (bare > .5) return 1. - .4 * dark; // nothing there is the game's own
     if (dark <= 0. || p.y >= 0.) return 1.;
     #if LEVEL > 0 || defined(TABLE)
     float d = edge(p.xz);
@@ -167,6 +172,7 @@ const theirs = (own, from) => `${from} vec3 c; float e, A = 1., add = 0.;
 
 // The materials that every theme has.
 const SHARED = `
+  uniform sampler2D slateT; uniform vec4 slab; uniform vec2 ink; // the slate: from its middle to a place in its picture; how clearly it is written, and whether it is being turned
   vec3 surface(int m, vec3 N, vec3 v) {
     float s = sun(p, N), a = open(p);
     if (m == 0) return lit(c, N, s, a);
@@ -175,6 +181,14 @@ const SHARED = `
     if (m == 3) { float t = atan(l.x, -l.z) / 6.2832 + .5; if (e > 0.) A = e; vec3 k = S(owner.rgb); return owner.a >= 0. ? mix(k * .3, k, step(t, owner.a)) : k; }
     if (m == 4) { add = 1.; A = pow(abs(dot(N, v)), 3.5) * e; return c; }
     if (m == 5) { A = min(1., e + window(reflect(-v, N)) * .15); return c; }
+    if (m == 28) { A = e * e * (3. - 2. * e); return vec3(0.); }
+    if (m == 29) {
+      if (e > .5) return lit(c * (.7 + .5 * bumps(vec2(l.x + l.z, l.x - l.z) * .4).g), N, s, 1.);
+      vec4 b = bumps(l.xz * 1.9), t = texture(slateT, vec2(dot(l.xz, slab.xy), dot(l.xz, slab.zw)) + .5);
+      vec3 k = S(.21, .23, .24) * (.8 + .35 * bumps(l.xz * .37).r) + .02 * smoothstep(.45, .7, bumps(l.zx * .7).r); // old chalk that was wiped
+      float on = ink.x * ink.y * (1. - .24 * smoothstep(.4, .75, b.a)); // chalk lies on the grain
+      return lit(k * (1. - t.a * on) + pow(t.rgb / max(t.a, .01), vec3(2.2)) * t.a * on, N, s, 1.) * 1.05;
+    }
     if (m == 31) { // along the edge: the sides, then around the bends
       vec2 d = abs(p.xz) - (arena.xy - arena.z); float r = max(length(d), 1e-3), w = d.x > 0. && d.y > 0. ? atan(d.y, d.x) * r : d.x > 0. ? d.y : 1.5708 * d.y - d.x, k = abs(fract(w / .16) - .5) - .25, f = fwidth(w) / .16;
       A = .92; return lit(mix(c, vec3(.95), smoothstep(-f, f, k)), N, s, 1.) * 1.1;
@@ -183,7 +197,7 @@ const SHARED = `
   }`;
 
 // What is made of one material, whose number stands in for m, so that nothing of the others is left.
-export const COMMON = m => m < 8 || m === 31;
+export const COMMON = m => m < 8 || m > 27;
 export const sceneFs = (own, material) => `in vec3 p, n, l; in vec4 tint; out vec4 o; uniform vec4 owner; // colour, and the share of the time that is over or -1
   ${theirs((COMMON(material) ? SHARED : own).replace(/\bm == (\d+)\b/g, (_, k) => String(+k === material)), '')}
   void main() {
@@ -232,6 +246,14 @@ export const stainFs = own => `#define TABLE
     p = vec3(at, .002 - high).xzy; e = tint.a; float k = e * e * (3. - 2. * e);
     if (tint.r + tint.g + tint.b > 0.) { vec4 b = bumps(p.xz * .9 + .4); k = smoothstep(.3, .75, k + (b.g - .5) * .9) * smoothstep(.62 - .6 * e, .85 - .5 * e, b.a); }
     k *= much; o = vec4(done(lit(tint.rgb, n, sun(p, n), open(p))) * k, k);
+  }`;
+// Where there is no arena, the table catches the shadows of all that moves: they come on top of the painted picture.
+export const LIVE_FS = `in vec3 p, n, l; in vec2 at; uniform sampler2D floorT; out vec4 o;
+  ${LIGHT}
+  void main() {
+    vec4 t = texture(floorT, at); vec2 d = abs(p.xz) - full.xy + full.z; float far = length(max(d, 0.)) + min(max(d.x, d.y), 0.) - full.z;
+    float s = (1. - sun(p, vec3(0., 1., 0.))) * mix(.46, .34, dark) * (1. - smoothstep(.35, .7, far));
+    o = vec4(t.rgb * (1. - s), 1. - (1. - t.a) * (1. - s)) * strength;
   }`;
 export const TABLE_FS = 'in vec3 p, n, l; in vec2 at; uniform sampler2D floorT; uniform mediump float strength; out mediump vec4 o; void main() { o = texture(floorT, at) * strength; }';
 
@@ -353,7 +375,7 @@ export const MARK_VS = `layout(location=0) in vec2 corner; layout(location=1) in
     gl_Position = pv * vec4(w, 1.);
     if (curved) { vec4 q = pv * vec4(w + normalize(eye - w) * .04, 1.); gl_Position.z = q.z / q.w * gl_Position.w; } // a flat piece would sink into the curve
   }`;
-export const MARK_FS = `in vec2 c; in vec3 w; flat in vec4 color, k; uniform float time, strength; uniform vec3 arena; uniform sampler2D noiseT; out vec4 o;
+export const MARK_FS = `in vec2 c; in vec3 w; flat in vec4 color, k; uniform float time, strength, bare; uniform vec3 arena; uniform sampler2D noiseT; out vec4 o;
   float over(float a, float b, float x) { return smoothstep(a, b, x); }
   float edge(vec2 p) { vec2 d = abs(p) - (arena.xy - arena.z); return d.x > 0. && d.y > 0. ? length(d) - arena.z : max(d.x, d.y) - arena.z; }
   void main() {
@@ -371,7 +393,7 @@ export const MARK_FS = `in vec2 c; in vec3 w; flat in vec4 color, k; uniform flo
     else if (k.x < 10.5) a = 1. - over(.8, 1., d);
     else if (k.x > 11.5) { float f = fwidth(d); a = 1. - over(1. - f * 1.5, 1., d); col = mix(col, vec3(.03, .04, .09), over(.62 - f, .62 + f, d)); }
     else { a = over(.76, .8, d) * (1. - over(.95, 1., d)); a *= atan(-c.x, -c.y) / 6.2832 + .5 < t ? 1. : .25; }
-    if (k.x < 3.5) a *= step(edge(w.xz), 0.); // nothing beside the platform
+    if (k.x < 3.5 && bare < .5) a *= step(edge(w.xz), 0.); // nothing beside the platform
     a = min(a, 1.) * color.a; o = vec4(min(col, 1.) * a, a * (1. - add)) * strength;
   }`;
 

@@ -1,0 +1,27 @@
+namespace themes
+
+test "without an arena the balls lie on the table itself, and only there" {
+    for t in all() {
+        assert !t.bare || t.high == 0.0
+        assert t.bare || t.high > 0.0
+    }
+}
+
+test "a theme with one kind of clutter has it for every shape" {
+    let own = yard()
+    let one = own.thing_of(PIECE, 1)
+    for kind in PIECE_ROUND..=PIECE_CRATE {
+        assert own.thing_of(kind, 1).count() == one.count()
+    }
+    let r = real()
+    assert r.thing_of(PIECE_ROUND, 1).count() != r.thing_of(PIECE_CRATE, 1).count()
+}
+
+test "few things lie around, on every table" {
+    for (wide, long) in [(0.6f32, 0.6f32), (1.0, 1.0), (1.0, 3.0), (5.0, 5.0), (7.5, 7.5)] {
+        let .Some(a) = arena(wide, long, wide * 0.5, 0.33) else { assert false; return }
+        let n = a.scatter(shape.Scatter { seed: 21, from: 0.02, room: a.room, apart: 3.0, most: 2, round: true },
+            [shape.Kind { what: 0, reach: 0.13, leads: true }], []).len()
+        assert n >= 1 && n <= 12
+    }
+}

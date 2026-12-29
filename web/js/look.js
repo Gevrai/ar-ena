@@ -7,6 +7,7 @@ import { HEAD, EACH, SLOTS, THINGS, LOBBY, OUT, FALLING, WAITING, PROTECTED, DAS
 import { COLORS } from './skins.js';
 import { Labels } from './labels.js';
 import { Table } from './table.js';
+import { Slate } from './slate.js';
 import { Sheet, PIECE } from './gpu.js';
 import { Builder, CORNER, EFFECT } from './look-build.js';
 import * as glsl from './look-shaders.js';
@@ -17,7 +18,8 @@ export const LOOKS = { plain: 0, bomb: 1, crown: 2, it: 3, zombie: 4 };
 export const THING = 12; // numbers of one, as gm_things gives them; the last one of a goal, wall or paddle is its turn about the upright axis
 const USUAL = 'neon'; // the theme for a minigame that names none, or one that isn't there
 // Meshes that have a number of their own in look/themes/plain.blood.
-const MARKS = 64, PLACE = 80, CHALK = 81, RIDGE = 82, LAST_LOOK = 4;
+const MARKS = 64, PLACE = 80, CHALK = 81, RIDGE = 82, SLATE = 83, ROUND = 84, LONG = 85, CRATE = 86, LAST_LOOK = 4;
+const BARE = 36, SCORE = 37; // numbers of a theme: no arena, the slate with the score
 const EXPECTED = [KINDS.hill, PLACE, KINDS.line, MARKS, MARKS + 1, MARKS + 2, MARKS + 3, MARKS + 4];
 const EYES = 8, NEXT = 3, CONTESTED = 2, HELD = 1;
 
@@ -86,7 +88,7 @@ const beyond = (x, z, hx, hz, c) => { const a = Math.abs(x) - hx + c, b = Math.a
 const FLOOR = 8, STAIN = 30; // materials: the floor's, a theme's first own one; what is painted onto the table
 const PROGRAMS = { // corners, dots, whether a theme's, more
   scene: [glsl.SCENE_VS, glsl.sceneFs, true], floor: [glsl.PAINTED_VS, glsl.floorFs, true], paint: [glsl.COVER_VS, glsl.paintFs, true], tablePaint: [glsl.COVER_VS, glsl.tablePaintFs, true], stain: [glsl.STAIN_VS, glsl.stainFs, true],
-  table: [glsl.PAINTED_VS, glsl.TABLE_FS], ball: [glsl.BALL_VS, glsl.BALL_FS], blade: [glsl.BALL_VS, glsl.BALL_FS, false, '\n#define BLADES'], mirror: [glsl.BALL_VS, glsl.BALL_FS, false, '\n#define MIRROR'], mirrorBlade: [glsl.BALL_VS, glsl.BALL_FS, false, '\n#define MIRROR\n#define BLADES'], mark: [glsl.MARK_VS, glsl.MARK_FS],
+  table: [glsl.PAINTED_VS, glsl.TABLE_FS], live: [glsl.PAINTED_VS, glsl.LIVE_FS], ball: [glsl.BALL_VS, glsl.BALL_FS], blade: [glsl.BALL_VS, glsl.BALL_FS, false, '\n#define BLADES'], mirror: [glsl.BALL_VS, glsl.BALL_FS, false, '\n#define MIRROR'], mirrorBlade: [glsl.BALL_VS, glsl.BALL_FS, false, '\n#define MIRROR\n#define BLADES'], mark: [glsl.MARK_VS, glsl.MARK_FS],
   wall: [glsl.WALL_VS, glsl.WALL_FS], shade: [glsl.SHADOW_VS, glsl.SHADOW_FS], shadeBall: [glsl.SHADOW_BALL_VS, glsl.SHADOW_FS] };
 
 export class Look {
@@ -105,7 +107,7 @@ export class Look {
     this.table = new Table();
     this.table.floor = (x, z) => this.ground(x, z, 9);
     ({ names: this.names, colors: this.colors, patterns: this.patterns } = this.table);
-    this.wall = this.strip();
+    this.wall = this.strip(); this.slate = new Slate(gl);
     this.mark = this.mark.bind(this);
     this.clearance = Infinity; // how far this phone is outside the throwing line; below 0 it is too close
     this.painted = false; this.onmarbles = () => {}; // all kinds of marble are painted
@@ -153,7 +155,7 @@ export class Look {
     const color = COLORS[this.colors[e.slot]] || WHITE;
     if (e.kind === DASH) this.dashing[e.slot] = now + 260;
     if (e.kind === HIT) { this.hit[e.slot] = this.hit[e.other] = now + 140; this.flashes.push({ x: e.x, y: e.y, z: e.z, t: now, size: 0.18 + 0.4 * e.strength, color: WHITE, kind: 5 }); }
-    if (e.kind === FALL) this.flashes.push({ x: e.x, y: 0, z: e.z, t: now, size: 0.5, color, kind: 5 });
+    if (e.kind === FALL) this.flashes.push(this.bare ? { x: e.x, y: 0.05, z: e.z, t: now, size: 0.3, color: WHITE, dim: 0.5, kind: 7 } : { x: e.x, y: 0, z: e.z, t: now, size: 0.5, color, kind: 5 });
     if (e.kind === LAND) this.flashes.push({ x: e.x, y: this.ground(e.x, e.z, e.y) + 0.01, z: e.z, t: now, size: 0.2 + 0.25 * e.strength, color, dim: 0.5 + 0.5 * e.strength, kind: 1 });
     if (e.kind === BACK) this.flashes.push({ x: e.x, y: 0.01, z: e.z, t: now, size: 0.4, color, kind: 1 });
   }
@@ -207,7 +209,7 @@ export class Look {
     gl.vertexAttribPointer(0, 4, gl.SHORT, true, CORNER, 0); gl.vertexAttribPointer(1, 4, gl.SHORT, true, CORNER, 8);
     gl.vertexAttribPointer(2, 3, gl.BYTE, true, CORNER, 16); gl.vertexAttribIPointer(3, 1, gl.UNSIGNED_BYTE, CORNER, 19); gl.vertexAttribPointer(4, 4, gl.UNSIGNED_BYTE, true, CORNER, 20);
     gl.bindVertexArray(null);
-    return { vao, corners, indices, table: (m.table.find(([k]) => k !== STAIN) || [0, 0, 0]).slice(1), stains: (m.table.find(([k]) => k === STAIN) || [0, 0, 0]).slice(1), whole: [m.parts[0], m.parts[1]], solid: m.solid, clear: m.clear, effects: m.effects };
+    return { vao, corners, indices, table: (m.table.find(([k]) => k !== STAIN) || [0, 0, 0]).slice(1), stains: (m.table.find(([k]) => k === STAIN) || [0, 0, 0]).slice(1), whole: [m.parts[0], m.parts[1]], solid: m.solid, real: m.solid.filter(([k]) => k !== FLOOR), clear: m.clear, effects: m.effects };
   }
   dropMesh(m) { const gl = this.gl; gl.deleteVertexArray(m.vao); gl.deleteBuffer(m.corners); gl.deleteBuffer(m.indices); }
 
@@ -279,6 +281,7 @@ export class Look {
   programsOf(o, level) {
     const need = [['paint', level, o.theme], ['tablePaint', level, o.theme], ['stain', level, o.theme], ['table'], ['ball', level], ['blade', level]];
     if (level) need.push(['shade'], ['shadeBall']);
+    if (level && o.theme.about.numbers[BARE]) need.push(['live', level]);
     if (level === 2 && o.theme.about.numbers[1] > 0) need.push(['mirror', 2], ['mirrorBlade', 2]);
     const all = [o.arena, ...Object.values(o.things)].flatMap(m => (m ? [...m.solid, ...m.clear] : [])).map(([material]) => this.made(o, material, level));
     for (const p of [...need.map(a => this.program(...a)), ...all].filter(p => !p.u)) if (!p.ready(this.parallel) || !this.parallel) return false;
@@ -304,7 +307,7 @@ export class Look {
     if (!n) { this.expect(); return; }
     if (!n.arena || !n.theme.about) return;
     n.tile = this.picture(found.number, n.detail);
-    const programs = this.programsOf(n, n.level), things = [KINDS.boards, ...this.standing.map(t => t.kind)].filter(kind => !this.thing(n, kind));
+    const programs = this.programsOf(n, n.level), things = [KINDS.boards, ...(n.theme.about.numbers[SCORE] ? [SLATE] : []), ...this.standing.map(t => t.form || t.kind)].filter(kind => !this.thing(n, kind));
     n.whole = programs && !!this.picture(0, n.detail) && !!n.tile && !things.length; // now draw() paints its pictures and tries everything once
     if (!n.whole || !n.floor.seen || !n.table.seen || (this.now && !n.tried)) return; // the first theme is awaited: nothing to try beside it
     if (this.now) this.release(this.now);
@@ -425,11 +428,12 @@ export class Look {
   // The marks below a ball: its shadow, the own one's ring, where it will land. Returns their height, or null beside the arena.
   below(x, y, z, r, color, own, pattern) {
     const [hx, hz, c] = this.values.arena;
-    if (beyond(x, z, hx, hz, c) >= r || y <= 0) return null;
+    if ((!this.bare && beyond(x, z, hx, hz, c) >= r) || y <= 0) return null;
     // The shadow stays below and shrinks a little: its distance tells the height.
     const floor = this.ground(x, z, y), high = Math.max(0, y - r - floor), low = 1 / (1 + 1.4 * high), Y = floor + 0.006;
     this.mark(x, Y, z, r * 1.5 * low, INK, 0.72 * low, 0);
     const { sunDir: sun, 'kinds[0]': kinds } = this.values;
+    if (this.bare && sun && !this.now.level && high < 0.8) { const far = (y - floor) / sun[1]; this.mark(x - sun[0] * far, Y, z - sun[2] * far, r * 1.3, INK, 0.5, 0); } // without a shadow map
     if (sun && high < 0.5 && kinds[pattern * 16 + 3]) { const far = (y - floor) / sun[1]; this.mark(x - sun[0] * far, Y + 0.001, z - sun[2] * far, r * 0.95, color, 0.75 * low, 0); } // glass gathers the sun in its own shadow
     if (own) { this.mark(x, Y + 0.002, z, r * 1.95 * low, INK, 0.55, 1, 0.72); this.mark(x, Y + 0.004, z, r * 1.86 * low, WHITE, 1, 1, 0.8); } else if (high > 0.04) this.mark(x, Y + 0.002, z, r * 1.35 * low, color, 0.8, 1, 0.8);
     // Dropping from the sky: a ring closes in on the place where it will land.
@@ -442,17 +446,19 @@ export class Look {
     labels.begin(table.names, table.colors, table.badges);
     this.values.arena = [g[4], g[8] || 1, g[8] ? g[9] : g[4]];
     this.balls.n = this.bladed.n = this.marks.n = 0; this.fading = false;
+    // On a real table nothing falls: who is over the edge rolls on and fades.
+    const lies = (y, r) => (this.bare ? Math.max(y, r) : y);
     for (let i = 0; i < SLOTS; i++) {
       const s = HEAD + i * EACH, state = g[s + 3];
       if (!g[s] || state === OUT || state === WAITING) continue;
-      const x = g[s + 4], y = g[s + 5], z = g[s + 6], color = COLORS[this.colors[i]], own = i === me;
-      const seen = state === FALLING ? Math.min(1, Math.max(0, 1 + (y + 0.25) / 1.5)) : 1; // fades with the depth: the real table can't hide it
+      const x = g[s + 4], y = lies(g[s + 5], r), z = g[s + 6], color = COLORS[this.colors[i]], own = i === me;
+      const seen = state === FALLING ? Math.min(1, Math.max(0, 1 + (g[s + 5] + 0.25) / 1.5)) : 1; // fades with the depth: the real table can't hide it
       const left = this.guard[i] = state === PROTECTED ? Math.max(this.guard[i], g[s + 15]) : 0;
       if (!seen) continue;
       this.putBall(x, y, z, r, g, s + 10, color, this.patterns[i], seen, own ? 1 : 0, this.hit[i] > now ? 0.6 : 0, left ? 1 : 0);
       // The name stands above the own ball's arrow, and above what a ball carries.
       const load = this.carried[i];
-      labels.add(i, i, x, y, z, r, state === FALLING ? Math.min(1, Math.max(0, 1 + y)) : 1, Math.max(own ? r * 3.4 : 0, load) + (own && load ? r * 0.7 : 0));
+      labels.add(i, i, x, y, z, r, state === FALLING ? Math.min(1, Math.max(0, 1 + g[s + 5])) : 1, Math.max(own ? r * 3.4 : 0, load) + (own && load ? r * 0.7 : 0));
       const Y = this.below(x, y, z, r, color, own, this.patterns[i]);
       if (Y !== null) {
         if (left) this.mark(x, Y + 0.004, z, r * 2.5, STEEL, 0.9, 2, g[s + 15] / left);
@@ -466,8 +472,9 @@ export class Look {
       const seen = y => Math.min(1, Math.max(0, 1 + (y + 0.25) / 1.5)), own = b.slot >= 0 && b.slot === me, color = b.color || (b.slot >= 0 ? COLORS[this.colors[b.slot]] : IVORY);
       if (!seen(b.y)) continue;
       const pattern = b.slot >= 0 ? this.patterns[b.slot] : b.kind ?? PLAIN;
-      this.putBall(b.x, b.y, b.z, b.r, b.q, 0, color, pattern, seen(b.y), own ? 1 : 0, 0, 0);
-      this.below(b.x, b.y, b.z, b.r, color, own, pattern);
+      const y = lies(b.y, b.r);
+      this.putBall(b.x, y, b.z, b.r, b.q, 0, color, pattern, seen(b.y), own ? 1 : 0, 0, 0);
+      this.below(b.x, y, b.z, b.r, color, own, pattern);
     }
     // Who plays with a paddle has their name and lives there, and the arrow over the own one.
     for (const t of this.standing) if (t.kind === KINDS.paddle && t.slot >= 0) {
@@ -540,7 +547,7 @@ export class Look {
 
   // Sorts what gm_things gives (THING numbers for each of n) into balls and meshes. walls: 0 to 1, how far the lobby's
   // wall is up; where the core puts boards, these are the wall.
-  arrange(things, n, walls, g, now) {
+  arrange(things, n, walls, g, now, wide, tag, turned) {
     this.carried.fill(0);
     const list = this.standing = [], loose = this.loose = [], { numbers } = this.now ? this.now.theme.about : { numbers: null }, box = this.values.arena, r = g[5];
     const glow = numbers ? [numbers[33], numbers[34], numbers[35]] : WHITE;
@@ -573,7 +580,9 @@ export class Look {
       const c = kind === KINDS.hill && state === CONTESTED ? (now % 300 < 150 ? WHITE : [1, 0.2, 0.15]) : kind === KINDS.hill && state !== HELD ? glow.map(v => 0.4 + 0.6 * v) : color;
       list.push({ ...t, kind: next ? PLACE : t.kind, owner: [...c, share] });
     }
-    list.forEach(t => { const m = this.now && this.thing(this.now, t.kind); t.mesh = m && m.solid.concat(m.clear).every(([k]) => this.made(this.now, k).ready(this.parallel)) ? m : null; });
+    for (const t of list) if (t.kind === KINDS.piece) { const least = Math.min(t.hx, t.hz); t.form = t.corner < least * 0.7 ? CRATE : Math.max(t.hx, t.hz) > least * 1.05 ? LONG : ROUND; }
+    if (numbers && numbers[SCORE] && !list.some(t => t.dome)) list.push(this.slate.thing(SLATE, tag, 2 * wide * this.metres, this.metres, turned));
+    list.forEach(t => { const m = this.now && this.thing(this.now, t.form || t.kind); t.mesh = m && m.solid.concat(m.clear).every(([k]) => this.made(this.now, k).ready(this.parallel)) ? m : null; });
   }
 
   // Puts a mark on its owner's ball, or on the ground at its place. False: its owner has no ball to be seen.
@@ -651,13 +660,13 @@ export class Look {
   // it), dark (0 bright room, 1 dark), scores (17 numbers in place of the lives beside the names, or null), phones (as
   // gm_phones, or null), page (the minigame's module), hand (a ball to throw as
   // CoreGame.hand gives it, with shake from 1 to 0, or null),
-  // port (the viewport, which is asked for otherwise: slow in Safari), still (nobody walks here: no wall on the line) }
+  // tag (the tracker's size in metres; without it the printed card's), port (the viewport, which is asked for otherwise: slow in Safari), still (nobody walks here: no wall on the line) }
   draw(proj, view, strength, metres, g, me, now, aim, more = {}) {
     const gl = this.gl, V = this.values;
     if (gl.isContextLost()) return;
     this.calls = this.triangles = 0;
     const hz = g[8] || 1, corner = g[8] ? g[9] : g[4], room = Math.round(Math.min(0.5, Math.max(0.08, this.room / metres)) * 50) / 50;
-    const [,, ...sides] = more.arena || [0, 0, g[4], hz, corner], [wide, long, bend] = sides.map(v => Math.round(v * 1000) / 1000);
+    const [, turned, ...sides] = more.arena || [0, 0, g[4], hz, corner], [wide, long, bend] = sides.map(v => Math.round(v * 1000) / 1000);
     this.shape = { wide, long, corner: bend, room };
     this.measure(now, g[1] === LOBBY || g[1] === OVER); this.remember();
     const target = gl.getParameter(gl.FRAMEBUFFER_BINDING), port = more.port || gl.getParameter(gl.VIEWPORT), table = this.table.fill(g, me, now, aim, more);
@@ -671,18 +680,19 @@ export class Look {
     this.dark = this.dark === null ? wish : this.dark + (wish - this.dark) * 0.08;
     // The game's unit and the platform's top become part of the view.
     const v = mul(view, new Float32Array([metres, 0, 0, 0, 0, metres, 0, 0, 0, 0, metres, 0, 0, H * metres, 0, 1]));
-    V.pv = mul(proj, v); V.strength = strength; V.time = now / 1000 % 3600; V.dark = this.dark; V.high = H; V.arena = [g[4], hz, corner]; V.hot = NO_HOT;
+    V.pv = mul(proj, v); V.strength = strength; V.time = now / 1000 % 3600; V.dark = this.dark; V.high = H; V.arena = [g[4], hz, corner]; V.hot = NO_HOT; V.bare = k ? k[BARE] : 0; this.bare = V.bare > 0;
     V.eye = [0, 1, 2].map(i => -(v[i * 4] * v[12] + v[i * 4 + 1] * v[13] + v[i * 4 + 2] * v[14]) / (metres * metres));
     table.eye = V.eye;
     V.cm = 0.01 / metres; V.dots = metres * proj[5] * port[3] / 2; V.proj = proj; this.metres = metres; this.radius = g[4]; this.phones = table.phones;
     V.right = [view[0], view[4], view[8]]; V.up = [view[1], view[5], view[9]];
     V.noiseT = this.pictureOf['0:' + (N ? N.detail : 0)] || this.white; V.tileT = N && N.tile;
-    this.arrange(more.things || g.subarray(THINGS + 1), more.n ?? g[THINGS], this.high, g, now);
+    this.arrange(more.things || g.subarray(THINGS + 1), more.n ?? g[THINGS], this.high, g, now, wide, more.tag, !!turned);
     const dome = this.standing.find(t => t.dome > 0);
     V.dome = dome ? dome.dome : 0; V.ridge = dome && dome.ridge || 0;
     this.fill(g, me, now, aim, table, more);
     this.upload(this.balls); if (this.bladed.n) this.upload(this.bladed); this.upload(this.marks);
-    const hill = this.standing.find(t => t.kind === KINDS.hill);
+    const hill = this.standing.find(t => t.kind === KINDS.hill), slate = this.standing.find(t => t.kind === SLATE);
+    if (slate) { Object.assign(V, this.slate.write(slate, V.right, table, this.standing, this.loose, now, !more.scores)); V.ink = [k[SCORE], this.slate.ink]; }
     if (hill) V.hot = [hill.x, hill.z, Math.min(hill.hx, hill.hz), Math.min(1, hill.hy * 20)];
     const ground = { x: 0, y: 0, z: 0, hx: g[4], hy: 0, hz, corner, turn: 0, grow: 1, owner: [1, 1, 1, -1] }, solid = this.standing.filter(t => t.mesh);
     if (this.next && this.next.whole) this.paint(this.next, N ? BESIDE : AT_ONCE);
@@ -695,7 +705,7 @@ export class Look {
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     if (N && this.next && this.next.whole) this.rehearse(this.next);
     const ball = ['ball', 'blade'].map(what => this.program(what, N ? N.level : 0)), mark = this.program('mark');
-    const mostly = ball.every(p => p.ready(this.parallel)) && mark.ready(this.parallel), clear = strength < 1, arena = N && { ...ground, mesh: N.arena, closed: true };
+    const mostly = ball.every(p => p.ready(this.parallel)) && mark.ready(this.parallel), clear = strength < 1, arena = N && { ...ground, mesh: this.bare && !more.still ? { ...N.arena, solid: N.arena.real } : N.arena, closed: true }; // on a real table no other one is drawn
     // What is solid needs no blending, and hides what is drawn later: so what is near comes first, then the arena, then the
     // table. Only a ball that fades away while it falls needs what lies behind it.
     const balls = () => { if (mostly) { gl.enable(gl.BLEND); gl.enable(gl.CULL_FACE); this.marbled(ball, own); } };
@@ -710,7 +720,7 @@ export class Look {
       pieces(solid); balls();
     } else all();
     gl.enable(gl.BLEND); gl.disable(gl.CULL_FACE);
-    if (N) { gl.depthMask(false); const t = this.program('table'); this.use(t, this.sheet(N.table)); this.part(t, N.arena, ground, N.arena.table); }
+    if (N) { gl.depthMask(false); const t = this.bare && N.level ? this.program('live', N.level) : this.program('table'); this.use(t, this.sheet(N.table)); this.part(t, N.arena, ground, N.arena.table); }
     gl.depthMask(false);
     if (mostly) { this.use(mark); this.copies(this.marks); }
     if (N) this.pieces(N, [arena, ...solid], 'clear');
@@ -727,18 +737,21 @@ export class Look {
   paint(o, pieces) {
     const V = this.values, [hx, hz, corner] = V.arena, { detail, level, theme, floor, table } = o, noiseT = this.pictureOf['0:' + detail], { wide: half, long } = this.shape, { shader, numbers } = theme.about;
     if (!o.arena) return;
-    const step = v => Math.round(v / STEP), shape = [hx, hz, corner].map(step).join(), was = [hx, 0, hz, Math.min(corner, hx, hz)], high = wide => Math.min(LONGEST, Math.round(wide * long / half / PIECE) * PIECE);
-    floor.want(shape, FLOORS[detail], high(FLOORS[detail]), { was, ext: [hx + 0.01, hz + 0.01], arena: V.arena });
+    const step = v => Math.round(v / STEP), shape = [hx, hz, corner].map(step).join(), was = [hx, 0, hz, Math.min(corner, hx, hz)], bare = numbers[BARE], high = wide => Math.min(LONGEST, Math.round(wide * long / half / PIECE) * PIECE);
+    // Without an arena nothing of them goes with the edge: painted once, for the full size.
+    const from = o.made, whole = [from.wide, from.long, from.corner, from.room], key = bare ? whole.join() : shape;
+    floor.want(key, FLOORS[detail], high(FLOORS[detail]), { was, ext: bare ? [whole[0] + whole[3] + 0.01, whole[1] + whole[3] + 0.01] : [hx + 0.01, hz + 0.01], arena: bare ? whole.slice(0, 3) : V.arena });
     if (floor.open) { const p = this.program('paint', level, theme); floor.paint(pieces, () => this.cover(p, { ...floor.back.values, size: [floor.back.w, floor.back.h], tileT: o.tile, noiseT })); }
-    const stay = this.standing.filter(t => STAYS.includes(t.kind) && o.things[t.kind]).map(t => ({ ...t, mesh: o.things[t.kind] }));
+    const stay = bare ? [] : this.standing.filter(t => STAYS.includes(t.kind) && o.things[t.kind]).map(t => ({ ...t, mesh: o.things[t.kind] }));
     if (o.drifts === undefined) o.drifts = /\btime\b/.test(shader.slice(shader.indexOf('vec3 spill')));
-    const from = o.made, full = [from.wide, from.long, from.corner, from.room], other = [shape, level, full, Math.round(V.dark * 40), o.drifts && level ? Math.floor(V.time * 10) : 0, ...stay.map(t => [t.kind, t.x, t.y, t.z, t.hx, t.hy, t.hz, t.turn].map(v => Math.round(v * 50)))].join();
+    const other = [key, level, whole, Math.round(V.dark * 40), o.drifts && level ? Math.floor(V.time * 10) : 0, ...stay.map(t => [t.kind, t.x, t.y, t.z, t.hx, t.hy, t.hz, t.turn].map(v => Math.round(v * 50)))].join();
     const wide = TABLES[detail], reach = v => v + REACH[detail];
-    table.want(other, wide, Math.min(LONGEST, Math.round(wide * reach(long) / reach(half) / PIECE) * PIECE), { was, ext: [reach(hx), reach(hz)], arena: V.arena, full, dark: V.dark, time: V.time, stay });
+    table.want(other, wide, Math.min(LONGEST, Math.round(wide * reach(long) / reach(half) / PIECE) * PIECE), { was, ext: bare ? [reach(whole[0]), reach(whole[1])] : [reach(hx), reach(hz)], arena: bare ? whole.slice(0, 3) : V.arena, bare, full: whole, dark: V.dark, time: V.time, stay });
     if (!table.open) return;
     const { values, w, h } = table.back, [x, z, c] = values.arena;
     this.lights(numbers);
-    if (level) this.shadows(SHADOWS[level], o.arena, { x: 0, y: 0, z: 0, hx: x, hy: 0, hz: z, corner: c, turn: 0, grow: 1 }, values.stay, false);
+    if (bare && level) V.shadowT = this.shadow(SHADOWS[level]).t; // unused there, but the shader wants one
+    if (level && !bare) this.shadows(SHADOWS[level], o.arena, { x: 0, y: 0, z: 0, hx: x, hy: 0, hz: z, corner: c, turn: 0, grow: 1 }, values.stay, false);
     const { gl } = this, p = this.program('tablePaint', level, theme), q = this.program('stain', level, theme), own = { ...values, size: [w, h], high: numbers[0], tileT: o.tile, noiseT };
     const ground = { x: 0, y: 0, z: 0, hx: x, hy: 0, hz: z, corner: c, turn: 0, grow: 1 };
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);

@@ -2,7 +2,7 @@
 // runs here. All settings can stand in the address: look.html#theme=ice&long=2&things=goals&dark=1&still=3 (still: the
 // moment in seconds at which it stops, for pictures; also yaw, pitch, dist).
 import { Look, KINDS, LOOKS, THING } from './look.js';
-import { HEAD, EACH, SIZE, SLOTS, LOBBY, PLAY, PLAYING } from './game.js';
+import { HEAD, EACH, SIZE, SLOTS, LOBBY, PLAY, PLAYING, FALLING } from './game.js';
 import { mul } from './mat.js';
 
 const $ = id => document.getElementById(id), form = $('f').elements, args = new URLSearchParams(location.hash.slice(1));
@@ -37,8 +37,10 @@ const step = (t, dt) => {
   for (let i = 0; i < n; i++) {
     const o = HEAD + i * EACH, [x, z] = at(i, t, hx, hz), [X, Z] = at(i, t - dt, hx, hz);
     roll(turn[i], x - X, z - Z, r);
-    g[o] = 1; g[o + 2] = 3; g[o + 3] = PLAYING; g[o + 4] = x; g[o + 5] = r + (i === 3 ? Math.max(0, Math.sin(t * 3)) * 0.35 : 0); g[o + 6] = z; g.set(turn[i], o + 10); g[o + 14] = 1;
+    g[o] = 1; g[o + 2] = 3 - i % 4; g[o + 3] = PLAYING; g[o + 4] = x; g[o + 5] = r + (i === 3 ? Math.max(0, Math.sin(t * 3)) * 0.35 : 0); g[o + 6] = z; g.set(turn[i], o + 10); g[o + 14] = 1;
+    if (i === 1 && args.has('out')) { g[o + 3] = FALLING; g[o + 4] = (wide - s) * 0.45; g[o + 5] = -1 * args.get('out'); g[o + 6] = g[8] + 0.12; } // one that is over the edge, so far below it
   }
+  g[12] = +(args.get('time') || 0);
 };
 const box = new Float32Array(THING * 48);
 const things = t => {
@@ -62,6 +64,9 @@ const things = t => {
   if (what === 'dome') { list.push([KINDS.dome, 0, 0, 0.125, 0, wide, 0.125, long, -1, 0, g[9]]); for (let s = HEAD; s < SIZE; s += EACH) if (g[s]) g[s + 5] = r + look.ground(g[s + 4], g[s + 6], 9); }
   if (what === 'walls') list.push([KINDS.wall, 0, -0.3, 0.06, 0.2, 0.3, 0.06, 0.04, -1, 0, 0.02, 0.5], [KINDS.wall, 0, 0.4, 0.06, -0.3, 0.04, 0.06, 0.3, -1, 0, 0.02, 0]);
   if (what === 'unknown') list.push([30, 0, 0.1, 0.1, 0, 0.3, 0.1, 0.15, -1, 0, 0.06, 0.4]);
+  // For the tests of a theme: the marbles of Ringer in the middle, and clutter of all three shapes.
+  if (what === 'cross') for (let i = 0; i < 13; i++) { const far = Math.ceil(i / 4) * 0.17, a = i % 4 * Math.PI / 2; list.push([KINDS.loose, 0, Math.sin(a) * far, 0.06, Math.cos(a) * far, 0.06, 0.06, 0.06, -1, 0, 0.06, 50 + i]); }
+  if (what === 'clutter') [[-0.5, 0.35, 0.1, 0.1, 0.1], [0.5, 0.3, 0.15, 0.085, 0.085], [0.42, -0.5, 0.09, 0.14, 0.03], [-0.45, -0.5, 0.13, 0.1, 0.035]].forEach(([x, z, hx, hz, c]) => list.push([KINDS.piece, 0, x * wide, 0.075, z * long, hx, 0.075, hz, -1, 0, c]));
   if (what in LOOKS) { const s = HEAD + EACH; mark(LOOKS[what], 1, g[s + 4], g[s + 5] + 1.6 * r, g[s + 6], r); mark(LOOKS[what], -1, 0.45, 0.4 * r, 0.6, r); }
   if (what === 'coins') for (let i = 0; i < 8; i++) list.push([KINDS.mark, 0, Math.sin(i * 0.785) * 0.7, 0.01, Math.cos(i * 0.785) * 0.7, 0.07, 0.01, 0.07, -1, 0, 0.07]);
   box.fill(0);
@@ -76,6 +81,7 @@ const inHand = (view, low, half, power) => {
   return { x, y, z, r, power, falls: args.has('falls'), dots: new Float32Array(Array.from({ length: 12 }, (_, i) => [x - view[2] * 1.8 * r * (i + 1), y + (1.2 - 0.06 * i) * r * (i + 1), z - view[10] * 1.8 * r * (i + 1)]).flat()) };
 };
 
+const points = Float32Array.from({ length: SLOTS + 1 }, (_, i) => (i * 7 + 3) % 23);
 const phones = new Float32Array(SLOTS * 6);
 phones.set([0.5, 0.8, -1.6, 0, -0.4, 0.9], 3 * 6);
 const draw = (now, t) => {
@@ -89,18 +95,20 @@ const draw = (now, t) => {
   const theme = value('theme'), level = value('level');
   if (theme) look.theme(theme);
   if (level) { look.level = +level; look.fixed = true; } else if (!args.get('level')) look.fixed = false;
-  look.draw(proj, view, value('strength'), half, g, 0, now, args.has('aim') ? [0.6, -0.8] : null, { things: box, n: things(t), arena: [12, 0, value('wide'), long, Math.min(value('wide'), value('corner'))], walls: value('walls'), dark: value('dark'), phones: args.has('phones') ? phones : null, hand: args.has('hand') ? inHand(view, tanY, half, +args.get('hand')) : null });
+  look.draw(proj, view, value('strength'), half, g, 0, now, args.has('aim') ? [0.6, -0.8] : null, { things: box, n: things(t), still: args.has('flat'), tag: +(args.get('tag') || 0) / 1000, scores: args.has('scores') ? points : null, arena: [12, 0, value('wide'), long, Math.min(value('wide'), value('corner'))], walls: value('walls'), dark: value('dark'), phones: args.has('phones') ? phones : null, hand: args.has('hand') ? inHand(view, tanY, half, +args.get('hand')) : null });
   if (wood) lay(proj, view);
   document.body.classList.toggle('dark', value('dark') > 0.5); document.body.classList.toggle('white', ['wood', 'garden'].includes(theme));
 };
 
 // `table=1`: a computed wooden table lies under the picture, with the same camera, to see how an arena sits on a real one.
+// `table=2`: a white cloth with a pattern.
 const wood = args.has('table') && document.createElement('canvas');
 if (wood) {
   const n = wood.width = wood.height = 1024, c = wood.getContext('2d'), px = c.createImageData(n, n), odd = (x, y) => { const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return v - Math.floor(v); };
   const noise = (x, y) => { const i = Math.floor(x), j = Math.floor(y), s = v => v * v * (3 - 2 * v), u = s(x - i), v = s(y - j); return (odd(i, j) * (1 - u) + odd(i + 1, j) * u) * (1 - v) + (odd(i, j + 1) * (1 - u) + odd(i + 1, j + 1) * u) * v; };
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
     const row = Math.floor(y / 171), own = odd(row, 7), ring = noise(x / 260 + row * 9, y / 26), fine = noise(x / 40, y / 1.6 + row), k = (0.8 + 0.18 * own + 0.2 * Math.sin((ring * 5 + y / 60) * 6.28) * 0.35 + 0.16 * (fine - 0.5) + 0.12 * (noise(x / 300, y / 200) - 0.5)) * (y % 171 < 2 ? 0.55 : 1);
+    if (args.get('table') === '2') { const a = x % 128 < 40, b = y % 128 < 40, w = 0.95 + 0.05 * noise(x / 2, y / 2); px.data.set([(a && b ? 40 : a || b ? 130 : 240) * w, (a && b ? 80 : a || b ? 165 : 238) * w, (a && b ? 140 : a || b ? 205 : 232) * w, 255], (y * n + x) * 4); continue; }
     px.data.set([176 * k, 128 * k, 84 * k, 255], (y * n + x) * 4);
   }
   c.putImageData(px, 0, 0);

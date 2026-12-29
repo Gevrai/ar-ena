@@ -57,6 +57,7 @@ const core = async () => {
 const shapes = await core();
 check('the core shrinks its platform here', shapes.every(s => s.boxes[3].hx < s.boxes[0].hx), JSON.stringify(shapes[0]));
 for (const t of process.argv.includes('--drawn') ? [] : themes) {
+  const bare = models.about(t.number).numbers[36] > 0; // no platform: what lies around may be as high above the table as elsewhere
   let off = 0, holes = 0, bad = 0, high = 0, wide = 0, corners = 0, all = 0, room = 0;
   for (const detail of [0, 1, 2]) for (const { wide: half, long, corner, boxes } of shapes) for (const free of [0.08, 0.27]) {
     const m = models.arena(t.number, half, long, corner, detail, free);
@@ -92,10 +93,10 @@ for (const t of process.argv.includes('--drawn') ? [] : themes) {
   }
   check(`${t.key}: the edge is the core's, within a millimetre at 30 cm (${(off * 150).toFixed(2)} mm)`, off < 1 / 150);
   check(`${t.key}: no holes, no triangle turned around`, !holes && !bad, `${holes} holes, ${bad} wrong`);
-  check(`${t.key}: decoration is low (${high.toFixed(3)}) and inside the free table`, high <= LOW && room < 1e-3, `${high} ${room}`);
+  check(`${t.key}: decoration is low (${high.toFixed(3)}) and inside the free table`, high <= LOW + (bare ? 0.16 : 0) && room < 1e-3, `${high} ${room}`);
   check(`${t.key}: at most ${corners} corners, ${all} triangles`, corners < 30000 && all < 30000);
   let things = 0;
-  for (const kind of [1, 3, 5, 6, 7, 8, 9, 10, 11, 30, 64, 65, 66, 67, 68, 69, 80, 81, 82]) for (const detail of [0, 1, 2]) for (const box of [{ hx: 0.3, hy: 0.1, hz: 0.3, c: 0.3 }, { hx: 0.5, hy: 0.05, hz: 0.1, c: 0.02 }]) { const m = models.thing(t.number, kind, detail); things += wrong(m, place(m, box), box.c < 0.2); }
+  for (const kind of [1, 3, 5, 6, 7, 8, 9, 10, 11, 30, 64, 65, 66, 67, 68, 69, 80, 81, 82, 83, 84, 85, 86]) for (const detail of [0, 1, 2]) for (const box of [{ hx: 0.3, hy: 0.1, hz: 0.3, c: 0.3 }, { hx: 0.5, hy: 0.05, hz: 0.1, c: 0.02 }]) { const m = models.thing(t.number, kind, detail); things += wrong(m, place(m, box), box.c < 0.2); }
   check(`${t.key}: every kind of thing, known or not`, things === 0, `${things} wrong`);
 }
 {
@@ -110,6 +111,13 @@ for (const t of process.argv.includes('--drawn') ? [] : themes) {
   const { names, numbers } = models.marbles(), x = models.x, p = x.blood_alloc(256, 16) >>> 0;
   check('16 kinds of marble with names and numbers', names.length === 16 && new Set(names).size === 16 && numbers.length === 256 && numbers.every(Number.isFinite), names.join());
   check('junk marbles give nothing', !x.lk_marble_name(16, p, 64) && !x.lk_marble_numbers(99, p, 64) && !x.lk_marble_numbers(1, p, 15) && !x.lk_marble(16, 8, p, 256) && !x.lk_marble(1, 128, p, 256) && !x.lk_marble(1, 4, p, 256) && x.lk_marble(1, 8, p, 256) === 8);
+}
+
+{
+  const { sizeOf, covered, grid } = await import('../js/slate.js'), bad = [];
+  for (const tag of [undefined, 0.02, 0.0405, 0.041, 0.045, 0.052, 0.12, 0.2]) for (let cm = 12; cm <= 150; cm += 6) { const [x, z] = sizeOf(tag, cm / 100), [a, b] = covered(tag); if (!(2 * x >= a + 0.009 && 2 * z >= b + 0.009)) bad.push([tag, cm]); }
+  check('the slate covers the tracker card or the phone, on every arena', !bad.length && covered(0.041)[0] >= 0.085 && covered(0.041)[1] >= 0.055, JSON.stringify(bad));
+  check('a field for each of 16 players', Array.from({ length: 16 }, (_, i) => i + 1).every(n => [[150, 73], [70, 95], [43, 90]].every(([w, h]) => { const { c, rows, size } = grid(n, w, h); return c * rows >= n && size * rows <= h + 1e-6 && size * c * 1.2 <= w + 1e-6; })));
 }
 
 if (!process.argv.includes('--models')) {
