@@ -6,11 +6,13 @@ import { Scene } from './scene.js';
 import { GameScreen } from './play.js';
 import { FlatView } from './flat.js';
 import { Stats, Recorder } from './stats.js';
-import { askMotion, listenMotion, screenAngle } from './motion.js';
+import { askMotion, isIOS, listenMotion, screenAngle } from './motion.js';
 import { Sizer } from './sizer.js';
 import { median } from './mat.js';
 import { HOLD, server } from './link.js';
-import { Meeting } from './meet.js';
+import { Meeting, NOT_FOUND } from './meet.js';
+import { arSession, atHome, measured } from './edges.js';
+import { settled, news, running as codeRunning } from './keep.js';
 import * as net from './net.js';
 
 const $ = id => document.getElementById(id);
@@ -37,9 +39,24 @@ const about = () => {
     : xrOk && $('way').value === 'auto' ? 'This phone supports WebXR: the arena stays put even when the tracker is out of sight.'
       : 'Uses the camera and the motion sensors. Keep the tracker in the picture.';
 };
-XRView.supported().then(ok => { xrOk = ok; about(); $('play').disabled = $('playGame').disabled = $('together').disabled = false; joinable(); });
+settled.then(() => XRView.supported()).then(ok => { xrOk = ok; about(); $('play').disabled = $('playGame').disabled = false; return net.known; })
+  .then(() => { $('together').disabled = false; joinable(); running(); });
 
-net.server.onChange = up => { $('dash').hidden = !up; recordButton(); };
+// Which version runs, and since when on this phone. A new one waits for a tap, here where no game is open.
+news.idle = () => $('ar').hidden;
+news.onready = () => { $('newVersion').hidden = false; };
+$('newVersion').onclick = async () => { $('newVersion').textContent = 'Loading…'; if (!await news.take()) $('newVersion').textContent = 'New version: close the other open pages of the game first, then tap'; };
+settled.then(codeRunning).then(async version => {
+  let first = net.load('version', {});
+  if (first.version !== version) net.save('version', first = { version, at: Date.now() });
+  $('version').textContent = `Version ${version}. New on this phone since ${new Date(first.at).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}.`;
+  await net.known;
+  net.send('page', { version: +version });
+}).catch(() => {});
+$('homeHint').hidden = !isIOS() || atHome() || net.load('homeHint', false);
+$('homeHintGone').onclick = () => { net.save('homeHint', true); $('homeHint').hidden = true; };
+
+net.server.onChange = up => { $('dash').hidden = !up; recordButton(); running(); };
 // The tracker phone tells its size through the test server.
 // The same size again is ignored, so a size entered by hand stays.
 let tagTime = 0, tagHeard = 0;
@@ -57,7 +74,8 @@ net.server.onBatch = b => {
 const SIGNS = /[^ABCDEFGHJKMNPQRSTUVWXYZ23456789]/g;
 const codeOf = t => t.toUpperCase().replace(SIGNS, '').slice(0, 4);
 const kept = () => { try { return JSON.parse(sessionStorage.getItem('ar-ena.seat')) || {}; } catch (e) { return {}; } };
-const address = code => { const u = new URL(location.href); if (code) u.searchParams.set('room', code); else u.searchParams.delete('room'); try { history.replaceState(null, '', u); } catch (e) { /* only the address line */ } };
+// An app on an iPhone's home screen has no address line, and asks for the camera again when the address changes (WebKit bug 215884).
+const address = (code, key = 'room') => { if (navigator.standalone === true) return; const u = new URL(location.href); u.searchParams.delete('room'); u.searchParams.delete('join'); if (code) u.searchParams.set(key, code); try { history.replaceState(null, '', u); } catch (e) { /* only the address line */ } };
 const joinable = () => { const ok = codeOf($('joinCode').value).length === 4; $('join').disabled = !ok || $('together').disabled; $('join').classList.toggle('main', ok); $('together').classList.toggle('main', !ok); };
 $('joinCode').oninput = joinable;
 const limit = (v, least, most) => Math.min(most, Math.max(least, v));
@@ -71,19 +89,61 @@ const playWith = (code, which = $('way').value === 'flat' ? 'flat' : 'game') => 
   go(which, false, true);
 };
 const first = () => ({ diameter_cm: limit(set.size, 12, 80), tag_mm: limit(set.tag, 20, 200), bots: 0, bot_level: limit(net.load('level', 1), 1, 3), lives: 3 });
-$('together').onclick = () => playWith('');
-$('joinBox').onsubmit = e => { e.preventDefault(); const code = codeOf($('joinCode').value); if (code.length === 4 && !$('join').disabled) { $('joinCode').blur(); playWith(code); } };
-$('joinCode').value = codeOf(new URLSearchParams(location.search).get('room') || '');
+$('together').onclick = () => { if (phoneRuns()) phones.host(); else playWith(''); };
+$('joinBox').onsubmit = e => { e.preventDefault(); const code = codeOf($('joinCode').value); if (code.length === 4 && !$('join').disabled) { $('joinCode').blur(); if (phoneRuns() || code === invited) phones.join(code); else playWith(code); } };
+// A link tells who runs the game: ?room= this server, ?join= a phone.
+const asked = new URLSearchParams(location.search), invited = codeOf(asked.get('join') || '');
+$('joinCode').value = invited || codeOf(asked.get('room') || '');
 
-// ---- Phone to phone, for now only with ?p2p: the room runs in the host's phone, which is `way` for himself too.
+// ---- Phone to phone: the room runs in the host's phone, which is `way` for himself too.
+const flat = () => $('way').value === 'flat';
+const phoneRuns = () => !net.server.up || net.load('runs', 'server') === 'phone';
+$('runs').value = net.load('runs', 'server');
+$('runs').onchange = () => { net.save('runs', $('runs').value); running(); };
+const linkTo = (key, code) => { const u = new URL(location.href); u.search = `?${key}=${code}`; u.hash = ''; return u.href; };
 const phones = new Meeting({
-  flat: () => $('way').value === 'flat',
-  play(way, code) {
-    const old = kept();
-    seat = { way, phone: true, code, token: old.phone ? old.token : '', name: $('name').value.trim(), first: first() };
-    go($('way').value === 'flat' ? 'flat' : 'game', false, true);
+  // For the tests another service can be stored; a link can't change it.
+  service: { url: net.load('meetingService', 'wss://0.peerjs.com/peerjs'), prefix: 'ar-ena-' },
+  flat,
+  tap: () => askMotion(),
+  ready: () => flat() || !xrOk || $('way').value !== 'auto' || !navigator.userActivation || navigator.userActivation.isActive,
+  play(way) {
+    const old = kept(), mine = way !== phones.room && old.phone && (!old.meet || !way.meeting || old.meet === way.meeting);
+    seat = { way, phone: true, own: way === phones.room, code: '', token: mine ? old.token : '', name: $('name').value.trim(), first: first() };
+    way.onmeeting = () => { if (seat && seat.way === way) { remember(seat.token); this.changed(); } };
+    go(flat() ? 'flat' : 'game', false, true);
   },
+  game() {
+    const remote = seat && screen && screen.remote;
+    if (!remote) return null;
+    const code = seat.phone ? seat.way.meeting : remote.code;
+    return { phone: !!seat.phone, code, link: linkTo(seat.phone ? 'join' : 'room', code) };
+  },
+  changed() { if (seat && screen && screen.remote && screen.remote.room) screen.lobby.show(screen.remote); },
+  codeIn(t) {
+    let u;
+    try { u = new URL(t); } catch (e) { return null; }
+    const code = codeOf(u.searchParams.get('join') || ''), here = codeOf(u.searchParams.get('room') || '');
+    return code.length === 4 ? { code, phone: true } : here.length === 4 && u.origin === location.origin ? { code: here, phone: false } : null;
+  },
+  join: (code, phone) => { $('joinCode').value = code; joinable(); if (phone) phones.join(code); else playWith(code); },
+  release() { if (!view || view.mode === 'flat') return false; closeView(); $('start').hidden = true; return true; },
+  back: () => go(what, true),
 });
+$('scanJoin').onclick = () => phones.scan('link');
+$('joinPhone').onclick = () => phones.joinByHand();
+const running = () => {
+  $('runsBox').hidden = !net.server.up;
+  $('joinPhone').hidden = !phoneRuns();
+  phones.settled.then(() => { $('scanJoin').hidden = !phones.scans; });
+};
+// The place in this tab. For a game in a phone also the code under which it is called, which can come later or change.
+const remember = token => {
+  const { code, phone, way } = seat;
+  seat.token = token;
+  try { sessionStorage.setItem('ar-ena.seat', JSON.stringify({ code, token, phone, meet: phone ? way.meeting : undefined })); } catch (e) { /* private mode */ }
+  if (!phone) address(code); else if (!seat.own) address(way.meeting, 'join');
+};
 
 const REFUSED = {
   full: () => 'This game is full: 16 people are playing.',
@@ -94,19 +154,26 @@ const REFUSED = {
 // The game with others ended or never began.
 const parted = (text, buttons) => {
   if (!seat) return;
-  const { code, phone } = seat;
+  const { code, phone, way } = seat;
   leave();
   $('ar').hidden = false;
-  note(text, ...(phone ? [['Join again', () => { leave(); phones.join(); }]] : buttons(code)), ['Back to the start', leave]);
+  const off = f => () => { leave(); f(); };
+  note(text, ...(phone ? [...(way.meeting ? [['Try again', off(() => phones.join(way.meeting))]] : []), ...(!way.meeting || way.why === 'service' ? [['Join without internet', off(() => phones.joinByHand())]] : [])] : buttons(code)), ['Back to the start', leave]);
 };
 const together = {
-  seat(code, token) { const { phone } = seat; seat.code = code; try { sessionStorage.setItem('ar-ena.seat', JSON.stringify({ code, token, phone })); } catch (e) { /* private mode */ } if (!phone) address(code); },
-  refused(code) {
-    const old = code === 'version';
-    parted((REFUSED[code] || REFUSED.busy)(), code => (old ? [['Load the page again', () => location.reload()]] : code ? [['Try again', () => playWith(code, what)]] : [['Try again', () => playWith('', what)]]));
+  seat(code, token) { seat.code = code; remember(token); },
+  refused(why) {
+    const old = why === 'version';
+    parted((REFUSED[why] || REFUSED.busy)(), code => (old ? [['Load the page again', () => location.reload()]] : code ? [['Try again', () => playWith(code, what)], ...(why === 'room' ? [['Look for it in a phone', () => { leave(); phones.join(code); }]] : [])] : [['Try again', () => playWith('', what)]]));
   },
   gone(before) {
-    if (seat && seat.phone) { parted(seat.way.left ? 'The host has ended the game.' : 'The connection to the host’s phone is gone. If the game still runs there, both phones have to exchange their texts again.'); return; }
+    if (seat && seat.phone) {
+      const { way } = seat, { why, meeting } = way;
+      parted(way.left ? 'The host has ended the game.' : why === 'nobody' ? `There is no game with the code ${meeting}. It may have ended, or the code is wrong.`
+        : why === 'service' ? 'The meeting service can’t be reached. It needs internet. Without it you can join by scanning codes.' : why === 'silent' ? 'The host’s phone doesn’t answer. Is its screen on, and the game open?' : why === 'apart' ? NOT_FOUND
+          : meeting ? 'The connection to the host’s phone is gone, and it could not be found again. The game may still be running.' : 'The connection to the host’s phone is gone. If the game still runs there, both phones have to exchange their codes or texts again.');
+      return;
+    }
     parted(before ? `The connection was gone for ${HOLD / 1000} seconds, so your place is free again. The game may still be running.` : 'The game server can’t be reached. Playing together needs it; playing against bots does not.', code => [['Try again', () => playWith(code, what)]]);
   },
   room() { sized(); if ($('panel').hidden) showSettings(); else showRules(); },
@@ -122,7 +189,7 @@ const go = (which, again, others) => {
   goOn = !!again;
   const xr = what !== 'flat' && xrOk && $('way').value === 'auto';
   const asked = what === 'flat' ? Promise.resolve('none') : askMotion(); // these must come first: the browser only allows them directly in the tap
-  if (!xr && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
+  if (!xr && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
   begin(xr, asked);
 };
 $('play').onclick = () => go('track');
@@ -191,7 +258,7 @@ const host = {
   },
 
   onTrouble: text => say(text),
-  onEnd() { if (view) { closeView(); $('ar').hidden = false; note('The AR view was closed, for example because the screen was locked. Continue, then look at the tracker.', ['Continue', () => { $('ar').hidden = true; go(what, true); }], ['Back to the start', leave]); } },
+  onEnd() { if (view) { phones.hide(); closeView(); $('ar').hidden = false; note('The AR view was closed, for example because the screen was locked. Continue, then look at the tracker.', ['Continue', () => { $('ar').hidden = true; go(what, true); }], ['Back to the start', leave]); } },
 
   // The tracking part failed: load it afresh, a few times.
   onFault(e) {
@@ -243,6 +310,8 @@ const begin = async (xr, asked) => {
     if (!xr) { resize(); await loaded; }
     await Promise.all([loaded, view.start()]);
     if (view !== first) return; // left meanwhile
+    if (xr) arSession(view.session);
+    edges = '';
     motion = await asked;
     stopMotion = listenMotion((t, s) => {
       if (core) core.imu(t, s);
@@ -266,13 +335,14 @@ const begin = async (xr, asked) => {
       ...(xr ? [['Use the camera only', () => begin(false, askMotion())]] : []), ['Back to the start', leave]);
   } finally { starting = false; }
 };
-let lock = null;
+let lock = null, edges = ''; // edges: what was last told about the screen
 
 // The AR view goes, a game with others stays.
 const closeView = () => {
   const old = view;
   view = null;
   if (old) old.stop();
+  arSession(null);
   if (game) game.close();
   game = null;
   if (stopMotion) stopMotion();
@@ -293,7 +363,8 @@ const closeView = () => {
 const leave = () => {
   closeView();
   if (screen) screen.leaveRoom();
-  if (seat && !seat.phone) { address(''); $('joinCode').value = seat.code || ''; joinable(); }
+  if (seat) { address(''); if (!seat.own) $('joinCode').value = (seat.phone ? seat.way.meeting : seat.code) || ''; joinable(); }
+  phones.hide();
   seat = null;
 };
 document.addEventListener('visibilitychange', () => {
@@ -319,6 +390,8 @@ const second = () => {
   stats.rate = m.fps;
   if (game) Object.assign(m, game.metrics());
   if (light() && light() !== exposed) { if (set.exposure) expose(); else exposed = light(); showSettings(); }
+  const e = measured(), now = Object.values(e).join();
+  if (now !== edges) { edges = now; Object.assign(m, e); } // at the start of a session, and when it changes
   net.send(view.mode, m);
   const state = view.mode === 'webxr' && m.pose_state === 1 ? (m.found_ratio ? 'on the table, tracker seen' : 'on the table') : STATES[m.pose_state];
   $('stats').textContent = `${{ webxr: 'WebXR', camera: 'Camera', flat: 'Without AR' }[view.mode]}: ${state}
@@ -453,4 +526,4 @@ const sendRecording = async () => {
 };
 recordButton();
 net.connect();
-if (/[?&]try/.test(location.search)) { const code = codeOf($('joinCode').value); if (code.length === 4) playWith(code, 'flat'); else go('flat'); } // index.html?try, and ?try&circle for a camera that circles
+if (/[?&]try/.test(location.search)) settled.then(() => { const code = codeOf($('joinCode').value); if (code.length === 4) playWith(code, 'flat'); else go('flat'); }); // index.html?try, and ?try&circle for a camera that circles

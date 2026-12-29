@@ -1,5 +1,6 @@
 // The tracker on the screen of a phone, or printed. The pattern comes from the Blood part (trk_tag_bits).
 import { Core } from './core.js';
+import { settled } from './keep.js';
 import * as net from './net.js';
 
 const $ = id => document.getElementById(id);
@@ -123,5 +124,5 @@ const start = () => Core.load().then(c => { bits = c.tagBits(ID); draw(); drawPr
 });
 panel(!scale); // the first time, show the settings: the size must be measured
 keepAwake();
-start();
+settled.then(start);
 net.connect();
