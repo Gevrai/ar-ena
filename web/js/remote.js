@@ -16,7 +16,7 @@
 import { CoreGame, blend, readEvents, HEAD, EACH, SLOTS, SIZE, PLACE, STEP, LOBBY, COUNTDOWN, PLAY, PLAYING, FALLING, PROTECTED, HIT, DASH, BACK, JUMP, LAND, DASH_BIT, JUMP_BIT, PRESSES } from './game.js';
 
 import { Connection, jsonOf } from './connection.js';
-import { INPUT, WISH, ROOM, STATE, EVENTS } from './link.js';
+import { INPUT, WISH, ROOM, STATE, EVENTS, NIGHT } from './link.js';
 import { shapeOf, USUAL } from './sides.js';
 
 const KEPT = 256;       // own inputs remembered; a power of 2
@@ -54,11 +54,12 @@ export class RemoteGame extends CoreGame {
     this.me = 0;
     this.lives = 3;
     this.room = null;
+    this.night = null; // the night message, or null while the room has sent none
     this.settled = [];
     this.lead = 0;
     this.quiet();
     this.gaps = []; this.trips = []; this.wrong = []; this.wrongOwn = [];
-    this.onRoom = this.onStatus = this.onRefused = this.onSeat = () => {}; // for the one who uses it
+    this.onRoom = this.onNight = this.onStatus = this.onRefused = this.onSeat = () => {}; // for the one who uses it
     const c = this.line = new Connection();
     c.onstatus = s => this.onStatus(s);
     c.onwelcome = w => this.seated(w);
@@ -97,6 +98,8 @@ export class RemoteGame extends CoreGame {
   // A place, the first time or again.
   seated(w) {
     this.me = w.slot;
+    this.night = null; // said again by the room, if there is one
+    this.onNight();
     this.stateAt = 0; this.known = false; this.state = null; this.newest = -1;
     this.x_ = this.z_ = this.want = this.held = 0;
     this.sendInput(); // the first one tells the server where the counters stand
@@ -137,6 +140,9 @@ export class RemoteGame extends CoreGame {
       this.room = jsonOf(buffer);
       if (this.isHost && this.sizedAt > t - 600) Object.assign(this.room, this.sizes); else this.sizes = null;
       this.onRoom(this.room);
+    } else if (kind === NIGHT) {
+      this.night = jsonOf(buffer);
+      this.onNight();
     }
   }
 

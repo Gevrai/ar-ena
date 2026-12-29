@@ -1,6 +1,7 @@
 // The panels for playing together: code and link, players, skins, and for the host the round. All of it lies at the
 // top edge, over the running arena. Names are other people's text: only ever set as textContent.
 import { Minigames, Sizes } from './choice.js';
+import { TeamRow, known, mark } from './teams.js';
 import { COLOR_NAMES, PATTERN_NAMES, css } from './skins.js';
 
 const $ = id => document.getElementById(id);
@@ -9,7 +10,8 @@ const LEVELS = ['easy', 'medium', 'hard'];
 const PICTURE = 76; // pixels of a picture
 
 export class Lobby {
-  // act: {wish(what), set(what: of the minigame or the arena, choice.js), skin({color or pattern}), pictures(color, size)}
+  // act: {wish(what), set(what: of the minigame or the arena, choice.js), skin({color or pattern}), pictures(color, size),
+  // night: the Night of night.js}
   constructor(act) {
     this.act = act;
     this.tab = '';
@@ -26,6 +28,7 @@ export class Lobby {
     this.patternCells = cells($('patterns'), PATTERN_NAMES, 'pattern', () => { const c = document.createElement('canvas'); c.width = c.height = PICTURE; return c; });
     this.patternCells.forEach((b, i) => b.setAttribute('aria-label', PATTERN_NAMES[i]));
     $('startRound').onclick = () => act.wish({ start: true });
+    this.teams = new TeamRow($('teamRow'), team => act.wish({ team }), () => act.wish({ mix: true }));
     $('roomFewer').onclick = () => this.change({ bots: this.bots - 1 });
     $('roomMore').onclick = () => this.change({ bots: this.bots + 1 });
     [...$('roomLevels').children].forEach((b, i) => { text(b, LEVELS[i]); b.onclick = () => this.change({ bot_level: i + 1 }); });
@@ -56,12 +59,15 @@ export class Lobby {
   }
 
   // Another game: nothing of the last one stays.
-  fresh(code) { this.game = null; this.open(''); clearTimeout(this.gone); text($('lastResult'), ''); text($('startRound'), 'Start'); text($('roomCode'), code || '····'); text($('waiting'), ''); }
+  fresh(code) { this.game = null; this.open(''); clearTimeout(this.gone); this.again = false; text($('lastResult'), ''); text($('startRound'), 'Start'); text($('roomCode'), code || '····'); text($('waiting'), ''); }
 
   open(tab) {
     this.tab = tab;
     $('sheet').hidden = !tab;
     $('lobby').classList.toggle('gaming', tab === 'game');
+    $('lobby').classList.toggle('open', !!tab);
+    $('lobby').classList.toggle('nighting', tab === 'night');
+    $('ar').classList.toggle('nighting', tab === 'night'); // the panel is tall: the thumbs rest
     document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-expanded', String(b.dataset.tab === tab)));
     document.querySelectorAll('#sheet > div').forEach(d => { d.hidden = d.dataset.sheet !== tab; });
     if (tab && this.game) this.draw();
@@ -86,10 +92,20 @@ export class Lobby {
     text($('gameName'), this.about.name); text($('gameHelp'), this.about.help);
     document.querySelectorAll('#tabs .hostOnly').forEach(b => { b.hidden = !game.isHost; });
     $('startRound').hidden = !game.isHost;
-    if (!game.isHost && ['game', 'arena'].includes(this.tab)) this.open('');
+    const { night } = this.act, on = night.night, supported = known(room);
+    const tab = document.querySelector('#tabs [data-tab=night]');
+    tab.hidden = !supported || !(game.isHost || on);
+    if (!game.isHost && ['game', 'arena'].includes(this.tab) || tab.hidden && this.tab === 'night') this.open('');
+    $('roomGames').hidden = night.running; // the list says what is played
+    this.teams.show(supported && !!this.about.teams, me.team, game.isHost);
+    $('lobby').classList.toggle('teamed', supported && !!this.about.teams);
     const n = room.players.length, { least, most } = this.about, short = n < Math.max(2, least) ? (n < 2 ? 'Waiting for others. Or add bots.' : `${this.about.name} needs ${least} players. Add bots, or wait.`) : n > most ? `${this.about.name} is for ${most} players at most.` : game.oneSided ? 'Everybody is in the same team.' : '';
-    $('startRound').disabled = !!short;
-    text($('waiting'), game.isHost ? short : host ? `Waiting for ${host.name}` : 'Waiting for the others');
+    // A night's start takes what fits, and between two of its minigames nothing stands in the way.
+    const ready = !!on && on.stage === 'ready', paused = !!on && on.stage === 'pause';
+    this.startWord = ready ? 'Start night' : paused ? 'Start now' : '';
+    $('startRound').disabled = !ready && !paused && !!short;
+    this.label();
+    text($('waiting'), game.isHost ? (ready || paused ? '' : short) : host ? `Waiting for ${host.name}` : 'Waiting for the others');
     if (this.tab) this.draw();
   }
 
@@ -97,10 +113,13 @@ export class Lobby {
   result(title, color) {
     text($('lastResult'), title);
     $('lastResult').style.color = color;
-    text($('startRound'), 'Again');
+    this.again = true;
+    this.label();
     clearTimeout(this.gone);
-    this.gone = setTimeout(() => { text($('lastResult'), ''); text($('startRound'), 'Start'); }, 17000);
+    this.gone = setTimeout(() => { this.again = false; text($('lastResult'), ''); this.label(); }, 17000);
   }
+
+  label() { text($('startRound'), this.startWord || (this.again ? 'Again' : 'Start')); }
 
   draw() {
     const { game } = this, { room } = game;
@@ -116,6 +135,7 @@ export class Lobby {
         more.textContent = [p.slot === game.me ? 'you' : '', p.slot === room.host ? 'host' : '', p.bot ? LEVELS[p.bot - 1] : '', p.here ? '' : 'away'].filter(Boolean).join(', ');
         row.classList.toggle('away', !p.here);
         row.append(c, name, more);
+        if (known(room) && this.about.teams) mark(row, p, game.isHost, p.slot === game.me, this.act.wish);
         $('people').append(row);
       }
       text($('facts'), `Arena ${Math.round(room.length_cm)} x ${Math.round(room.width_cm)} cm${this.about.score === 'lives' ? `, ${this.lives === 1 ? '1 life' : this.lives + ' lives'}` : ''}`);

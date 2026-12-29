@@ -8,6 +8,8 @@ import { USUAL, ownSize, shapeOf, withLength } from './sides.js';
 import { pageOf, optionOf } from './modes/list.js';
 import { RemoteGame } from './remote.js';
 import { Lobby } from './lobby.js';
+import { Night } from './night.js';
+import { TeamRow } from './teams.js';
 import { wordCss } from './skins.js';
 import * as hear from './sound-game.js';
 import { Tuning } from './tune.js';
@@ -83,7 +85,9 @@ export class GameScreen {
     $('choose').onclick = () => this.choosing($('soloSheet').hidden);
     $('figures').checked = load('figures', true);
     $('figures').onchange = () => save('figures', $('figures').checked);
-    this.lobby = new Lobby({ wish: w => this.remote.wish(w), set, skin: w => this.dress(w), pictures: (c, size) => this.drawing.pictures(c, size) });
+    this.night = new Night({ wish: w => this.remote.wish(w), build: () => this.lobby.open('night'), still: () => this.still });
+    this.lobby = new Lobby({ wish: w => this.remote.wish(w), set, skin: w => this.dress(w), pictures: (c, size) => this.drawing.pictures(c, size), night: this.night });
+    this.soloTeam = new TeamRow($('soloTeams'), team => { this.local.join(team); save('team', team); this.shown = ''; });
     document.addEventListener('visibilitychange', () => { if (this.remote) { if (document.hidden) this.remote.sleep(); else this.remote.wake(); } });
     $('left').onchange = () => { save('left', $('left').checked); this.hand($('left').checked); };
     $('tuneOpen').onclick = () => { text($('tuneText'), ''); $('panel').hidden = true; $('tune').hidden = false; };
@@ -121,12 +125,13 @@ export class GameScreen {
         this.dressed();
       };
       r.onSeat = (room, token) => this.on.seat(room, token);
+      r.onNight = () => { this.night.show(r); if (r.room) this.lobby.show(r); this.shown = ''; };
       r.onRefused = code => this.on.refused(code);
       r.onStatus = s => { this.shown = ''; if (s === 'gone') this.on.gone(r.sat); if (s === 'on') this.lobby.show(r); };
       r.open(seat.way, seat.code, { name: seat.name, ...this.skin }, seat.token);
       return;
     }
-    if (!this.local) { const s = await LocalGame.load(); this.local = s; this.known(s); this.tuning.apply((what, v) => s.knows(what, v)); }
+    if (!this.local) { const s = await LocalGame.load(); this.local = s; s.team = load('team', 0); this.known(s); this.tuning.apply((what, v) => s.knows(what, v)); }
     this.source = this.local;
     this.end();
     this.local.choose(this.ofChoice());
@@ -226,6 +231,8 @@ export class GameScreen {
     if (!this.remote) return;
     this.remote.end();
     this.remote = this.source = null;
+    this.night.show(null);
+    this.night.line(false);
     this.root.classList.remove('together', 'phone', 'hosting', 'lobby');
   }
 
@@ -247,6 +254,7 @@ export class GameScreen {
     const { remote } = this, { players } = remote.room;
     for (const p of players) this.look(p.slot, p.name, p.color & 15, p.pattern & 15);
     this.root.classList.toggle('hosting', remote.isHost);
+    this.night.show(remote);
     this.lobby.show(remote);
     this.themed();
     this.panels();
@@ -393,7 +401,7 @@ export class GameScreen {
 
     // Presses in the countdown and while paused don't count; what the joystick holds counts again when it goes on.
     // With others the balls also roll in the lobby.
-    controls.enabled = !this.result && !this.watching && (this.phase === COUNTDOWN || this.phase === PLAY || (!!this.remote && this.phase === LOBBY && this.there));
+    controls.enabled = !this.result && !this.watching && !this.night.covers && (this.phase === COUNTDOWN || this.phase === PLAY || (!!this.remote && this.phase === LOBBY && this.there));
     if (!this.paused) {
       const c = controls.read();
       this.charging = c.held[2];
@@ -512,11 +520,11 @@ export class GameScreen {
     if (before && !small) small = `${about.name}: ${about.help}${page.you && about.controls.includes('throw') ? page.you : ''}`; // what it is about, for the last time
     text($('small'), small);
 
-    const between = phase === OVER && g[13] < g[14], card = this.remote ? phase === OVER && !!this.result && !between : this.there && !this.paused && (!round || !!this.result && !between), lobby = !!this.remote && phase === LOBBY, host = !!this.remote && this.remote.isHost;
+    const covered = !!this.remote && this.night.covers, between = phase === OVER && g[13] < g[14], card = this.remote ? !covered && phase === OVER && !!this.result && !between : this.there && !this.paused && (!round || !!this.result && !between), lobby = !!this.remote && phase === LOBBY && !covered, host = !!this.remote && this.remote.isHost;
     const counts = about.score === 'lives', scores = this.source.scores, goal = Math.round(scores[SLOTS]), left = phase === PLAY && g[12] > 0 ? Math.ceil(g[12]) : 0, choosing = !$('soloSheet').hidden;
     const lives = []; // or scores
     if (round) for (let i = 0; i < SLOTS; i++) lives.push(g[HEAD + i * EACH] ? (counts ? g[HEAD + i * EACH + 2] : Math.floor(scores[i] + 0.001)) : -1);
-    const key = [phase, round, card, this.there, this.paused, this.controls.enabled, this.level, this.result && this.result.title, lobby, host, left, goal, choosing, about.key, this.variant, this.bots, ...lives].join();
+    const key = [phase, round, card, this.there, this.paused, this.controls.enabled, this.level, this.result && this.result.title, lobby, host, left, goal, choosing, about.key, this.variant, this.bots, covered, this.local && this.local.team, ...lives].join();
     $('board').hidden = !round || !page.board;
     if (page.board && round) {
       page.board($('board'), said);
@@ -524,6 +532,8 @@ export class GameScreen {
       if ($('board').lastChild !== this.boarded) { this.boarded = $('board').lastChild; const r = $('board').getBoundingClientRect(); $('game').style.setProperty('--board-low', `${Math.round(r.bottom)}px`); $('game').style.setProperty('--board-right', `${Math.round(r.right)}px`); }
     }
     $('game').classList.toggle('boarded', round && !!page.board);
+    // The line stands above the board, which moves down by it.
+    if (this.night.line(round && !this.night.covers)) this.boarded = null;
     if (key === this.shown) return;
     this.shown = key;
     this.root.classList.toggle('arena', this.there);
@@ -551,6 +561,8 @@ export class GameScreen {
     $('scores').textContent = '';
     for (const [i, n] of list) { const e = document.createElement('span'), b = document.createElement('b'); e.textContent = this.names[i]; e.dir = 'auto'; e.style.color = wordCss(this.colors[i]); b.textContent = `${n} ${(UNIT[about.score] || UNIT.points)(n)}`; const row = document.createElement('div'); row.append(e, b); $('scores').append(row); }
     text($('choose'), this.result ? 'Another minigame or arena' : 'Minigame and arena');
+    this.soloTeam.show(!this.remote && !!about.teams, this.local ? this.local.team : 0);
+    $('card').classList.toggle('teamed', !this.remote && !!about.teams);
     text($('botCount'), this.bots === 1 ? '1 bot' : `${this.bots} bots`);
     [...$('levels').children].forEach((b, i) => { b.setAttribute('aria-pressed', String(i + 1 === this.level)); text(b, LEVELS[i]); });
     $('fewer').disabled = this.bots <= Math.max(1, about.least - 1);
