@@ -234,9 +234,12 @@ const resize = () => {
 
 // The heading of the table's far side by the compass, or null. what: the name of its line in the telemetry.
 const compass = new Compass();
+let tried = false;
 const heading = (table, what) => {
   const c = compass.read(core, table);
-  net.send(what, { compass_source: c.source, compass_accuracy: c.accuracy, compass_spread: c.spread, compass_readings: c.readings, compass_used: c.heading === null ? 0 : 1, webxr: view && view.mode === 'webxr' ? 1 : 0 });
+  // The marker's is asked for again and again: a line for the first time, and for the one that is told.
+  if (what === 'placed' || c.heading !== null || !tried) net.send(what, { compass_source: c.source, compass_accuracy: c.accuracy, compass_spread: c.spread, compass_readings: c.readings, compass_used: c.heading === null ? 0 : 1, webxr: view && view.mode === 'webxr' ? 1 : 0 });
+  tried = tried || what !== 'placed';
   return c.heading;
 };
 

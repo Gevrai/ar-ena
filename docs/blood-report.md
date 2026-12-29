@@ -332,7 +332,7 @@ round that plays it, stayed the same. Rounds of 16 bots and 5,040 throws from al
 could be tuned with `std.test.fail_msg` as the only output: `println` in tests is still missed.
 
 ## 2026-12-29: headings from the compass, a rotation in the room (Opus 5.6)
-125 lines of Blood and 165 of tests in `track/`, a dozen lines and two tests in the room; track.wasm grew by 9 kB (2.6 kB packed).
+100 lines of Blood and 155 of tests in `track/`, a dozen lines and two tests in the room; track.wasm grew by 9 kB (2.6 kB packed).
 - Refused four times, all for missing types: float literals in tuples and lists, `.Some(..)` in one branch of an `if`, `??` between two
   options. Each message named the fix. Tests then failed on one wrong expectation.
 - Found in passing: `room/check.mjs` and the native test share one checksum, so a new field in the listing changes it once, by hand.
