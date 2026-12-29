@@ -10,6 +10,7 @@ nice server/run.sh "$SERVER" > "$LOG/server" 2>&1 & R=$!
 trap 'kill $R; wait $R 2>/dev/null; rm -rf "$LOG"' EXIT
 for _ in $(seq 60); do curl -sk -m 2 -o /dev/null "https://localhost:$SERVER/" && break; sleep 1; done
 run() { nice timeout 200 "${@:2}" > "$LOG/$1" 2>&1; local r=$?; echo "$1: $([ $r = 0 ] && echo passed || echo "FAILED ($r)")"; [ $r = 0 ] || { grep -A3 '^FAIL' "$LOG/$1" || tail -5 "$LOG/$1"; }; return $r; }
+run frames node web/test/frames.mjs || failed=1
 export PORT=$PAGE SERVER_PORT=$SERVER UDP_PORT=$UDP
 exec 9>>"$HOME/.local/ar-ena.lock"; flock 9
 run page node web/test/modes.mjs solo theme version missing & a=$!

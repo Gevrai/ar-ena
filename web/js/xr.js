@@ -223,7 +223,7 @@ export class XRView {
       const p = layer.getViewport(v);
       gl.viewport(p.x, p.y, p.width, p.height);
       host.onFrame({ state, view: mul(invertRigid(v.transform.matrix), table), projection: v.projectionMatrix,
-        strength: state === 1 ? 1 : 0.6, preview: !this.table, t, port: [p.x, p.y, p.width, p.height] });
+        strength: state === 1 ? 1 : 0.6, preview: !this.table, t, byHand: this.byHand, bearing: this.byHand ? this.bearing : null, port: [p.x, p.y, p.width, p.height] });
     }
   }
 
@@ -323,6 +323,7 @@ export class XRView {
     if (!r || this.table || !c) return;
     this.search();
     this.hand = mul(poseOf([0, 0, 0, 1], [r[12], r[13], r[14]]), rotY(Math.atan2(c[12] - r[12], c[14] - r[14])));
+    this.bearing = this.host.bearing(mul(invertRigid(c), this.hand)); // twisting it by hand later doesn't change this
   }
 
   turn(a) { if (this.byHand) this.hand = mul(this.hand, rotY(a)); }

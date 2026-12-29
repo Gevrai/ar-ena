@@ -40,6 +40,10 @@ draws it from `trk_tag_bits`.
 - `trk_hint(h, what: u32, value: f32)`: 0 delay of the pictures in ms to start from, 1 follow a blurred tracker near its
   predicted place (camera mode only). `out[15]` is 1 for such a find.
 - `trk_value(h, what: u32) -> f32`: 0 delay in ms, 1 its error, 2 lens (focal length / long side), 3 its error.
+- `trk_bearing(readings: [f32], view: [f32], angle: f32, out: [f32]) -> u32`: where the table's far side (-z) points by the compass.
+  `readings`: 7 values each, oldest first, degrees, NaN where missing: alpha, beta, gamma against the Earth, the heading of the phone's
+  upper edge (iPhone), alpha, beta, gamma against any fixed direction. `angle`: of the screen. `out`: heading clockwise from north, spread of the
+  readings, how many. 1 if it is to be believed: 3 or more, a spread of 8 degrees at most, and both agree about up.
 - `trk_place(h, view: [f32], t_ms: f64)`: the player placed the arena by hand; valid until the tracker is seen.
 
 ### Server (HTTPS on port 20030, address 0.0.0.0, folder `web/` at `/`)
@@ -55,6 +59,10 @@ draws it from `trk_tag_bits`.
 `brightness`, `saturated`, `contrast`, `imu_hz`, `frame_w`, `frame_h`, `distance_m`, `pose_state`. WebXR also: `sightings`,
 `restarts` (table searched anew, automatic recoveries included), `spread_mm`, `spread_deg` (how far the sightings
 disagree), `tilt_deg` (table against ARCore's level), `flip`, `tag_seen_id`, `anchor`.
+
+When the arena is placed by hand (mode `placed`), or this phone could tell how the marker lies (`marker_north`): `compass_source` (0 none,
+1 `deviceorientationabsolute`, 2 iPhone, 3 `deviceorientation` marked absolute), `compass_accuracy` (iPhone, degrees), `compass_spread`,
+`compass_readings`, `compass_used`, `webxr`. Never the heading itself.
 
 ### Recording format
 `ARR1`, then `u32` little-endian length and a UTF-8 JSON header (camera size, fx, tag size, user agent), then records:
@@ -393,6 +401,10 @@ longer one, and the **scale** of all that is on it, 0.5 to 3.
 **Messages, protocol version 3**, otherwise like version 2: the wishes and the listing have `x_cm`, `y_cm` and `scale` in place of
 `length_cm` and `width_cm`; `corners` as before; `own_size: true` gives back size and corners. In the listing `own_size` speaks of x, y
 and scale, and `own_corners` of the corners.
+
+**Version 4**, otherwise like version 3: `rotation` (0 to 360, degrees clockwise from above) is a wish of the host and in the listing; it
+doesn't touch `own_size`, and `own_size: true` sets it to 0. `north` (0 to 360) is a wish of anybody: where the marker's top points,
+clockwise from magnetic north. The first one counts for as long as the room lives; the listing has it, null until then.
 
 ## Game night and teams (built 2026-12-29)
 In `room/night.blood` and `room/teams.blood`; the server and the host's phone have it through `room/`.

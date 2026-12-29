@@ -277,7 +277,8 @@ const together = async (a, b, name) => {
   await until('sumo', async () => (await b.text('gameName')) === 'Sumo');
   assert.ok((await facts(b)).startsWith('Arena 24 x 60 cm'));
   // Wider than long, over the server: both phones turn it, and the scale arrives too.
-  await tab(a, 'arena'); await set(a, 'arenaX', 90); await set(a, 'arenaScale', 125);
+  await tab(a, 'arena'); await set(a, 'arenaX', 90); await set(a, 'arenaScale', 125); await set(a, 'arenaTurn', 88);
+  await until('turned at the guest', async () => (await facts(b)).startsWith('Arena 90 x 60 cm, scale 125%, turned by 90°'));
   await until('90 x 60 at the guest', async () => (await facts(b)).startsWith('Arena 90 x 60 cm, scale 125%') && Math.abs((await view(b))[8] - 3) < 0.01 && Math.abs((await view(b))[4] - 2) < 0.01);
   await sleep(500); await shot(a, name + '-turned'); await shot(b, name + '-turned-guest');
   await tab(a, 'arena'); await a.click('arenaOwn');
@@ -619,7 +620,7 @@ if (PETANQUE) {
   for (const name of ['camera', 'xr']) await test(name === 'xr' ? 'xr-petanque' : 'near-petanque', `Petanque in ${name === 'xr' ? 'WebXR' : 'the camera view'}: turns, the board, and which side to throw from`, async () => {
     const inject = await XR(), other = await XR(Math.PI), spies = name === 'xr' ? inject.xr : other.cam;
     {
-      const p = await open(FILES + 'v/', { ...camera, mode: PETANQUE.mode, bots: 1, level: 2 }, { inject: [faster(3), ...spies], width: 360, height: 640 });
+      const p = await open(FILES + 'v/', { ...camera, mode: PETANQUE.mode, bots: 1, level: 2, ...(name === 'camera' && { arena: { rotation: 180 } }) }, { inject: [faster(3), ...spies], width: 360, height: 640 });
       await p.eval(`document.getElementById('playGame').click()`);
       await arena(p); await until('the card', () => p.shown('card')); await dressed(p, 'garden');
       await shot(p, `${name}-petanque-card`);

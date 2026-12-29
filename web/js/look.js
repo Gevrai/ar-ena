@@ -547,7 +547,7 @@ export class Look {
 
   // Sorts what gm_things gives (THING numbers for each of n) into balls and meshes. walls: 0 to 1, how far the lobby's
   // wall is up; where the core puts boards, these are the wall.
-  arrange(things, n, walls, g, now, wide, tag, turned) {
+  arrange(things, n, walls, g, now, wide, tag, turned, turn) {
     this.carried.fill(0);
     const list = this.standing = [], loose = this.loose = [], { numbers } = this.now ? this.now.theme.about : { numbers: null }, box = this.values.arena, r = g[5];
     const glow = numbers ? [numbers[33], numbers[34], numbers[35]] : WHITE;
@@ -581,7 +581,7 @@ export class Look {
       list.push({ ...t, kind: next ? PLACE : t.kind, owner: [...c, share] });
     }
     for (const t of list) if (t.kind === KINDS.piece) { const least = Math.min(t.hx, t.hz); t.form = t.corner < least * 0.7 ? CRATE : Math.max(t.hx, t.hz) > least * 1.05 ? LONG : ROUND; }
-    if (numbers && numbers[SCORE] && !list.some(t => t.dome)) list.push(this.slate.thing(SLATE, tag, 2 * wide * this.metres, this.metres, turned));
+    if (numbers && numbers[SCORE] && !list.some(t => t.dome)) list.push(this.slate.thing(SLATE, tag, 2 * wide * this.metres, this.metres, turned, turn));
     // Boards stand on a curved floor: their feet stay on the platform, their tops rise with it, twice the height given here.
     const floor = list.find(t => t.ridge), around = floor && list.find(t => t.kind === KINDS.boards);
     if (around) { around.dome = floor.dome / 2; around.ridge = 1; }
@@ -663,7 +663,7 @@ export class Look {
   // it), dark (0 bright room, 1 dark), scores (17 numbers in place of the lives beside the names, or null), phones (as
   // gm_phones, or null), page (the minigame's module), hand (a ball to throw as
   // CoreGame.hand gives it, with shake from 1 to 0, or null),
-  // tag (the tracker's size in metres; without it the printed card's), port (the viewport, which is asked for otherwise: slow in Safari), still (nobody walks here: no wall on the line) }
+  // tag (the tracker's size in metres; without it the printed card's), turn (of the arena on the table, in radians), port (the viewport, which is asked for otherwise: slow in Safari), still (nobody walks here: no wall on the line) }
   draw(proj, view, strength, metres, g, me, now, aim, more = {}) {
     const gl = this.gl, V = this.values;
     if (gl.isContextLost()) return;
@@ -689,7 +689,7 @@ export class Look {
     V.cm = 0.01 / metres; V.dots = metres * proj[5] * port[3] / 2; V.proj = proj; this.metres = metres; this.radius = g[4]; this.phones = table.phones;
     V.right = [view[0], view[4], view[8]]; V.up = [view[1], view[5], view[9]];
     V.noiseT = this.pictureOf['0:' + (N ? N.detail : 0)] || this.white; V.tileT = N && N.tile;
-    this.arrange(more.things || g.subarray(THINGS + 1), more.n ?? g[THINGS], this.high, g, now, wide, more.tag, !!turned);
+    this.arrange(more.things || g.subarray(THINGS + 1), more.n ?? g[THINGS], this.high, g, now, wide, more.tag, !!turned, more.turn);
     const dome = this.standing.find(t => t.dome > 0 && t.kind !== KINDS.boards);
     V.dome = dome ? dome.dome : 0; V.ridge = dome && dome.ridge || 0;
     this.fill(g, me, now, aim, table, more);

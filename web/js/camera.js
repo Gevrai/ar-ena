@@ -12,7 +12,7 @@ const REASONS = {
 };
 
 // host: {gl, canvas, video, core, tag(), lens(), sizer, onDetect(found, out, ms, read_ms, t, w, h, k), onFrame({state, view,
-// projection, strength, t}), onTrouble(text), onFault(error)}. lens() is the focal length divided by the picture's long side.
+// projection, strength, t, byHand, bearing}), bearing(view), onTrouble(text), onFault(error)}. lens() is the focal length divided by the picture's long side.
 const WANTED = { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } };
 
 export class CameraView {
@@ -20,6 +20,7 @@ export class CameraView {
     this.host = host;
     this.mode = 'camera';
     this.looks = this.smeared = 0;
+    this.byHand = false; this.bearing = null; // placed by hand; the heading of its far side then, if a compass told it
     this.up = [0, 0.7, 0.7]; // until the motion sensors speak: the phone held at a slant
   }
 
@@ -173,6 +174,7 @@ export class CameraView {
     host.sizer.add(t2 - t0, Math.max(vw, vh), t2);
     this.looks++;
     if (found && out[15] > 0) this.smeared++;
+    if (found) { this.byHand = false; this.bearing = null; }
     host.onDetect(found, out, t2 - t1, t1 - t0, t, w, h, k);
 
     const { state, view } = core.pose(t);
@@ -183,7 +185,7 @@ export class CameraView {
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.clear(gl.DEPTH_BUFFER_BIT);
     this.bg.draw(win, w, h, canvas.width, canvas.height);
-    host.onFrame({ state, view, projection: proj, strength: state === 2 ? 0.6 : 1, t, port: [0, 0, canvas.width, canvas.height] });
+    host.onFrame({ state, view, projection: proj, strength: state === 2 ? 0.6 : 1, t, byHand: this.byHand, bearing: this.bearing, port: [0, 0, canvas.width, canvas.height] });
   }
 
   // Once a second, for the measurements: the delay found, and the share of pictures with the tracker found though blurred.
@@ -213,7 +215,9 @@ export class CameraView {
   tap(x, y) {
     if (!this.last) return;
     const v = this.last.view, dist = v ? Math.hypot(v[12], v[13], v[14]) : 0.5;
-    this.host.core.place(handView(rayOf(this.last.proj, x, y), dist, this.up), this.t);
+    const view = handView(rayOf(this.last.proj, x, y), dist, this.up);
+    this.host.core.place(view, this.t);
+    this.byHand = true; this.bearing = this.host.bearing(view);
   }
 
   turn(a) { this.change(v => mul(v, rotY(a))); }

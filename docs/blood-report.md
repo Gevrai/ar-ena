@@ -341,3 +341,8 @@ About 280 lines more and 160 of tests; native and wasm gave the same numbers at 
   `std.test.fail_msg` with a string works at once.
 - A new number for each side in `memo` needed more room there for all (33 instead of 24): two places, one a plain array length.
 - One mistake that the tests of a grid of places found: a ball sent to the goal went past it again and again on long arenas.
+## 2026-12-29: headings from the compass, a rotation in the room (Opus 5.6)
+100 lines of Blood and 155 of tests in `track/`, a dozen lines and two tests in the room; track.wasm grew by 9 kB (2.6 kB packed).
+- Refused four times, all for missing types: float literals in tuples and lists, `.Some(..)` in one branch of an `if`, `??` between two
+  options. Each message named the fix. Tests then failed on one wrong expectation.
+- Found in passing: `room/check.mjs` and the native test share one checksum, so a new field in the listing changes it once, by hand.

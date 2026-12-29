@@ -21,8 +21,9 @@ export const covered = tag => {
 };
 
 // Half the sides in metres along the table's x and z. short: the arena's shorter side at its full size: larger, since one looks from farther away.
-export const sizeOf = (tag, short) => {
-  const [x, z] = covered(tag).map(v => v + BORDER), long = Math.max(x, z, 0.072 + 0.2 * short), less = Math.max(Math.min(x, z), long * 0.65);
+// turn: of the arena against the table, in radians: the board turns with it, what it covers doesn't.
+export const sizeOf = (tag, short, turn = 0) => {
+  const [w, l] = covered(tag), c = Math.abs(Math.cos(turn)), s = Math.abs(Math.sin(turn)), [x, z] = [w * c + l * s, w * s + l * c].map(v => v + BORDER), long = Math.max(x, z, 0.072 + 0.2 * short), less = Math.max(Math.min(x, z), long * 0.65);
   return x >= z ? [long / 2, less / 2] : [less / 2, long / 2];
 };
 
@@ -37,8 +38,8 @@ export class Slate {
   constructor(gl) { this.gl = gl; this.tex = null; this.side = [1, 0]; this.ink = 0; this.busyAt = -Infinity; this.key = ''; }
 
   // The thing for look.js, where it lies. half: its half sides in metres on the table; turned: the game lies across the table.
-  thing(kind, tag, short, metres, turned) {
-    const [x, z] = sizeOf(tag, short).map(v => v / metres), [hx, hz] = turned ? [z, x] : [x, z];
+  thing(kind, tag, short, metres, turned, turn) {
+    const [x, z] = sizeOf(tag, short, turn).map(v => v / metres), [hx, hz] = turned ? [z, x] : [x, z];
     return { kind, x: 0, y: 0, z: 0, hx, hy: 0, hz, corner: 0.05, turn: 0, grow: 1, dome: 0, owner: [1, 1, 1, -1] };
   }
 

@@ -58,7 +58,7 @@ priv fn count_of(t: Table, peer: u32, kind: u8) -> u32 {
 
 priv fn join(mut t: Table, peer: u32, code: str, name: str = "Ann", color: u32 = 0, token: str = "") {
     t.hub.open(peer, code, chance(peer))
-    say(mut t, peer, HELLO, "{\"v\":3,\"name\":\"$name\",\"color\":$color,\"pattern\":2,\"token\":\"$token\"}")
+    say(mut t, peer, HELLO, "{\"v\":4,\"name\":\"$name\",\"color\":$color,\"pattern\":2,\"token\":\"$token\"}")
 }
 
 /// The welcome; an empty room code stands for none.
@@ -84,6 +84,8 @@ priv fn nothing_listed() -> Listing {
         y_cm: 0.0,
         scale: 0.0,
         corners: 0.0,
+        rotation: 0.0,
+        north: .None,
         own_size: false,
         own_corners: false,
         tag_mm: 0.0,
@@ -141,7 +143,7 @@ test "the first makes a room, others come with its code" {
     let t = table()
     join(mut t, 1, "", "Ann", 5)
     let first = welcome_of(t, 1)
-    assert first.v == 3
+    assert first.v == 4
     assert first.room.len() == 4
     for c in first.room.chars() {
         assert CODE_SIGNS.contains(std.text.from_scalar(c))
@@ -175,7 +177,7 @@ test "refusals: unknown code, other version, full, too many rooms" {
     say(mut t, 20, HELLO, "{\"v\":1,\"name\":\"Old\"}")
     assert refused_of(t, 20) == "version"
     t.hub.open(21, code, chance(21))
-    say(mut t, 21, HELLO, "{\"v\":4,\"new\":[]}")
+    say(mut t, 21, HELLO, "{\"v\":5,\"new\":[]}")
     assert refused_of(t, 21) == "version"
     let small = table(2)
     join(mut small, 1, "")
@@ -195,7 +197,7 @@ test "when all rooms are taken, the one left alone longest makes way" {
     t.hub.gone(1)
     run(mut t, 10)
     join(mut t, 4, "")
-    assert welcome_of(t, 4).v == 3
+    assert welcome_of(t, 4).v == 4
     join(mut t, 5, welcome_of(t, 2).room)
     assert refused_of(t, 5) == "room"
     join(mut t, 6, welcome_of(t, 1).room, "Ann", 0, welcome_of(t, 1).token)
@@ -209,7 +211,7 @@ test "two rooms with the same luck get different codes" {
     let t = table()
     for p in 1u32..4 {
         t.hub.open(p, "", chance(1))
-        say(mut t, p, HELLO, "{\"v\":3}")
+        say(mut t, p, HELLO, "{\"v\":4}")
     }
     let a = welcome_of(t, 1).room
     let b = welcome_of(t, 2).room
@@ -619,6 +621,29 @@ test "a minigame brings its size until the host sets one, and again when asked" 
     let own = list_of(mut t, 2)
     assert own.x_cm == 24.0 && own.y_cm == 24.0 && own.scale == 1.0 && own.corners == 1.0 && own.own_size && own.own_corners
     assert t.hub.rooms[0].game.long == 1.0
+}
+
+test "the host turns the arena for everybody, over all minigames, until the usual size is asked for" {
+    let (t, _) = full_table(2)
+    say(mut t, 1, WISH, "{\"rotation\":135}")
+    say(mut t, 2, WISH, "{\"rotation\":20}")
+    for junk in ["-1", "360.5", "1e300", "null"] {
+        say(mut t, 1, WISH, "{\"rotation\":${junk}}")
+    }
+    say(mut t, 1, WISH, "{\"mode\":1}")
+    let list = list_of(mut t, 2)
+    assert list.rotation == 135.0 && list.own_size && list.own_corners && list.north is .None
+    say(mut t, 1, WISH, "{\"own_size\":true}")
+    assert list_of(mut t, 2).rotation == 0.0
+}
+
+test "the first phone that knows it tells how the marker lies to north, once" {
+    let (t, _) = full_table(3)
+    for wish in ["{\"north\":-3}", "{\"north\":361}", "{\"north\":212.5}", "{\"north\":10}"] {
+        say(mut t, 2, WISH, wish)
+    }
+    say(mut t, 1, WISH, "{\"north\":90,\"own_size\":true}")
+    assert list_of(mut t, 3).north == .Some(212.5)
 }
 
 test "the host picks a theme for everybody, or leaves it to the minigame; nothing but a key gets through" {

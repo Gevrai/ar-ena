@@ -6,7 +6,7 @@ import { dress } from './dress.js';
 import { Minigames, Sizes } from './choice.js';
 import { follow, change, kept, remembered, pick, sizeOf, wordsOf } from './sides.js';
 import { Ruler } from './ruler.js';
-import { mul } from './mat.js';
+import { onTable, inGame } from './frame.js';
 import { pageOf, optionOf } from './modes/list.js';
 import { EXTRAS, extrasOf } from './extras.js';
 import { RemoteGame } from './remote.js';
@@ -61,13 +61,9 @@ const heldAt = (view, proj, metres, tall) => [...placeOf(view, metres, tall), vi
 // What a score is called. n: for one or many.
 const UNIT = { seconds: () => 's', points: n => (n === 1 ? 'point' : 'points') };
 
-// The game's length can lie along the table's x axis: then its place (x, z) is at (z, -x) on the table, and everything here
-// sees the table turned by a right angle.
-const QUARTER = [0, 0, -1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1];
-const turned = (f, arena) => (arena[1] && f.view ? { ...f, view: mul(f.view, QUARTER) } : f);
-
 export class GameScreen {
-  // on: {refused(code), gone(), seat(room, token), room()}: what the page has to do when playing with others; tag(): the tracker's size in metres.
+  // on: {refused(code), gone(), seat(room, token), room(), bearing(view)}: what the page has to do when playing with others;
+  // tag(): the tracker's size in metres.
   constructor(gl, root, on = {}) {
     this.root = root;
     this.on = on;
@@ -268,7 +264,10 @@ export class GameScreen {
 
   // Without AR: from where this player looks, in radians around the table. Where the minigame doesn't mind, and while the size
   // is being set, X lies across the screen.
-  get side() { const { page, source } = this; return page && page.heading && source && this.g && !this.sizing_ ? page.heading(this.g, source.me) + (source.arena[1] ? Math.PI / 2 : 0) : 0; }
+  get side() { const { page, source } = this; return page && page.heading && source && this.g && !this.sizing_ ? page.heading(this.g, source.me) + (source.arena[1] ? Math.PI / 2 : 0) - this.turn : 0; }
+
+  // How far the arena is turned clockwise on the table, in radians.
+  get turn() { return (this.sides.rotation || 0) * Math.PI / 180; }
 
   // Another minigame: its buttons, its look, its module.
   turnTo(about, option) {
@@ -449,13 +448,15 @@ export class GameScreen {
   frame(picture) {
     const { source, controls } = this, now = this.now = performance.now();
     if (!source || !this.count) return;
-    let f = turned(picture, source.arena), metres = source.arena[0] / 100; // of the game's unit
+    const table = onTable(picture, this.sides.rotation || 0, this.agreed());
+    let f = inGame(table, source.arena), metres = source.arena[0] / 100; // of the game's unit
     const placing = !$('hand').hidden;
     const there = !!f.view && f.state > 0, seen = there && inPicture(f.projection, f.view, metres * source.arena[2], metres * source.arena[3]);
     const gap = this.lastFrame !== undefined && now - this.lastFrame > LOST;
     this.lastFrame = now;
     if (seen) this.seen = now;
     if (there) this.heading.look(f.view);
+    this.tellNorth(picture);
     this.there = there && !placing;
     // Others see it, and a minigame may need it. Only while the arena really is where it is drawn.
     // A throw starts where the phone is at that moment: while charging and when letting go it goes with every picture.
@@ -484,7 +485,7 @@ export class GameScreen {
     source.release(g, Math.min(1000, now - this.drawnAt || 0), this.charged ? held : null);
     this.drawnAt = now;
     const list = source.events();
-    f = turned(picture, source.arena); metres = source.arena[0] / 100; // it may have another size now
+    f = inGame(table, source.arena); metres = source.arena[0] / 100; // it may have another size now
     const before = this.phase, { about } = source;
     hear.picture(source, g, now, this.paused);
     this.phase = g[1]; this.tick = g[0];
@@ -504,14 +505,33 @@ export class GameScreen {
     this.falls = !!hand && hand.falls;
     if (f.view) {
       this.drawing.draw(f.projection, f.view, f.strength, metres, g, source.me, now, controls.enabled && about.controls.includes('dash') ? this.aim : null, {
-        things: g.subarray(THINGS + 1), n: g[THINGS], arena: source.arena, hand, port: f.port, still: f.flat, tag: this.on.tag ? this.on.tag() : undefined,
+        things: g.subarray(THINGS + 1), n: g[THINGS], arena: source.arena, hand, port: f.port, still: f.flat, tag: this.on.tag ? this.on.tag() : undefined, turn: this.turn,
         scores: about.score === 'lives' ? null : source.scores, phones: $('figures').checked ? this.places(source.phones, unit / metres) : null, page: this.page, teams });
       this.draws.push(performance.now() - t);
       this.keepOff(throws && this.drawing.clearance < 0 && this.there);
     }
-    if (this.sizing_) { if (picture.view && this.there) { const { sides } = this; this.ruler.draw(picture.projection, picture.view, picture.port, this.canvas, this.half, [sides.x_cm, sides.y_cm], this.sizes.dragged); } else this.ruler.hide(); }
+    if (this.sizing_) { if (table.view && this.there) { const { sides } = this; this.ruler.draw(table.projection, table.view, table.port, this.canvas, this.half, [sides.x_cm, sides.y_cm], this.sizes.dragged); } else this.ruler.hide(); }
     this.balls = this.used(g); this.lives = g[HEAD + source.me * EACH + 2];
     this.show(g, teams, metres);
+  }
+
+  // ---- The compass, for those who placed the arena by hand in a room (frame.js)
+  // Where the arena's far side points for all: north, or as the marker lies once a phone has told it. During a round nothing
+  // turns.
+  agreed() {
+    const { remote, phase } = this;
+    if (!remote || !remote.room) return null;
+    if (this.northOf !== remote || (phase !== COUNTDOWN && phase !== PLAY)) { this.northOf = remote; this.north = remote.room.north || 0; }
+    return this.north;
+  }
+
+  // This phone sees the marker and has a compass: the first one tells the others how the marker lies. The room takes one answer.
+  tellNorth(f) {
+    const { remote, now } = this;
+    if (!remote || !remote.room || remote.status !== 'on' || typeof remote.room.north === 'number' || f.flat || f.byHand || f.state !== 1 || now - (this.toldAt || 0) < 2000) return;
+    this.toldAt = now;
+    const north = this.on.bearing(f.view);
+    if (north !== null) remote.wish({ north });
   }
 
   // The phones' places in the arena's unit.

@@ -116,6 +116,10 @@ for (const t of process.argv.includes('--drawn') ? [] : themes) {
 {
   const { sizeOf, covered, grid } = await import('../js/slate.js'), bad = [];
   for (const tag of [undefined, 0.02, 0.0405, 0.041, 0.045, 0.052, 0.12, 0.2]) for (let cm = 12; cm <= 150; cm += 6) { const [x, z] = sizeOf(tag, cm / 100), [a, b] = covered(tag); if (!(2 * x >= a + 0.009 && 2 * z >= b + 0.009)) bad.push([tag, cm]); }
+  for (const tag of [undefined, 0.05]) for (let deg = 0; deg < 360; deg += 15) { // turned: the card's corners lie on it
+    const a = deg * Math.PI / 180, [x, z] = sizeOf(tag, 0.24, a), [w, l] = covered(tag);
+    for (const k of [-1, 1]) if (Math.abs(w / 2 * Math.cos(a) + k * l / 2 * Math.sin(a)) > x || Math.abs(w / 2 * Math.sin(a) - k * l / 2 * Math.cos(a)) > z) bad.push([tag, deg]);
+  }
   check('the slate covers the tracker card or the phone, on every arena', !bad.length && covered(0.041)[0] >= 0.085 && covered(0.041)[1] >= 0.055, JSON.stringify(bad));
   check('a field for each of 16 players', Array.from({ length: 16 }, (_, i) => i + 1).every(n => [[150, 73], [70, 95], [43, 90]].every(([w, h]) => { const { c, rows, size } = grid(n, w, h); return c * rows >= n && size * rows <= h + 1e-6 && size * c * 1.2 <= w + 1e-6; })));
 }
