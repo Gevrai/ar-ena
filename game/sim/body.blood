@@ -192,17 +192,17 @@ pub fn Body.rest_on(mut b: Body, block: Block, radius: f32) -> f32 {
     up
 }
 
-/// Keeps the ball out of a ring's tube, and bounces it off.
-fn Body.meet_ring(mut b: Body, ring: Ring, radius: f32, bounce: f32) {
+/// Keeps the ball out of a ring's tube, and bounces it off. Gives its speed out of the tube, below 0 for one that hit it.
+fn Body.meet_ring(mut b: Body, ring: Ring, radius: f32, bounce: f32) -> f32 {
     let dx = b.x - ring.x
     let dz = b.z - ring.z
     let high = b.y - ring.y
     let reach = radius + ring.tube
-    if high.abs() >= reach { return }
+    if high.abs() >= reach { return 0.0 }
     let away = length(dx, dz)
     let over = away - ring.radius
     let gap = length(over, high)
-    if gap >= reach { return }
+    if gap >= reach { return 0.0 }
     let nx = if away > 0.0001 { dx / away } else { 1.0 }
     let nz = if away > 0.0001 { dz / away } else { 0.0 }
     // In the middle of the tube: up.
@@ -212,11 +212,12 @@ fn Body.meet_ring(mut b: Body, ring: Ring, radius: f32, bounce: f32) {
     b.z += nz * out * (reach - gap)
     b.y += up * (reach - gap)
     let into = (b.vx * nx + b.vz * nz) * out + b.vy * up
-    if into >= 0.0 { return }
+    if into >= 0.0 { return 0.0 }
     let back = into * (1.0 + if -into > SOFT { bounce } else { 0.0 })
     b.vx -= nx * out * back
     b.vz -= nz * out * back
     b.vy -= up * back
+    into
 }
 
 /// Below this speed braking fades into normal pushing, so that the push never jumps.

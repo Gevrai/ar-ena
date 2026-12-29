@@ -35,6 +35,7 @@ priv struct Pick {
     option: f64 = 0.0
     walls: bool = false
     clutter: bool = false
+    aim: bool = false
 }
 
 @derive(std.Json)
@@ -55,9 +56,10 @@ priv struct Wish {
     skip: Option<f64> = .None
     mode: Option<f64> = .None
     option: Option<f64> = .None
-    /// Walls around the arena and clutter on it. Another minigame begins without, unless they come with it.
+    /// Walls around the arena, clutter on it, the line for aiming. Another minigame begins without, unless they come with it.
     walls: Option<bool> = .None
     clutter: Option<bool> = .None
+    aim: Option<bool> = .None
     theme: Option<str> = .None
     x_cm: Option<f64> = .None
     y_cm: Option<f64> = .None
@@ -96,6 +98,7 @@ priv struct Listing {
     option: u32
     walls: bool
     clutter: bool
+    aim: bool
     theme: str
     x_cm: f64
     y_cm: f64
@@ -116,6 +119,7 @@ priv struct NightEntry {
     option: u32
     walls: bool = false
     clutter: bool = false
+    aim: bool = false
     /// 0 to come or on, 1 played, 2 skipped.
     done: u32
 }

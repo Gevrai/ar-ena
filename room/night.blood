@@ -102,7 +102,7 @@ priv fn listed(picks: Vec<Pick>) -> Vec<NightEntry> {
         let .Some(mode) = whole(.Some(p.mode), 0, 1000) else { return [] }
         let .Some(option) = whole(.Some(p.option), 0, 1000) else { return [] }
         if !exists(mode, option) { return [] }
-        out.push(NightEntry { mode, option, walls: p.walls, clutter: p.clutter, done: 0 })
+        out.push(NightEntry { mode, option, walls: p.walls, clutter: p.clutter, aim: p.aim, done: 0 })
     }
     out
 }
@@ -208,10 +208,10 @@ priv fn play_next(mut r: Room) {
 /// The lobby takes the shape of a minigame of the night.
 priv fn show_game(mut r: Room, e: NightEntry) {
     let same = e.mode == mode_of(r.game) && e.option == option_of(r.game)
-    if same && e.walls == walls_of(r.game) && e.clutter == clutter_of(r.game) { return }
+    if same && e.walls == walls_of(r.game) && e.clutter == clutter_of(r.game) && e.aim == aim_of(r.game) { return }
     if same || choose_mode(mut r.game, e.mode, e.option) {
         if !same { fit_size(mut r) }
-        add_extras(mut r.game, e.walls, e.clutter)
+        add_extras(mut r.game, e.walls, e.clutter, e.aim)
         r.news = true
     }
 }

@@ -162,13 +162,14 @@ What happens in several phases at once, or a round that never ends, is the usual
 | Things | `Thing` in `show`: `kind` is what the page draws; `solid` ones are walls and platforms with `bounce` |
 | Boards around, a dome | `m.walled`, `m.dome`; `m.ridge`: the dome falls towards the two short sides only (its thing has state 1) |
 | Walls and clutter that a host may add | `m.allows = WALLS \| CLUTTER` in the mode's file, nothing more: the page shows the switches, `core/extras.blood` does the rest. Only where a round also ends when nobody falls: score or time must end it. What lies on the ground stays out of the clutter with `g.beside_pieces(..)`; a bot's own score for a direction can take `g.in_the_way(..)` off, `chase`, `flee` and `go_to` do it by themselves |
+| The dotted line of a throw only when the host wants it | `AIM` in `m.allows`; without it a mode that throws always shows the line |
 | A stick, but no ball of one's own | `m.controls = USES_STICK \| NO_BALL`: the joystick stays in `g.bodies[i].sx sz`, and bots' `intend` steers it too |
 | A button whose moment counts | `m.controls` with `USES_HIT`, never together with the dash: the page shows one button "Hit" in the dash's place, with its rest. `m.press_rest`: seconds until the next press. `g.since_press(i)`: steps since the press, 1 in its first step, 0 when it is ready again. `g.balls[i].rest` may be made shorter after a success; `g.balls[i].tired` (60 at most, counts down) is free, for example for "it touched so long ago". Tell a success as `STRIKE` with its strength: the page forecasts that event, all others of a mode come late over the network. Bots: `g.balls[i].rest = g.press_rest() - 1` in `play`, or button 1 in `intend`. Example: `goals_meets` |
 | Other lives than usual | `m.lives`, a `fn(Game) -> u32`, 9 at most |
 | Throwing | `m.controls = USES_THROW` and `m.throw`: balls in hand, throws in a round, speed, lift, closed ring, bounce, rolling (`core/throw.blood`). The rest comes by itself, see "Throwing" |
 | Standing over the arena | the closed ring of `clear: 0.0` already refuses a phone above the platform; below 0 it refuses none |
 | Loose balls | `g.loose[k]` with the body `g.bodies[SLOTS + k]`; to take one away, set its `y` below -1 in `play`; a mode's own ball is kept in by boards only once `landed` is true; `g.add_ball(..)`, `state` for a mark of your own, `g.is_still()`. After `play` places in the list change, `id` doesn't. A state from another phone can hold any loose balls, or none: look before `g.loose[0]` |
-| A ring in the air | `Thing { kind: RING, ring: true, y: .., high: tube, .. }`; `for p in g.passes`: ball `p.ball` fell through `things[p.ring]` |
+| A ring in the air | `Thing { kind: RING, ring: true, y: .., high: tube, .. }`; `for p in g.passes`: ball `p.ball` fell through `things[p.ring]`; `for p in g.rims`: it hit that ring's tube. What stands under it is a `POST`, a solid disc with the ring's `y` as its `high`. Example: `hoops_show` |
 | Turns | `g.give_turn(slot, seconds)`, `g.turn`, `g.turn_left`; with a turn given only that one can throw |
 | Teams | `m.teams = true`; `g.side(i) == g.side(j)` |
 | Several rounds | `m.rounds = 3`, or 0: as many as players, and `g.turn` is somebody else at the start of each. Points stay, the most win in the end. `m.enough` ends a series early, `m.extra` adds rounds while the lead is shared |
@@ -299,7 +300,7 @@ What `docs/plan.md` leaves to the core:
   (half sizes: its outer edge, and half its thickness), 4 mark (bomb, crown, "it", a coin; floats over its owner), 5 the line
   around the platform behind which one throws, 6 boards around the platform, 7 dome (y half size: half its height; the
   floor is `height * (1 - (out / half width)^2)`; state 1: `height * (1 - (z / half length)^2)`), 8 wall, 9 goal (state 1:
-  closed; progress: lives left; half sizes: half the goal's width, and its depth), 10 paddle, 11 clutter. The twelfth value of a
+  closed; progress: lives left; half sizes: half the goal's width, and its depth), 10 paddle, 11 clutter, 12 a slim post. The twelfth value of a
   thing, but a loose ball, is its turn around the upright axis: its x half size lies along (cos, 0, sin).
 - **Events**: 10 to 29 the mode's, 30 throw (strength), 31 turn of a slot, 32 a round of a series is over (slot: who won it),
   33 a press of the hit button that met something (slot: whose, strength: how well), 34 held too long, nothing thrown.
@@ -312,9 +313,9 @@ What `docs/plan.md` leaves to the core:
   The phones of a `LongPlay` stand at x 3, z within 1, which a line across a long arena may keep from ever throwing.
 - **`gm_phone`** takes only people's slots, places up to 15.9 and any direction that isn't 0. Bots stand around the platform
   in modes with `throw`; `gm_phones` shows them too.
-- **Saves** are version 8. Walls and clutter are two bits in one of its bytes, the pieces follow at the end, 9 bytes each: without
-  them a save is what it was.
-- **`gm_extras(h, bits: u32) -> u32`**, in the lobby: 1 walls, 2 clutter, all at once; what the mode doesn't allow
+- **Saves** are version 8. Walls, clutter and the line are three bits in one of its bytes, the pieces follow at the end, 9 bytes each:
+  without them a save is what it was.
+- **`gm_extras(h, bits: u32) -> u32`**, in the lobby: 1 walls, 2 clutter, 4 the dotted line, all at once; what the mode doesn't allow
   stays off, and outside the lobby it gives 0. `extras` in `gm_about` names those allowed. `gm_mode` begins without any. The clutter (at most
   12 pieces) is laid anew for every round, after the starting places; the lobby has one to look at. A piece is low enough to
   jump onto; the walls hold at every height.

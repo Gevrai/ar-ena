@@ -289,9 +289,9 @@ test "nonsense about nights and teams changes nothing and stops nothing" {
 
 test "each minigame of a night has its own walls and clutter" {
     let (t, _) = full_table(3)
-    wish(mut t, "{\"night\":[{\"mode\":4,\"clutter\":true},{\"mode\":4,\"walls\":true},{\"mode\":0,\"walls\":true}]}")
+    wish(mut t, "{\"night\":[{\"mode\":4,\"clutter\":true},{\"mode\":4,\"walls\":true},{\"mode\":0,\"walls\":true},{\"mode\":9,\"aim\":true}]}")
     let n = night_of(t, 2)
-    assert n.list[0].clutter && !n.list[0].walls && n.list[1].walls && !n.list[1].clutter
+    assert n.list[0].clutter && !n.list[0].walls && n.list[1].walls && !n.list[1].clutter && !n.list[0].aim && n.list[3].aim
     wish(mut t, "{\"start\":true}")
     assert mode_now(t) == 4 && clutter_of(t.hub.rooms[0].game) && !walls_of(t.hub.rooms[0].game)
     wish(mut t, "{\"skip\":0}")
@@ -300,4 +300,7 @@ test "each minigame of a night has its own walls and clutter" {
     wish(mut t, "{\"skip\":1}")
     wish(mut t, "{\"start\":true}")
     assert is_playing(t.hub.rooms[0].game) && mode_now(t) == 0 && !walls_of(t.hub.rooms[0].game)
+    wish(mut t, "{\"skip\":2}")
+    wish(mut t, "{\"start\":true}")
+    assert is_playing(t.hub.rooms[0].game) && mode_now(t) == 9 && aim_of(t.hub.rooms[0].game)
 }

@@ -276,3 +276,18 @@ test "native play of ringer gives the recorded numbers" {
     check_long_play(LongPlay { mode: 9, option: 0, long: 1.6, corner: 0.3, people: 2, bots: 4, sum: 580881095 })
     check_size_play(SizePlay { mode: 9, option: 0, x: 90.0, y: 40.0, scale: 0.7, corner: 0.5, people: 1, bots: 4, sum: 796190395 })
 }
+
+test "the dotted line is there only when the host has switched it on, through a save too" {
+    for on in [false, true] {
+        let g = Game.new(3)
+        assert g.choose(9, 0) && g.extras == 0 && (!on || g.add_extras(AIM))
+        assert g.join(0) is .Some(_) && g.phone(0, 0.0, 1.5, 2.0, 0.0, -0.6, -1.0)
+        g.input(0, 0.0, 0.0, 4)
+        run(mut g, 30)
+        let copy = Game.new(1)
+        assert copy.load(bytes_of(g)) && bytes_of(copy) == bytes_of(g)
+        let out: [f32; 64] = [0.0; 64]
+        let n = copy.hand_of(0, [0.0f32, 1.5, 2.0, 0.0, -0.6, -1.0, 0.0, 1.0, 0.0, 0.6][..], mut out[..]).to_u64()
+        assert out[4] > 0.3 && (n > HAND_SIZE) == on && n >= HAND_SIZE
+    }
+}

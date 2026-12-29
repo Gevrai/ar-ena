@@ -50,7 +50,7 @@ pub struct Mode {
     pub enough: fn(Game) -> bool
     /// Boards around the platform that no ball gets over.
     pub walled: bool
-    /// What the host may add, `WALLS | CLUTTER` (`core/extras.blood`).
+    /// What the host may add, `WALLS | CLUTTER | AIM` (`core/extras.blood`).
     pub allows: u32
     /// The platform curves up to this height in its middle, and balls run down to the edge.
     pub dome: f32
@@ -134,6 +134,8 @@ pub const GOAL: u32 = 9
 pub const PADDLE: u32 = 10
 /// A piece of clutter; its state, 0 to 2, may tell it from its neighbours.
 pub const PIECE: u32 = 11
+/// A slim post that holds something up, striped so that the eye can count its height.
+pub const POST: u32 = 12
 
 /// Controls.
 pub const USES_STICK: u32 = 1

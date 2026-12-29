@@ -108,7 +108,7 @@ pub struct Touch {
 /// More than the balls of a full arena can have at once; what goes beyond is lost.
 const MOST_TOUCHES: u64 = 256
 
-/// Ball `ball` (as in `Touch`) fell through the ring `things[ring]` in this step.
+/// Ball `ball` (as in `Touch`) fell through the ring `things[ring]` in this step, or hit its rim.
 @derive(Copy)
 pub struct Pass {
     pub ball: u64
@@ -170,6 +170,7 @@ pub struct Game {
     /// What happened in this step, for the mode's `play`.
     pub touches: Vec<Touch>
     pub passes: Vec<Pass>
+    pub rims: Vec<Pass>
     /// Used within a step only.
     priv reports: Vec<sim.Report>
 }
@@ -212,6 +213,7 @@ pub fn Game.new(seed: u32) -> Game {
         rings: Vec.with_capacity<sim.Ring>(MOST_THINGS),
         touches: Vec.with_capacity<Touch>(MOST_TOUCHES),
         passes: Vec.with_capacity<Pass>(MOST_TOUCHES),
+        rims: Vec.with_capacity<Pass>(MOST_TOUCHES),
         reports: Vec.with_capacity<sim.Report>(sim.MOST_REPORTS),
     }
     for _ in 0..SLOTS {
@@ -814,6 +816,7 @@ fn Game.travel(mut g: Game) {
     }
     g.touches.clear()
     g.passes.clear()
+    g.rims.clear()
     let feel = g.physics()
     let wall: Option<sim.Shape> = .None
     if g.phase is .Lobby || walled { wall = .Some(g.walls()) }
@@ -824,7 +827,11 @@ fn Game.travel(mut g: Game) {
             let r = g.reports[k]
             let one = g.player_of(r.one)
             if r.what is .Through {
-                g.note_pass(r.one, r.other)
+                g.note_pass(r.one, r.other, false)
+                continue
+            }
+            if r.what is .Rim {
+                g.note_pass(r.one, r.other, true)
                 continue
             }
             if r.what is .Landing {
@@ -876,11 +883,12 @@ fn Game.note_soft_touches(mut g: Game) {
 }
 
 /// Which of the things the ring is.
-fn Game.note_pass(mut g: Game, ball: u64, ring: u64) {
+fn Game.note_pass(mut g: Game, ball: u64, ring: u64, rim: bool) {
     let n: u64 = 0
     for k in 0..g.things.len() {
         if !g.things[k].ring { continue }
-        if n == ring && g.passes.len() < MOST_TOUCHES { g.passes.push(Pass { ball, ring: k }) }
+        if n == ring && rim && g.rims.len() < MOST_TOUCHES { g.rims.push(Pass { ball, ring: k }) }
+        if n == ring && !rim && g.passes.len() < MOST_TOUCHES { g.passes.push(Pass { ball, ring: k }) }
         n += 1
     }
 }

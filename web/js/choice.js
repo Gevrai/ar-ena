@@ -1,5 +1,5 @@
 // The panels where a minigame and the arena are chosen: in the lobby by the host, and alone before a round. Everything about the minigames comes from the core (gm_about), and about the themes from the looks. act(what)
-// gets the same words as the room's wishes: {mode}, {option}, {walls}, {clutter}, {theme}, {x_cm}, {y_cm}, {scale}, {corners}, {own_size: true}.
+// gets the same words as the room's wishes: {mode}, {option}, {walls}, {clutter}, {aim}, {theme}, {x_cm}, {y_cm}, {scale}, {corners}, {own_size: true}.
 import { LEAST, MOST, LEAST_SCALE, MOST_SCALE } from './sides.js';
 import { swatch } from './dress.js';
 import { pageOf } from './modes/list.js';
@@ -51,7 +51,7 @@ export class Minigames {
   // The theme of a minigame: its own, or Neon for one that names none (as in look.js).
   themeOf(m) { return this.themes.find(t => t.key === m.theme) || this.themes.find(t => t.key === 'neon'); }
 
-  // now: {mode, option, walls, clutter, theme}; modes: from the core. A room of an older version doesn't tell walls and clutter.
+  // now: {mode, option, walls, clutter, aim, theme}; modes: from the core. A room of an older version doesn't tell the extras.
   show(modes, now) {
     if (this.built !== modes) {
       this.built = modes;

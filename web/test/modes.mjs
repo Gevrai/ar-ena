@@ -517,7 +517,7 @@ for (const key of Object.keys(NAMES).filter(has)) {
       await p.click('go');
       await is(p, 2);
       if (key === 'hoops') {
-        assert.equal((await marks(p, RINGS)).length, 3);
+        assert.equal((await marks(p, RINGS)).length, 1);
         await sleep(500); await shot(p, `${name}-hoops-hand`);
         await throwOne(p, `${name}-hoops-charge`);
         await sleep(300); await shot(p, `${name}-hoops-thrown`);
@@ -790,7 +790,7 @@ const watched = async (p, power, name) => {
   await sleep(350);
   return p.eval('__balls');
 };
-const flies = (list, what, still) => {
+const flies = (list, what, still, dotted = true) => { // dotted: false where the host has to switch the line on
   const first = list.findIndex(f => f.thrown);
   assert.ok(first > 0, `${what}: seen in the hand, then thrown: ${list.map(f => f.power.toFixed(2) + (f.thrown ? '!' : '') + f.own.length)}`);
   assert.ok(list.slice(first).every(f => f.thrown), `${what}: once thrown, not back in the hand: ${list.map(f => f.power.toFixed(2) + (f.thrown ? '!' : ''))}`);
@@ -802,6 +802,7 @@ const flies = (list, what, still) => {
   console.log(`     ${what}: first drawn ${off.toFixed(1)} px from the hand, then ${after.slice(1, 5).map(f => Math.round(Math.hypot(f.screen[0][0] - hand.screen[0][0], f.screen[0][1] - hand.screen[0][1]))).join(', ')}; ${dots.length} dots at ${hand.power.toFixed(2)}, at most ${(away / ball.own[0][3]).toFixed(2)} radii from its way; ${((ball.t - list[0].t) / first).toFixed(0)} ms a picture`);
   assert.ok(off < still, `${what}: a jump of ${off} px`);
   near(size, 1, 0.001, 'the same size');
+  if (!dotted) { assert.equal(dots.length, 0, 'no dots'); return; }
   assert.ok(dots.length > 1, 'dots');
   // The power went on from that picture to the next, and with few pictures the lines between them cut the bend of the way.
   const far = Math.hypot(...[0, 1, 2].map(k => dots[dots.length - 1][k] - hand.own[0][k]));
@@ -812,9 +813,9 @@ for (const m of MODES.filter(m => m.controls.includes('throw'))) await test('thr
   await p.click('flat'); await until('the card', () => p.shown('card')); await dressed(p, ownTheme(m));
   await p.click('go'); await is(p, 2);
   await until('a ball in hand', async () => (await own(p))[7] > 0, 40000);
-  flies(await watched(p, 0.5, `throw-${m.key}`), 'upright', 6);
+  flies(await watched(p, 0.5, `throw-${m.key}`), 'upright', 6, !m.extras.includes('aim'));
   await p.screen(740, 360, 90); await sleep(500);
-  flies(await watched(p, 0.3, `throw-${m.key}-wide`), 'sideways', 6);
+  flies(await watched(p, 0.3, `throw-${m.key}-wide`), 'sideways', 6, !m.extras.includes('aim'));
   // Held on: up, down, and nothing.
   await until('the hand is free', async () => (await mine(p)) === 0 && (await own(p))[7] > 0, 60000);
   const used = (await own(p))[9];
@@ -828,7 +829,7 @@ for (const m of MODES.filter(m => m.controls.includes('throw'))) await test('thr
   assert.ok(list.every(f => f.own.length === 1 && !f.thrown), 'it stays in the hand');
   await press(p, 'throwButton', 'up'); await sleep(300);
   assert.deepEqual([await mine(p), (await own(p))[9]], [0, used], 'nothing thrown, nothing counted');
-  flies(await watched(p, 0.2), 'pressed again', 6);
+  flies(await watched(p, 0.2), 'pressed again', 6, !m.extras.includes('aim'));
   quiet(p);
 });
 if (has('hoops')) {
@@ -850,7 +851,7 @@ if (has('hoops')) {
       const p = await open(FILES + 's/?look=0', { mode: m.mode, bots: 1, level: 1, arena: { x_cm: x, y_cm: y, scale } }, { inject: [balls], width: 360, height: 640 });
       await p.click('flat'); await until('the card', () => p.shown('card')); await dressed(p, ownTheme(m));
       await p.click('go'); await is(p, 2);
-      flies(await watched(p, 0.5, `throw-${m.key}-${x}x${y}`), `${m.key} ${x} x ${y} at ${scale}`, 6);
+      flies(await watched(p, 0.5, `throw-${m.key}-${x}x${y}`), `${m.key} ${x} x ${y} at ${scale}`, 6, !m.extras.includes('aim'));
       quiet(p); await browser.tidy();
     }
     const inject = await XR();

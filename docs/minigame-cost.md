@@ -19,6 +19,10 @@ Walls and clutter, options for five minigames (Opus): 2026-12-29, 21:37 to 21:56
 apart; tokens not known to the worker. 195 lines and 252 of tests in `game/core/extras*.blood`; one word in the file of each minigame
 that allows them. 5.0 kB more to download in game.wasm, 0.6 in look.wasm.
 
+Hoops anew with one ring, and Ringer's switch for the dotted line (Opus): 2026-12-29, 21:59 to 22:27 UTC, waiting for the computer
+included and not measured apart; tokens not known to the worker. Hoops is about 200 lines and 190 of tests now; shared: 20 lines so that a mode
+learns that a ball hit a ring's tube, and one new kind of thing, a post.
+
 Groundwork, once: core tools and guide 54 min and 316,000 tokens; four themes with their tools in Blood 82 min and 346,000
 tokens. A further theme: Birthday cake took 24 min, 15 of them waiting, so 9 min of work, 158,000 tokens, one file of 293 lines, 1 line
 in the list and 4 shared; 4.5 kB more to download. Pop-up book: 35 min, 17 of them waiting, 173,000 tokens, 433 lines and 1 in the

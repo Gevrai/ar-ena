@@ -218,9 +218,10 @@ const HAS_TURNS: u32 = 4
 const HAS_LOOSE: u32 = 8
 /// And one more, which adds nothing.
 const IS_TURNED: u32 = 16
-/// These two, what the host has added; the clutter's pieces come last of all.
+/// These three, what the host has added; the clutter's pieces come last of all.
 const HAS_WALLS: u32 = 32
 const HAS_CLUTTER: u32 = 64
+const HAS_AIM: u32 = 128
 const TEAMS: u64 = 4
 const TURNS: u64 = 6
 const MOST_MORE: u64 = TEAMS + 2 + SLOTS * PHONE_SIZE + TURNS + 1 + MOST_LOOSE * LOOSE_SIZE + 1 + MOST_PIECES * PIECE_SIZE
@@ -279,6 +280,7 @@ pub fn Game.save(g: Game, mut out: [u8]) -> u32 {
         size += 1 + g.loose.len() * LOOSE_SIZE
     }
     if g.extras & WALLS != 0 { more = more | HAS_WALLS }
+    if g.extras & AIM != 0 { more = more | HAS_AIM }
     if g.extras & CLUTTER != 0 {
         more = more | HAS_CLUTTER
         size += 1 + g.pieces.len() * PIECE_SIZE
@@ -427,10 +429,10 @@ pub fn Game.load(mut g: Game, data: [u8]) -> bool {
     let corner = sim.get_far(data, mut at, sim.PLACE_GRID)
     let unit = sim.get(data, mut at, 2).to_f32() / UNIT_GRID
     let more = sim.get(data, mut at, 1)
-    if more > 127 { return false }
     let .Some(mode) = mode_of(kind & 31) else { return false }
     let option = kind >> 5
     let extras = (if more & HAS_WALLS != 0 { WALLS } else { 0 }) | (if more & HAS_CLUTTER != 0 { CLUTTER } else { 0 })
+        | (if more & HAS_AIM != 0 { AIM } else { 0 })
     if extras & ~mode.allows != 0 { return false }
     if option >= mode.options || !(wide >= NARROWEST - 0.001 && long >= wide && long <= LARGEST && corner >= SHARPEST * wide - 0.001 && corner <= wide) { return false }
     if unit < 1.0 { return false }
