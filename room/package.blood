@@ -1,0 +1,5 @@
+Package {
+    name: "room"
+    caps: []
+    deps: [Dep { name: "game" }]
+}

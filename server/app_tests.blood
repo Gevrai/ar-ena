@@ -46,7 +46,7 @@ priv fn recordings() -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } 
 }
 
 test "a batch is logged as one line and sent to listeners" {
-    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Random.Fixed, std.sys.Stdio.Null, http.SseHub.Memory(http.SseHubConfig {}), Arena(test_config()) } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Random.Fixed, std.sys.Stdio.Null, http.SseHub.Memory(http.SseHubConfig {}), Telemetry.Kept("/srv/data"), Arena(test_config()) } {
         lay_out()?
         assert get("/api/live").status == 200
         let pretty = "{\n \"device\": \"d1\", \"name\": \"a\\nb\", \"t\": 1798500000000, \"mode\": \"webxr\",\n \"m\": {\"fps\": 59.5}, \"extra\": [1] }"
@@ -68,7 +68,7 @@ test "a batch is logged as one line and sent to listeners" {
 }
 
 test "bad telemetry answers 400 and the server goes on" {
-    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Random.Fixed, std.sys.Stdio.Null, http.SseHub.None, Arena(test_config()) } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Random.Fixed, std.sys.Stdio.Null, http.SseHub.None, Telemetry.Kept("/srv/data"), Arena(test_config()) } {
         lay_out()?
         let deep = std.bytes.Bytes.new()
         deep.push_str(r#"{"device":"d","name":"n","t":1,"mode":"m","m":{},"x":"#)
@@ -109,7 +109,7 @@ test "bad telemetry answers 400 and the server goes on" {
 }
 
 test "numbers too large for a float are refused or stay valid JSON" {
-    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Random.Fixed, std.sys.Stdio.Null, http.SseHub.None, Arena(test_config()) } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Random.Fixed, std.sys.Stdio.Null, http.SseHub.None, Telemetry.Kept("/srv/data"), Arena(test_config()) } {
         lay_out()?
         let r = post_batch(r#"{"device":"d","name":"n","t":1e999,"mode":"m","m":{"a":-1e999}}"#)
         if r.status == 204 {
@@ -122,7 +122,7 @@ test "numbers too large for a float are refused or stay valid JSON" {
 }
 
 test "bodies over the limits are refused" {
-    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Random.Fixed, std.sys.Stdio.Null, http.SseHub.None, Arena(test_config()) } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Random.Fixed, std.sys.Stdio.Null, http.SseHub.None, Telemetry.Kept("/srv/data"), Arena(test_config()) } {
         lay_out()?
         let big = Vec.filled<u8>(MAX_TELEMETRY + 1, ' ')
         assert upload("/api/telemetry", big).status == 413
@@ -134,7 +134,7 @@ test "bodies over the limits are refused" {
 }
 
 test "a new listener gets the last batch of the newest 32 devices first" {
-    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Random.Fixed, std.sys.Stdio.Null, http.SseHub.Memory(http.SseHubConfig {}), Arena(test_config()) } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Random.Fixed, std.sys.Stdio.Null, http.SseHub.Memory(http.SseHubConfig {}), Telemetry.Kept("/srv/data"), Arena(test_config()) } {
         lay_out()?
         for i in 0..40 {
             assert post_batch(batch("d$i", 1)).status == 204
@@ -155,7 +155,7 @@ test "a new listener gets the last batch of the newest 32 devices first" {
 }
 
 test "a recording is stored byte for byte under a name the server builds" {
-    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Random.Fixed, std.sys.Stdio.Null, http.SseHub.None, Arena(test_config()) } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Random.Fixed, std.sys.Stdio.Null, http.SseHub.None, Telemetry.Kept("/srv/data"), Arena(test_config()) } {
         lay_out()?
         let bytes: Vec<u8> = []
         for i in 0..5000 { bytes.push((i % 256).to_u8()) }
@@ -180,7 +180,7 @@ test "a recording is stored byte for byte under a name the server builds" {
 }
 
 test "recordings stop at the quota" {
-    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Random.Fixed, std.sys.Stdio.Null, http.SseHub.None, Arena(test_config(100)) } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Random.Fixed, std.sys.Stdio.Null, http.SseHub.None, Telemetry.Kept("/srv/data"), Arena(test_config(100)) } {
         lay_out()?
         assert upload("/api/recording?device=d&name=a", Vec.filled<u8>(60, 1)).status == 200
         assert upload("/api/recording?device=d&name=b", Vec.filled<u8>(41, 1)).status == 507
@@ -191,7 +191,7 @@ test "recordings stop at the quota" {
 }
 
 test "files are served with their types and no-cache" {
-    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Random.Fixed, std.sys.Stdio.Null, http.SseHub.None, Arena(test_config()) } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Random.Fixed, std.sys.Stdio.Null, http.SseHub.None, Telemetry.Kept("/srv/data"), Arena(test_config()) } {
         lay_out()?
         let home = get("/")
         assert home.status == 200
@@ -207,7 +207,7 @@ test "files are served with their types and no-cache" {
 }
 
 test "no path leaves the web folder" {
-    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Random.Fixed, std.sys.Stdio.Null, http.SseHub.None, Arena(test_config()) } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Random.Fixed, std.sys.Stdio.Null, http.SseHub.None, Telemetry.Kept("/srv/data"), Arena(test_config()) } {
         lay_out()?
         let targets: Vec<str> = [
             "/../data/tls/key.pem",

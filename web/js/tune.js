@@ -5,7 +5,7 @@ import { load, save, send, server } from './net.js';
 export const TUNES = [
   [0, 'ACCEL', 'Push of the joystick', 2.8, 0.5, 8, 0.1],
   [1, 'DRAG', 'How fast speed fades', 2.4, 0.2, 8, 0.1],
-  [2, 'BRAKE', 'Stronger push against the movement', 1.6, 1, 5, 0.1],
+  [2, 'BRAKE', 'Strongest push against the movement', 2, 1, 5, 0.1],
   [3, 'DASH_SPEED', 'Speed of a dash', 2.3, 0.5, 4.5, 0.1],
   [4, 'DASH_TIME', 'Length of a dash (s)', 0.16, 0.02, 0.6, 0.02],
   [5, 'DASH_REST', 'Time until the next dash (s)', 1.8, 0.2, 4, 0.1],
@@ -21,6 +21,10 @@ export const TUNES = [
   [15, 'SHRINK_SPEED', 'Speed of shrinking', 0.02, 0.005, 0.1, 0.005],
   [16, 'OVER', 'Time after a round (s)', 5, 1, 15, 0.5],
   [17, 'START_RING', 'Starting places from the middle', 0.62, 0.3, 0.8, 0.02],
+  [18, 'JUMP_SPEED', 'Speed of a jump', 2.5, 1, 5, 0.1],
+  [19, 'AIR_CONTROL', 'Steering in the air', 0.25, 0, 1, 0.05],
+  [20, 'JUMP_REST', 'Rest after landing (s)', 0.15, 0.05, 1, 0.05],
+  [21, 'HEAVY', 'Weight after coming back', 6, 1, 20, 0.5],
 ];
 
 const short = v => String(Math.round(v * 1000) / 1000);
@@ -49,12 +53,15 @@ export class Tuning {
         show();
       };
       show();
-      return { what, name, normal, show };
+      return { what, name, normal, show, label };
     });
   }
 
-  // Tells a new game about every changed number.
-  apply() { this.rows.forEach(r => { if (this.values[r.name] !== undefined) this.tell(r.what, this.values[r.name], r.normal); }); }
+  // Tells a new game about every changed number. knows(what, value): numbers this core hasn't are left out.
+  apply(knows) {
+    this.rows = this.rows.filter(r => { const yes = knows(r.what, r.normal); if (!yes) r.label.remove(); return yes; });
+    this.rows.forEach(r => { if (this.values[r.name] !== undefined) this.tell(r.what, this.values[r.name], r.normal); });
+  }
 
   normal() {
     this.values = {};

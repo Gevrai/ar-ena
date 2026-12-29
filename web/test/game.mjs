@@ -21,9 +21,13 @@ const test = async (name, f, browser) => {
   if (browser) await browser.tidy();
 };
 const gameWasm = await readFile(join(here, '../wasm/game.wasm'));
+globalThis.window = { addEventListener() {} }; // net.js, which tune.js uses, listens for errors
+const { TUNES } = await import('../js/tune.js');
+let numbersKnown;
 const newGame = async () => new LocalGame((await WebAssembly.instantiate(gameWasm, {})).instance.exports);
 
 const numbers = async () => {
+  { const g = await newGame(); numbersKnown = TUNES.filter(t => g.knows(t[0], t[3])).length; }
   await test('joystick: the ball goes where the thumb points, from all sides, steep and flat, phone in any position', () => {
     const k = { fx: 900, fy: 900, cx: 0, cy: 0 };
     let worst = 0;
@@ -64,7 +68,7 @@ const numbers = async () => {
     for (let i = 0; i < 30; i++) go(16);
     assert.equal(g.out[1], 2);
     const from = [g.out[20], g.out[22]], far = Math.hypot(...from), dir = from.map(v => -v / far);
-    g.input(...dir, false);
+    g.input(...dir, 0);
     for (let i = 0; i < 40; i++) {
       const ms = 6 + 6 * rnd(), v = go(ms), now = v[20] * dir[0] + v[22] * dir[1], speed = Math.hypot(v[23], v[25]);
       if (x !== null && i > 20) big = Math.max(big, Math.abs((now - x) / (ms / 1000) - speed));
@@ -78,18 +82,24 @@ const numbers = async () => {
     go(-50); g.view(NaN); assert.ok(tick() <= n + 7);
     // Down and up again between two pictures.
     g.start(1); for (let i = 0; i < 20; i++) go(16);
-    g.events(); g.input(1, 0, true); g.input(1, 0, false); go(17); go(17);
+    g.events(); g.input(1, 0, 1); g.input(1, 0, 0); go(17); go(17);
     assert.ok(g.events().some(e => e.kind === 2 && e.slot === g.me), 'dash');
     const a = new Float32Array(SIZE), b = new Float32Array(SIZE), o = new Float32Array(SIZE);
     a.set([1, 0, 3, 1, 0, 0, 0], 16); b.set([1, 0, 3, 1, 1, 0, 0], 16);
     assert.equal(blend(a, b, 0.5, o)[20], 1, 'a jump to another place is not drawn as a flight');
   });
 
+  await test('tuning: the normal numbers are those of the core', async () => {
+    const rows = (await readFile(join(here, '../../game/README.md'), 'utf8')).matchAll(/^\| (\d+) \| (\w+) \| ([\d.]+) \|/gm);
+    assert.deepEqual(TUNES.map(t => [t[0], t[1], t[3]]), [...rows].map(r => [+r[1], r[2], +r[3]]));
+    assert.equal(numbersKnown, TUNES.length);
+  });
+
   await test('time for steps and view in one picture at 30 a second', async () => {
     for (const bots of [7, 15]) {
       const g = await newGame(), ms = [];
       g.tune(14, 600); g.start(bots);
-      for (let t = 0; t < 40000; t += 33.3) { const a = performance.now(); g.input(0.5, 0, false); g.view(t); g.events(); ms.push(performance.now() - a); }
+      for (let t = 0; t < 40000; t += 33.3) { const a = performance.now(); g.input(0.5, 0, 0); g.view(t); g.events(); ms.push(performance.now() - a); }
       ms.sort((a, b) => a - b);
       console.log(`     ${bots + 1} balls: median ${ms[ms.length >> 1].toFixed(3)} ms, 95% ${ms[Math.floor(ms.length * 0.95)].toFixed(3)} ms`);
       assert.ok(ms[ms.length >> 1] < 1);
@@ -98,16 +108,18 @@ const numbers = async () => {
 };
 
 // ---- In the browser. The spy hears what the page tells the core and what comes back.
-const spy = `(() => { const start = WebAssembly.instantiate, log = window.__gm = { input: null, view: null, dashes: 0 };
+const spy = `(() => { const start = WebAssembly.instantiate, log = window.__gm = { input: null, view: null, dashes: 0, jumps: 0, aims: [], levels: [], events: [], top: 0 };
   WebAssembly.instantiate = async (...a) => { const r = await start.apply(WebAssembly, a), e = r.instance.exports; if (!e.gm_open) return r; const x = { ...e };
-    x.gm_input = (h, s, ...i) => { if (i[2] && !(log.input && log.input[2])) log.dashes++; log.input = i; return e.gm_input(h, s, ...i); };
-    x.gm_view = (h, p, n) => { const k = e.gm_view(h, p, n); log.view = Array.from(new Float32Array(e.memory.buffer, p, n)); return k; };
+    x.gm_events = (h, p, n) => { const k = e.gm_events(h, p, n), v = new Float32Array(e.memory.buffer, p, n); for (let i = 0; i < k; i++) if (v[i * 8 + 1] === 0) log.events.push(v[i * 8]); return k; };
+    x.gm_join = (h, l) => { log.levels.push(l); return e.gm_join(h, l); };
+    x.gm_input = (h, s, ...i) => { if (i[2] & 1) { log.dashes++; log.aims.push(i); } if (i[2] & 2) log.jumps++; log.input = i; return e.gm_input(h, s, ...i); };
+    x.gm_view = (h, p, n) => { const k = e.gm_view(h, p, n); log.view = Array.from(new Float32Array(e.memory.buffer, p, n)); if (log.view[19] === 1) log.top = Math.max(log.top, log.view[21]); return k; };
     return { instance: { exports: x } }; }; })();`;
 const tuned = t => `localStorage.getItem('ar-ena.tune') || localStorage.setItem('ar-ena.tune', '${JSON.stringify(t)}');`;
 const remember = (k, v) => `localStorage.getItem('ar-ena.${k}') || localStorage.setItem('ar-ena.${k}', '${JSON.stringify(v)}');`;
 const shot = async (p, name) => { const b = await p.shot(); if (shotDir) await writeFile(join(shotDir, name + '.png'), b); return readPng(b); };
 const quiet = (p, what) => assert.deepEqual(p.errors, [], what + ': errors in the console');
-const state = p => p.eval(`({ v: __gm.view, input: __gm.input, dashes: __gm.dashes })`);
+const state = p => p.eval(`({ v: __gm.view, input: __gm.input, dashes: __gm.dashes, jumps: __gm.jumps, aims: __gm.aims, levels: __gm.levels, events: __gm.events, top: __gm.top })`);
 const phase = p => p.eval('__gm.view && __gm.view[1]');
 const box = (p, id) => p.eval(`(() => { const r = document.getElementById('${id}').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2, r.width]; })()`);
 
@@ -136,6 +148,7 @@ const flat = async (b, srv) => {
     assert.match(await p.text('botCount'), /^2 bots/);
     await p.click('fewer');
     await until('one bot', async () => (await p.text('botCount')) === '1 bot');
+    assert.equal(await p.eval(`document.querySelector('#levels [aria-pressed=true]').textContent`), 'easy');
     const f = new Fingers(p), [dx, dy] = await box(p, 'dashButton');
     let won = 0, lost = 0, rounds = 0;
     const played = [];
@@ -189,7 +202,7 @@ const flat = async (b, srv) => {
       }
       played.push(title);
       const r = await until('the batch of the round', () => s.batches.filter(x => x.mode === 'round')[rounds - 1]);
-      assert.deepEqual(Object.keys(r.m).sort(), ['bots', 'dashes', 'falls', 'hits', 'place', 'seconds']);
+      assert.deepEqual(Object.keys(r.m).sort(), ['bot_level', 'bots', 'dashes', 'falls', 'hits', 'jumps', 'place', 'seconds']);
       assert.equal(r.m.place, v[3] === 0 ? 1 : 2); assert.equal(r.m.bots, 1); assert.ok(r.m.seconds > 0.2 && r.m.seconds < 60, JSON.stringify(r.m));
     }
     console.log(`     ${rounds} rounds: ${played.join(', ')}`);
@@ -211,9 +224,10 @@ const flat2 = async (b, srv) => {
     await until('play', async () => (await phase(p)) === 2);
     await shot(p, 'play-portrait');
     const key = (type, code) => p.call('Input.dispatchKeyEvent', { type, code, key: code });
-    await key('keyDown', 'ArrowLeft'); await key('keyDown', 'Space');
-    await until('keys', async () => { const { input } = await state(p); return input[0] === -1 && input[2] === 1; });
-    await key('keyUp', 'Space'); await key('keyUp', 'ArrowLeft');
+    await key('keyDown', 'ArrowLeft');
+    // Pressed again if the ball was just in the air or falling: then a dash isn't possible.
+    await until('keys', async () => { await key('keyDown', 'Space'); await sleep(100); await key('keyUp', 'Space'); const { input, dashes } = await state(p); return input[0] === -1 && dashes > 0; });
+    await key('keyUp', 'ArrowLeft');
     await until('keys released', async () => (await state(p)).input.join() === '0,0,0');
 
     // The menu pauses; after it a countdown.
@@ -225,11 +239,12 @@ const flat2 = async (b, srv) => {
     await p.click('left');
     await p.click('tuneOpen');
     await shot(p, 'tuning');
-    assert.equal(await p.eval(`document.querySelectorAll('#tuneList input').length`), 18);
+    assert.equal(await p.eval(`document.querySelectorAll('#tuneList input').length`), numbersKnown);
+    assert.equal(await p.shown('jumpButton') || await p.eval(`!document.getElementById('jumpButton').hidden`), numbersKnown > 18, 'a jump button only with a core that jumps');
     await p.eval(`(() => { const e = document.getElementById('tune-ACCEL'); e.value = 4; e.dispatchEvent(new Event('input')); })()`);
     await p.click('tuneSend');
     const t = await until('the numbers', () => s.batches.find(x => x.mode === 'tune'));
-    assert.ok(t.m.ACCEL === 4 && t.m.COUNTDOWN === 1 && t.m.DRAG === 2.4 && Object.keys(t.m).length === 18, JSON.stringify(t.m));
+    assert.ok(t.m.ACCEL === 4 && t.m.COUNTDOWN === 1 && t.m.DRAG === 2.4 && Object.keys(t.m).length === numbersKnown, JSON.stringify(t.m));
     assert.deepEqual(await p.eval(`JSON.parse(localStorage.getItem('ar-ena.tune'))`), { COUNTDOWN: 1, LIVES: 9, ACCEL: 4 });
     assert.equal((await state(p)).v[0], tick, 'the round stands still');
     await p.click('tuneNormal');
@@ -256,6 +271,149 @@ const flat2 = async (b, srv) => {
     await f.up(1);
     if (lives > 1) { await until('back with protection', async () => (await state(p)).v[19] === 4, 8000); await sleep(200); await shot(p, 'protected'); }
     quiet(p, 'keyboard');
+  }, b);
+
+  await test('jump and dash: slide between them, short taps, early dash, clear direction, left-handed, landscape, levels', async () => {
+    const s = srv.site('j'), p = await b.page(BASE + 'j/?try', { inject: [spy, tuned({ COUNTDOWN: 1, LIVES: 9, SHRINK_AFTER: 180, PROTECT: 6, WAIT: 0.5, ACCEL: 1, DASH_SPEED: 0.7 }), remember('bots', 1)] });
+    await until('the card', () => p.shown('card'), 20000);
+    await p.eval(`document.querySelectorAll('#levels button')[1].click()`);
+    await until('medium', async () => (await state(p)).levels.slice(-1)[0] === 2);
+    assert.equal(await p.eval(`localStorage.getItem('ar-ena.level')`), '2');
+    await shot(p, 'levels');
+    await p.click('go');
+    const f = new Fingers(p), jump = await box(p, 'jumpButton'), dash = await box(p, 'dashButton');
+    assert.ok(Math.hypot(jump[0] - dash[0], jump[1] - dash[1]) > (jump[2] + dash[2]) / 2 + 4, 'a gap between the buttons');
+    await until('play', async () => (await phase(p)) === 2);
+    const count = async () => { const { jumps, dashes } = await state(p); return [jumps, dashes]; };
+    const gets = (what, want) => until(what, async () => (await count()).join() === want.join()).catch(async e => { throw new Error(`${e.message}: ${await count()} instead of ${want}`); });
+    const can = async () => { await until('ready again', async () => { const { v } = await state(p); return v[30] >= 1 && (v[19] === 1 || v[19] === 4) && v[21] < v[5] + 0.02; }, 15000); await sleep(100); };
+    // Steering with one thumb, the other goes from jump to dash and back without being lifted.
+    await f.down(1, 100, 700); await f.move(1, 100, 688);
+    await until('steering', async () => (await state(p)).input[1] < -0.05);
+    await can();
+    await f.down(2, dash[0], dash[1]);
+    await gets('dash', [0, 1]);
+    // A thumb moved by 12 of 52 pixels only gives the direction all the same, at full length.
+    near((await state(p)).aims[0].slice(0, 2), [0, -1], 0.01, 'direction of the dash');
+    await sleep(200); // no jump during a dash
+    await p.eval('__gm.events = []; __gm.top = 0');
+    for (const k of [0.3, 0.6, 1]) await f.move(2, dash[0] + (jump[0] - dash[0]) * k, dash[1] + (jump[1] - dash[1]) * k);
+    await gets('jump by sliding', [1, 1]);
+    await until('the ball in the air', async () => { const { v } = await state(p); return v[21] > v[5] + 0.1; });
+    await shot(p, 'jump');
+    await until('buttons at rest in the air', async () => (await state(p)).events.includes(9) || p.eval(`!document.getElementById('jumpButton').classList.contains('ready') && !document.getElementById('dashButton').classList.contains('ready')`));
+    await until('the landing', async () => (await state(p)).events.join().includes('8') && (await state(p)).events.includes(9));
+    const { top, v: { 5: ball } } = await state(p);
+    assert.ok(top - ball > 0.33 && top - ball < 0.42, 'height of the jump: ' + (top - ball));
+    assert.ok((await state(p)).input[1] < -0.05, 'still steering');
+    await f.move(1, 100, 700); await f.move(1, 100, 712); // back towards the middle
+    await can();
+    await f.move(2, dash[0], dash[1]);
+    await gets('dash by sliding back', [1, 2]);
+    await f.move(2, dash[0] + 6, dash[1] - 8); await f.move(2, dash[0] - 6, dash[1]);
+    await sleep(150);
+    await gets('no more while it stays there', [1, 2]);
+    await f.up(2); await f.up(1);
+    // Down and up at once, both before the next picture.
+    const poke = id => p.eval(`(() => { const r = document.getElementById('${id}').getBoundingClientRect(), o = { clientX: r.x + r.width / 2, clientY: r.y + r.height / 2, pointerId: 77 }, d = document.getElementById('pad');
+      d.dispatchEvent(new PointerEvent('pointerdown', o)); d.dispatchEvent(new PointerEvent('pointerup', o)); })()`);
+    await can();
+    // The events are the own ball's (slot 0, the first to join). A try ends in its landing after the jump, or in its fall: a fall is tried again.
+    // A landing with no jump before it (coming back) does not count.
+    const verdict = ev => { const i = ev.indexOf(8); if (i < 0) return ev.includes(3) ? 'fall' : null; const k = ev.slice(i + 1).find(x => x === 3 || x === 9); return k === 9 ? 'land' : k === 3 ? 'fall' : null; };
+    for (let falls = 1; ; falls++) {
+      await can();
+      const [j0, d0] = await count();
+      await p.eval('__gm.events = []');
+      await poke('jumpButton');
+      await gets('a short tap', [j0 + 1, d0]);
+      await until('it lifts and lands or falls', async () => verdict((await state(p)).events) !== null, 15000);
+      if (verdict((await state(p)).events) === 'land') break;
+      if (falls === 4) throw new Error('four falls in a row');
+    }
+    // Dash pressed 0.1 s before it is ready, and much too early.
+    // Small circles of the thumb keep the ball on the platform: towards the middle.
+    const inwards = async () => { const { v } = await state(p), l = Math.hypot(v[20], v[22]) || 1; await f.move(1, 100 - 50 * v[20] / l, 700 - 50 * v[22] / l); };
+    await f.down(1, 100, 700);
+    const at = share => p.eval(`new Promise(done => { const go = () => { if (__gm.view[30] >= ${share} && __gm.view[30] < 1) { const r = document.getElementById('dashButton').getBoundingClientRect(), o = { clientX: r.x + 50, clientY: r.y + 50, pointerId: 78 }, d = document.getElementById('pad');
+      d.dispatchEvent(new PointerEvent('pointerdown', o)); d.dispatchEvent(new PointerEvent('pointerup', o)); done(__gm.view[30]); } else requestAnimationFrame(go); }; go(); })`);
+    const seen = async () => (await state(p)).v[30];
+    // A fall or the bot can spoil a try (coming back makes the dash ready at once), so there are a few.
+    for (let tries = 1; ; tries++) {
+      try {
+        await can(); await inwards();
+        const [j, n] = await count();
+        await poke('dashButton');
+        await gets('dash', [j, n + 1]);
+        await until('it rests', async () => (await seen()) < 0.5, 1500);
+        await inwards();
+        const press = await at(0.95);
+        await gets(`the early press at ${press}`, [j, n + 2]);
+        await until('it rests', async () => (await seen()) < 0.4, 1500);
+        await at(0.4);
+        await until('ready', async () => (await seen()) >= 1);
+        await sleep(300);
+        await gets('a press far too early is forgotten', [j, n + 2]);
+        break;
+      } catch (e) { if (tries === 4) throw e; }
+    }
+    await f.move(1, 100, 500);
+    await until('coming back', async () => (await state(p)).v[19] === 4, 20000);
+    await f.up(1);
+    await until('landed', async () => { const { v } = await state(p); return v[21] < v[5] + 0.01; });
+    await shot(p, 'heavy');
+    await p.eval(`document.getElementById('left').click()`);
+    for (const [w, h, angle] of [[412, 915, 0], [915, 412, 90], [360, 640, 0]]) {
+      await p.screen(w, h, angle);
+      await sleep(200);
+      await can();
+      const n = await count(), a = await box(p, 'jumpButton'), d = await box(p, 'dashButton');
+      assert.ok(d[0] < a[0] && [a, d].every(([x, y, r]) => x > r / 2 && y > r / 2 && y < h - r / 2), 'dash at the edge, jump beside it');
+      await f.down(2, a[0], a[1]); await f.up(2);
+      await gets(`jump, left-handed at ${w}`, [n[0] + 1, n[1]]);
+      if (w === 915) await shot(p, 'left-handed-landscape');
+    }
+    const key = (type, code) => p.call('Input.dispatchKeyEvent', { type, code, key: code });
+    for (const code of ['KeyJ', 'ShiftLeft']) { await can(); const n = await count(); await key('keyDown', code); await key('keyUp', code); await gets(code, [n[0] + 1, n[1]]); }
+    quiet(p, 'jump');
+  }, b);
+
+  await test('heavy ball: a bright ring shows after a fall, runs down like a clock and is gone with the protection', async () => {
+    const p = await b.page(BASE + 'h/', { inject: [spy] });
+    // The real core and the real drawing, step by step; the ring is read right after each picture.
+    const seen = await p.eval(`(async () => {
+      const [{ Arena }, { LocalGame }, { FlatView }] = await Promise.all(['arena', 'game', 'flat'].map(m => import('./js/' + m + '.js')));
+      const c = document.createElement('canvas'); c.width = c.height = 800;
+      const gl = c.getContext('webgl2'), a = new Arena(gl), g = await LocalGame.load(), seen = [];
+      g.tune(13, 3); g.start(1);
+      let v, i = 0, bright = 0;
+      const host = { gl, canvas: c, size: () => 0.24, onFrame: f => {
+        a.draw(f.projection, f.view, 1, 0.12, v, -1, i * 33); // as another player sees it: without the white arrow and pattern
+        const px = new Uint8Array(4); bright = 0;
+        for (let w = 0; w < 72; w++) {
+          const at = [(v[20] + v[5] * 2.17 * Math.cos(w * Math.PI / 36)) * 0.12, ${HIGH} * 0.12, (v[22] + v[5] * 2.17 * Math.sin(w * Math.PI / 36)) * 0.12, 1], q = [0, 1, 2, 3].map(r => at.reduce((n, e, k) => n + f.view[k * 4 + r] * e, 0)), o = [0, 1, 2, 3].map(r => q.reduce((n, e, k) => n + f.projection[k * 4 + r] * e, 0));
+          gl.readPixels((o[0] / o[3] + 1) * 400, (o[1] / o[3] + 1) * 400, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+          if (px[0] > 165 && px[1] > 165 && px[2] > 165) bright++;
+        } } }, view = new FlatView(host);
+      view.running = true; window.requestAnimationFrame = () => 0;
+      let heavy = false, after = 0;
+      for (; i < 1200 && after < 20; i++) {
+        g.input(0, heavy ? 0 : 1, 0);
+        v = g.view(i * 33); g.events().forEach(e => { if (e.kind !== 1) a.event(e, i * 33); }); // hits flash as white as the ring
+        const state = v[19];
+        if (state === 4) heavy = true;
+        if (!heavy) { a.fill(v, g.me, i * 33, null); continue; }
+        if (state !== 4) after++;
+        view.frame(i * 33);
+        if (v[21] < v[5] + 0.01) seen.push([state, v[31], bright]);
+      }
+      return seen;
+    })()`);
+    const mean = l => l.reduce((n, x) => n + x[2], 0) / l.length, part = (from, to) => mean(seen.filter(x => x[0] === 4 && x[1] > from && x[1] <= to));
+    const [early, middle, late, gone] = [part(2, 2.7), part(1.2, 1.8), part(0, 0.4), mean(seen.filter(x => x[0] === 1).slice(8))];
+    console.log(`     bright places of 72: ${[early, middle, late, gone].map(x => x.toFixed(0)).join(', ')}`);
+    assert.ok(early > middle + 8 && middle > late + 8 && late < 15 && gone < 4);
+    quiet(p, 'heavy');
   }, b);
 
   await test('drawing: 8 and 16 balls, calls and triangles', async () => {

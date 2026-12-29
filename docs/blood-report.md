@@ -12,9 +12,9 @@ libraries, what had to be written in another language and why.
 ## Totals
 | Measure | Value |
 |---|---|
-| Lines of Blood in the project (code / tests) | 4,348 / 2,017 (tests include a 404-line picture renderer) |
+| Lines of Blood in the project (code / tests) | 6,548 / 2,964 (tests include a 404-line picture renderer) |
 | Lines of other code (shell, HTML, JavaScript) | about 4,000, of which about 2,000 tests and measuring |
-| Compiler or library bugs met | 0 (9 small gaps, below) |
+| Compiler or library bugs met | 0 (13 small gaps, below) |
 
 ## 2026-12-28: setup and feasibility test (Opus 5.6)
 Throwaway test: a 40-line ball collision step with one test, compiled to WebAssembly and called from Node.
@@ -155,3 +155,26 @@ lines added and 16 removed, mostly tests, with no failed run before green.
 | Median step with 2 / 8 / 16 balls | 1.7 / 4.0 / 8.2 microseconds |
 
 No new gaps or bugs in Blood. The tests of fairness found that lower slots were attacked first; fixed.
+
+## 2026-12-29: game server with rooms over WebSockets (Opus 5.6)
+
+| Measure | Value |
+|---|---|
+| New package `room/`, code / tests | about 850 / 518 lines |
+| `server/` with the earlier parts, code / tests | 1,459 / 384 lines |
+| Worker's time and tokens | 35 min, 129,000 tokens |
+| Failed runs before green | about 17 checks refused (half ownership and tasks, half guessed library names), 0 test assertions |
+| Bugs at run time | 1: taking a closed connection out of the poller ended the server |
+| Build cold / after a change | 21 to 27 s / 2.5 to 6 s |
+| 16 phones in a room (load test on the same machine) | states every 33.3 ms, 95% 33.7; input to state 95% 15.5 ms; 3% of a processor |
+| 100,000 broken messages | no crash, 10.5 MB of memory |
+
+Gaps:
+- `http.run_tls` can't hand over a WebSocket (answers 501), so TLS ends in about 500 lines of our own.
+- `fork` can't take over a linear value: `let p = Poll.open()?; fork { run(move p) }` is refused. A channel for one
+  value gets around it.
+- A `priv fn Room.f(r: Room)` can't be called as `r.f()` from another file of the same package; a plain `priv fn` can.
+- `try` as a `Result` holds one kind of failure only.
+
+Pleasant: ownership checks caught every path that left a connection open; messages mostly name the fix; low memory.
+Painful: passing owned connections through state machines, and finding library names.

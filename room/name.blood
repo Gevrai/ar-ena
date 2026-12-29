@@ -1,0 +1,47 @@
+namespace room
+
+pub const MAX_NAME: u64 = 16
+
+/// Signs that show nothing, turn the direction of writing or change the line: a name made of them would hide or
+/// spoil the names next to it.
+priv fn is_hidden(c: u32) -> bool {
+    c < 0x20 || c >= 0x7f && c < 0xa0 || c == 0xad || c == 0x34f || c == 0x61c || c == 0x115f || c == 0x1160
+        || c == 0x17b4 || c == 0x17b5 || c >= 0x180b && c <= 0x180f || c >= 0x200b && c <= 0x200f
+        || c >= 0x2028 && c <= 0x202e || c >= 0x2060 && c <= 0x206f || c == 0x2800 || c == 0x3164 || c == 0xfeff
+        || c == 0xffa0 || c >= 0xfff0 && c <= 0xfffd || c >= 0xe000 && c <= 0xf8ff || c >= 0xe0000
+}
+
+priv fn is_space(c: u32) -> bool { c == ' ' || c == 0xa0 || c == 0x1680 || c >= 0x2000 && c <= 0x200a || c == 0x202f || c == 0x205f || c == 0x3000 }
+
+/// Accents that pile up on the letter before; more than two would run over the other labels.
+priv fn is_mark(c: u32) -> bool {
+    c >= 0x300 && c <= 0x36f || c >= 0x483 && c <= 0x489 || c >= 0x1ab0 && c <= 0x1aff || c >= 0x1dc0 && c <= 0x1dff
+        || c >= 0x20d0 && c <= 0x20ff || c >= 0xfe00 && c <= 0xfe2f
+}
+
+/// A name fit to be shown to others: at most `MAX_NAME` signs, single spaces inside, none around. May be empty.
+pub fn clean_name(raw: str) -> str {
+    let out = ""
+    let n: u64 = 0
+    let gap = false
+    let marks: u32 = 0
+    for c in raw.chars() {
+        if n >= MAX_NAME { break }
+        if is_space(c) {
+            gap = n > 0
+            continue
+        }
+        if is_hidden(c) { continue }
+        marks = if is_mark(c) { marks + 1 } else { 0 }
+        if marks > 2 || marks > 0 && (n == 0 || gap) { continue }
+        if gap {
+            if n + 1 >= MAX_NAME { break }
+            out.push(" ")
+            n += 1
+            gap = false
+        }
+        std.text.push_scalar(mut out, c)
+        n += 1
+    }
+    out
+}

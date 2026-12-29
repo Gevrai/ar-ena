@@ -104,3 +104,16 @@ decided. Never delete an entry; write a new one that replaces it.
   still waits is out, whatever lives are left. Otherwise a round might never end.
 - **Bot levels, as measured** with a scripted player who reacts in 0.25 s, one-on-one: wins 73% against easy, 47%
   against medium, 23% against hard. Against three bots: 38, 16 and 5%, where 25% is a fair share.
+
+## 2026-12-29 — Dash and jump buttons (orchestrator, open to the user's veto)
+- **Any thumb direction counts in full for a dash.** Before, a thumb moved only a little made the ball dash along its
+  movement. Three dots ahead of the ball show the direction; a press up to 0.15 s too early is kept.
+- **Neither dash nor jump works in the air**; both buttons dim there.
+
+## 2026-12-29 — Game server, details (orchestrator, open to the user's veto)
+- **The host's rights pass on after 5 s** without connection; the place is still kept for 20 s.
+- **A game rests while nobody is connected.**
+- **With all 32 rooms taken, the one left alone longest closes early**, or connections that come and go could lock
+  everybody out.
+- **A colour that is taken** becomes the next free one.
+- **TLS ends in our own front** (`server/front.blood`), since Blood's `http` can't open WebSockets over TLS.

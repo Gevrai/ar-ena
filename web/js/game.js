@@ -4,15 +4,16 @@
 // What the screen (play.js) needs from any source of the game, be it this one, a server or a host phone:
 //   me                  own slot
 //   canPause            false where others play on
-//   input(x, z, dash)   what the player wants, in table axes, length up to 1
+//   input(x, z, bits)   what the player wants, in table axes, length up to 1; bits: DASH_BIT, JUMP_BIT, on the press
 //   view(t)             what to draw at the moment t (ms, any even clock): 272 numbers as gm_view gives them. Reused.
 //   events()            [{kind, slot, other, strength, x, y, z, tick}] since the last call
-//   start(bots), pause(on), tune(what, value)
+//   start(bots, level), pause(on), tune(what, value), knows(what, value): has this core that number for gm_tune?
 
 export const HEAD = 16, EACH = 16, SLOTS = 16, SIZE = HEAD + SLOTS * EACH;
 export const LOBBY = 0, COUNTDOWN = 1, PLAY = 2, OVER = 3;
 export const OUT = 0, PLAYING = 1, FALLING = 2, WAITING = 3, PROTECTED = 4;
-export const HIT = 1, DASH = 2, FALL = 3, BACK = 4, GONE = 5, WON = 6, START = 7;
+export const HIT = 1, DASH = 2, FALL = 3, BACK = 4, GONE = 5, WON = 6, START = 7, JUMP = 8, LAND = 9;
+export const DASH_BIT = 1, JUMP_BIT = 2, JUMP_SPEED = 18; // the last one is a number for gm_tune
 
 const URL_WASM = new URL('../wasm/game.wasm', import.meta.url);
 const STEP = 1 / 60;
@@ -55,23 +56,29 @@ export class LocalGame {
   }
 
   // A fresh game with everybody on their places, still in the lobby.
-  open(bots, seed = Math.random() * 2 ** 32 >>> 0) {
+  open(bots, level = 1, seed = Math.random() * 2 ** 32 >>> 0) {
     const { x } = this;
     x.gm_close(this.h);
     this.h = x.gm_open(seed);
     if (!this.h) throw new Error('The game part could not start.');
     this.tunes.forEach((v, what) => x.gm_tune(this.h, what, v));
     this.me = x.gm_join(this.h, 0) - 1;
-    for (let i = 0; i < bots; i++) x.gm_join(this.h, 1);
+    for (let i = 0; i < bots; i++) x.gm_join(this.h, level); // 1 easy, 2 medium, 3 hard
     this.rest = 0;
     this.paused = false;
     this.read(this.new);
     this.old.set(this.new);
   }
 
-  start(bots) { this.open(bots); return this.x.gm_start(this.h) === 1; }
+  start(bots, level) { this.open(bots, level); return this.x.gm_start(this.h) === 1; }
   pause(on) { this.paused = on; }
-  input(x, z, dash) { this.x.gm_input(this.h, this.me, x, z, dash ? 1 : 0); }
+  input(x, z, bits) { this.x.gm_input(this.h, this.me, x, z, bits); }
+
+  knows(what, value) {
+    const h = this.x.gm_open(1), yes = this.x.gm_tune(h, what, value) === 1;
+    this.x.gm_close(h);
+    return yes;
+  }
 
   // null: back to the normal number, from the next start on.
   tune(what, value) {

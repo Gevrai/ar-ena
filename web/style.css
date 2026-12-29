@@ -60,6 +60,12 @@ h1 { margin: 0; font-size: 44px; line-height: 1.1; letter-spacing: 1px; color: #
 #dashButton span { position: relative; opacity: .5; }
 #dashButton.ready { opacity: .95; } #dashButton.ready span { opacity: 1; }
 #dashButton.on { transform: scale(.93); }
+/* Beside the dash and a little higher, on the arc of the same thumb. */
+#jumpButton { position: absolute; right: calc(122px + env(safe-area-inset-right)); bottom: calc(126px + env(safe-area-inset-bottom)); width: 84px; height: 84px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 18px; pointer-events: none;
+  border: 5px solid #58ff7c; background: rgba(8, 40, 20, .85); opacity: .35; }
+#jumpButton.ready { opacity: .95; }
+#jumpButton.on { transform: scale(.93); }
+#game.left #jumpButton { right: auto; left: calc(122px + env(safe-area-inset-left)); }
 #game.left #dashButton { right: auto; left: calc(26px + env(safe-area-inset-left)); }
 #lives { position: absolute; left: calc(12px + env(safe-area-inset-left)); top: calc(8px + env(safe-area-inset-top)); right: calc(92px + env(safe-area-inset-right)); display: flex; align-items: center; text-shadow: 0 0 6px #000, 0 0 2px #000; }
 #mine { display: flex; align-items: baseline; margin-right: 14px; }
@@ -78,6 +84,9 @@ h1 { margin: 0; font-size: 44px; line-height: 1.1; letter-spacing: 1px; color: #
 #card .row { align-items: center; margin: 8px 0 10px; }
 #card .row button { width: 64px; font-size: 24px; }
 #botCount { flex: 1; font-size: 19px; }
+#card #levels button { width: 33.4%; min-height: 44px; padding: 4px; font-size: 17px; text-transform: capitalize; }
+#card #levels { margin-top: 0; }
+#levels button[aria-pressed=true] { background: #dffaff; color: #001016; }
 #card #go { min-height: 60px; font-size: 21px; font-weight: 600; }
 /* Hints move out of the way of the thumbs while the arena stands. */
 #ar[data-what=game].arena #foot, #ar[data-what=flat] #foot { bottom: auto; top: calc(80px + env(safe-area-inset-top)); pointer-events: none; }

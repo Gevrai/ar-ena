@@ -1,5 +1,5 @@
 // The game on the screen: joins a source of the game (game.js), the thumbs, the drawing and the words around them.
-import { LocalGame, HEAD, EACH, SLOTS, LOBBY, COUNTDOWN, PLAY, OVER, HIT, DASH, FALL, GONE, WON, START } from './game.js';
+import { LocalGame, HEAD, EACH, SLOTS, LOBBY, COUNTDOWN, PLAY, OVER, PLAYING, PROTECTED, HIT, DASH, FALL, GONE, WON, START, JUMP, LAND, DASH_BIT, JUMP_BIT, JUMP_SPEED } from './game.js';
 import { Controls, Heading } from './controls.js';
 import { Arena, css } from './arena.js';
 import { Tuning } from './tune.js';
@@ -8,11 +8,14 @@ import { load, save, send } from './net.js';
 const $ = id => document.getElementById(id);
 const LOST = 2000;    // ms without an arena until the round pauses
 const RETURN = 1800;  // ms of countdown before it goes on
+const EARLY = 150;    // ms a dash pressed too early is kept
 const PAUSED = 4;     // game_phase in the telemetry, next to the four of the core
 const WHY = {
   lost: 'The arena is lost. Look at the tracker.', away: 'The arena is out of the picture.', hand: 'First place the arena.',
   gap: 'The picture stood still.', menu: 'The menu is open.',
 };
+
+const LEVELS = ['easy', 'medium', 'hard'];
 
 const p95 = a => { const s = a.splice(0).sort((x, y) => x - y); return s.length ? s[Math.min(s.length - 1, Math.floor(s.length * 0.95))] : undefined; };
 const buzz = ms => { if (navigator.vibrate && !(navigator.userActivation && !navigator.userActivation.hasBeenActive)) navigator.vibrate(ms); };
@@ -33,13 +36,15 @@ export class GameScreen {
     this.root = root;
     this.arena = new Arena(gl);
     this.heading = new Heading();
-    this.controls = new Controls($('pad'), $('stick'), $('dashButton'));
+    this.controls = new Controls($('pad'), $('stick'), [$('dashButton'), $('jumpButton')]);
     this.tuning = new Tuning($('tuneList'), (what, v, normal) => { if (this.source) { if (v === null) this.source.tune(what, normal); this.source.tune(what, v); } });
     this.steps = []; this.draws = [];
     this.bots = Math.min(7, Math.max(1, load('bots', 3)));
+    this.level = Math.min(3, Math.max(1, load('level', 1)));
     this.hand(load('left', false));
     $('fewer').onclick = () => this.choose(this.bots - 1);
     $('more').onclick = () => this.choose(this.bots + 1);
+    [...$('levels').children].forEach((b, i) => { b.onclick = () => this.choose(this.bots, i + 1); });
     $('go').onclick = () => this.start();
     $('left').onchange = () => { save('left', $('left').checked); this.hand($('left').checked); };
     $('tuneOpen').onclick = () => { text($('tuneText'), ''); $('panel').hidden = true; $('tune').hidden = false; };
@@ -60,9 +65,9 @@ export class GameScreen {
     $('game').hidden = false;
     $('tune').hidden = true;
     if (goOn && this.source) return;
-    if (!this.source) { const s = await LocalGame.load(); this.source = s; this.tuning.apply(); }
+    if (!this.source) { const s = await LocalGame.load(); this.source = s; this.tuning.apply((what, v) => s.knows(what, v)); $('jumpButton').hidden = !s.knows(JUMP_SPEED, 2); }
     this.end();
-    this.source.open(this.bots);
+    this.source.open(this.bots, this.level);
     this.reset();
   }
 
@@ -76,16 +81,19 @@ export class GameScreen {
 
   hand(left) { $('left').checked = this.controls.left = left; $('game').classList.toggle('left', left); }
 
-  choose(n) {
+  choose(n, level = this.level) {
     this.bots = Math.min(7, Math.max(1, n));
+    this.level = level;
     save('bots', this.bots);
-    if (!this.result) this.source.open(this.bots); // the platform shows them already
+    save('level', level);
+    if (!this.result) this.source.open(this.bots, level); // the platform shows them already
     this.shown = '';
   }
 
   reset() {
     this.arena.clear();
-    this.count = { falls: 0, hits: 0, dashes: 0 };
+    this.count = { falls: 0, hits: 0, dashes: 0, jumps: 0 };
+    this.wish = 0; // until when a dash is still wanted
     this.result = null; // {place, title} once it is over for this player
     this.phase = LOBBY;
     this.paused = this.from = this.until = 0;
@@ -96,7 +104,8 @@ export class GameScreen {
   start() {
     this.end();
     this.reset();
-    this.source.start(this.bots);
+    this.playLevel = this.level;
+    this.source.start(this.bots, this.level);
     this.controls.reset();
   }
 
@@ -104,7 +113,7 @@ export class GameScreen {
   end() {
     if (!this.result || this.told) return;
     this.told = true;
-    send('round', { seconds: ((this.ended || this.tick) - this.from) / 60, place: this.result.place, ...this.count, bots: this.playing });
+    send('round', { seconds: ((this.ended || this.tick) - this.from) / 60, place: this.result.place, ...this.count, bots: this.playing, bot_level: this.playLevel });
   }
 
   say(word, ms) { this.word = word; this.wordUntil = this.now + ms; }
@@ -115,6 +124,8 @@ export class GameScreen {
     if (e.kind === START) { this.from = e.tick; this.told = false; this.ended = 0; this.playing = this.used(g) - 1; this.say('Go!', 700); }
     if (e.kind === HIT && (mine || e.other === me)) { this.count.hits++; buzz(Math.round(15 + 45 * e.strength)); }
     if (e.kind === DASH && mine) this.count.dashes++;
+    if (e.kind === JUMP && mine) this.count.jumps++;
+    if (e.kind === LAND && mine) buzz(Math.round(8 + 14 * e.strength));
     if (e.kind === FALL && mine && this.phase !== LOBBY) {
       this.count.falls++;
       buzz([70, 50, 130]);
@@ -155,24 +166,37 @@ export class GameScreen {
     const why = menu ? 'menu' : placing ? 'hand' : gap ? 'gap' : now - this.seen > LOST ? (there ? 'away' : 'lost') : '';
     if (source.canPause && (this.phase === COUNTDOWN || this.phase === PLAY)) this.pause(why, seen && !placing);
 
-    // A dash pressed in the countdown would be kept by the core until the start, so it isn't passed on.
-    // While paused the thumbs rest; what they hold counts again when it goes on.
+    // Presses in the countdown and while paused don't count; what the joystick holds counts again when it goes on.
     controls.enabled = !this.result && (this.phase === COUNTDOWN || this.phase === PLAY);
     if (!this.paused) {
-      const c = controls.read(), [x, z] = this.heading.turn(c.x, c.y);
-      if (controls.enabled) source.input(x, z, c.dash && this.phase === PLAY); else source.input(0, 0, false);
-    } else controls.tapped = false;
+      const c = controls.read();
+      if (controls.enabled) this.act(c); else source.input(0, 0, 0);
+    } else { controls.rest(); this.wish = 0; }
     const g = source.view(f.t), list = source.events();
     this.phase = g[1]; this.tick = g[0];
     list.forEach(e => this.happened(e, g));
     const t = performance.now();
     this.steps.push(t - now);
     if (f.view) {
-      this.arena.draw(f.projection, f.view, f.strength, metres, g, source.me, now);
+      this.arena.draw(f.projection, f.view, f.strength, metres, g, source.me, now, controls.enabled ? this.aim : null);
       this.draws.push(performance.now() - t);
     }
     this.balls = this.used(g); this.lives = g[HEAD + source.me * EACH + 2];
     this.show(g);
+  }
+
+  // Passes on what the thumbs want.
+  act(c) {
+    const play = this.phase === PLAY, { now } = this;
+    if (c.pressed[0] && play) this.wish = now + EARLY;
+    // Pressed a little too early, before it is ready or just before landing: it waits here.
+    const dash = this.wish > now && this.ready === 1 && !this.air;
+    if (dash) { this.wish = 0; this.aimed = now + EARLY; }
+    // The core looks at the joystick at the moment of the dash, and takes a small push for none: then the ball would
+    // dash along its movement and not where the thumb points. So the direction counts in full for that moment.
+    const full = this.aimed > now, [x, z] = this.heading.turn(full ? c.dx : c.x, full ? c.dy : c.y);
+    this.aim = c.dx || c.dy ? this.heading.turn(c.dx, c.dy) : null;
+    this.source.input(x, z, (dash ? DASH_BIT : 0) | (c.pressed[1] && play ? JUMP_BIT : 0));
   }
 
   pause(why, seen) {
@@ -186,8 +210,12 @@ export class GameScreen {
   // The words and buttons. The page is touched only when something changed.
   show(g) {
     const { me } = this.source, { now, phase } = this, round = phase === COUNTDOWN || phase === PLAY || phase === OVER;
-    const ready = Math.round(g[HEAD + me * EACH + 14] * 40) / 40;
-    if (ready !== this.ready) { this.ready = ready; $('dashButton').style.setProperty('--k', ready * 360 + 'deg'); $('dashButton').classList.toggle('ready', ready === 1); }
+    const own = HEAD + me * EACH, there = g[own + 3] === PLAYING || g[own + 3] === PROTECTED;
+    const air = !there || g[own + 5] > g[5] + 0.03, ready = Math.floor(g[own + 14] * 40) / 40;
+    if (air !== this.air) { this.air = air; $('jumpButton').classList.toggle('ready', !air); } // neither works in the air
+    const can = ready === 1 && !air;
+    if (can !== this.can) { this.can = can; $('dashButton').classList.toggle('ready', can); }
+    if (ready !== this.ready) { this.ready = ready; $('dashButton').style.setProperty('--k', ready * 360 + 'deg'); }
 
     let big = '', small = '';
     if (this.paused) {
@@ -201,7 +229,7 @@ export class GameScreen {
     const card = this.there && !this.paused && (!round || !!this.result);
     const lives = [];
     if (round) for (let i = 0; i < SLOTS; i++) lives.push(g[HEAD + i * EACH] ? g[HEAD + i * EACH + 2] : -1);
-    const key = [phase, round, card, this.there, this.paused, this.controls.enabled, this.result && this.result.title, ...lives].join();
+    const key = [phase, round, card, this.there, this.paused, this.controls.enabled, this.level, this.result && this.result.title, ...lives].join();
     if (key === this.shown) return;
     this.shown = key;
     this.root.classList.toggle('arena', this.there);
@@ -220,6 +248,7 @@ export class GameScreen {
     $('title').style.color = (this.result && this.result.color) || '';
     text($('place'), this.result ? (this.result.place > 1 ? `Place ${this.result.place} of ${this.playing + 1}` : '') : 'You are the ball under the arrow');
     text($('botCount'), this.bots === 1 ? '1 bot' : `${this.bots} bots`);
+    [...$('levels').children].forEach((b, i) => { b.setAttribute('aria-pressed', String(i + 1 === this.level)); text(b, LEVELS[i]); });
     $('fewer').disabled = this.bots <= 1;
     $('more').disabled = this.bots >= 7;
     text($('go'), this.result ? 'Play again' : 'Start');

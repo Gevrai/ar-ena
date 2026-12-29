@@ -6,6 +6,9 @@ priv const ROUTE_RECORDING: u32 = 3
 priv const ROUTE_ROOT: u32 = 4
 priv const ROUTE_FILE: u32 = 5
 
+/// The device and mode of the server's own batches.
+pub const SERVER_DEVICE: str = "server"
+
 priv const LIVE_TOPIC: str = "live"
 priv const MAX_LISTENERS: u64 = 32
 /// Room for the last batch of every device at its largest; a reader further behind is dropped.
@@ -38,6 +41,41 @@ priv fn query_field(pairs: [(str, str)], key: str) -> str {
     http.Form.get_cloned(pairs, key) ?? ""
 }
 
+/// The dashboard's data: every batch is stored, sent to all listeners, and the last one of each device remembered.
+pub service Telemetry {
+    fn accept(device: str, line: str) fails { std.sys.IoError }
+    /// The last batch of every device, for a new listener.
+    fn recall() -> Vec<http.SseFrame>
+}
+
+pub layer Telemetry.Kept(data: str): Telemetry needs { std.sys.Fs, std.sys.Clock, http.SseHub } {
+    let recent: std.sync.Shared<std.sync.Mutex<Vec<Last>>> = std.sync.Shared.new_mutex<Vec<Last>>([])
+
+    fn accept(device: str, line: str) fails { std.sys.IoError } {
+        let _ = http.SseHub.publish(LIVE_TOPIC, http.SseFrame { id: "0", data: line.clone() })
+        let latest = Last { device: device.clone(), line: line.clone(), at_ms: std.sys.Clock.now() / 1_000_000 }
+        std.sync.Shared.with_mutex(recent, { mut entries => remember(mut entries, move latest) })
+        append_line(data, line, std.sys.Clock.wall())?
+    }
+
+    fn recall() -> Vec<http.SseFrame> {
+        let now_ms = std.sys.Clock.now() / 1_000_000
+        std.sync.Shared.with_mutex(recent, { entries => snapshot(entries, now_ms) })
+    }
+}
+
+/// Takes over what the game's thread wants to tell the dashboard.
+pub layer Post(lines: view std.sync.Channel<str>): http.Ticker needs { Telemetry, std.sys.Stdio } {
+    fn on_tick(_now_ms: u64) -> http.TickAction {
+        while lines.try_recv() is .Ok(line) {
+            Telemetry.accept(SERVER_DEVICE, line) catch {
+                std.sys.IoError { path, kind } => std.sys.Stdio.eprintln("telemetry not stored: $path: $kind"),
+            }
+        }
+        .Continue
+    }
+}
+
 /// What a new listener gets first. A frame's id is the batch's age in milliseconds.
 priv fn snapshot(entries: Vec<Last>, now_ms: u64) -> Vec<http.SseFrame> {
     let frames: Vec<http.SseFrame> = []
@@ -49,9 +87,7 @@ priv fn snapshot(entries: Vec<Last>, now_ms: u64) -> Vec<http.SseFrame> {
 }
 
 /// The server's routes.
-pub layer Arena(cfg: ArenaConfig): http.Exchange needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, http.SseHub } {
-    let recent: std.sync.Shared<std.sync.Mutex<Vec<Last>>> = std.sync.Shared.new_mutex<Vec<Last>>([])
-
+pub layer Arena(cfg: ArenaConfig): http.Exchange needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, http.SseHub, Telemetry } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add_with_plan(.Post, "/api/telemetry", ROUTE_TELEMETRY, .Buffer { max_bytes: .Some(MAX_TELEMETRY) })?
         b.add_stream(.Get, "/api/live", ROUTE_LIVE)?
@@ -74,12 +110,8 @@ pub layer Arena(cfg: ArenaConfig): http.Exchange needs { std.sys.Fs, std.sys.Clo
             } catch {
                 BadBatch { .. } => return reply(400, "bad batch"),
             }
-            let now_ms = std.sys.Clock.now() / 1_000_000
-            let _ = http.SseHub.publish(LIVE_TOPIC, http.SseFrame { id: "0", data: line.clone() })
-            let latest = Last { device, line: line.clone(), at_ms: now_ms }
-            std.sync.Shared.with_mutex(recent, { mut entries => remember(mut entries, move latest) })
             try {
-                append_line(cfg.data, line, std.sys.Clock.wall())?
+                Telemetry.accept(device, line)?
             } catch {
                 std.sys.IoError { path, kind } => {
                     std.sys.Stdio.eprintln("telemetry not stored: $path: $kind")
@@ -90,8 +122,7 @@ pub layer Arena(cfg: ArenaConfig): http.Exchange needs { std.sys.Fs, std.sys.Clo
         } else if req.route_id() == ROUTE_LIVE {
             if http.SseHub.subscriber_count(LIVE_TOPIC) >= MAX_LISTENERS { return reply(503, "too many listeners") }
             let _ = http.SseHub.subscribe(meta.conn_id, LIVE_TOPIC)
-            let now_ms = std.sys.Clock.now() / 1_000_000
-            for frame in std.sync.Shared.with_mutex(recent, { entries => snapshot(entries, now_ms) }) {
+            for frame in Telemetry.recall() {
                 let _ = http.SseHub.push_to(meta.conn_id, frame)
             }
             let config = http.SseConfig { max_queue_bytes: LIVE_QUEUE_BYTES, heartbeat_ms: KEEPALIVE_MS }
