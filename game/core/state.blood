@@ -58,6 +58,12 @@ pub fn Game.view(g: Game, mut out: [f32]) -> u32 {
     out[4] = g.arena()
     out[5] = g.radius()
     out[6] = SLOTS.to_f32()
+    // The slots that still drop in, a bit for each: 16 bits fit exactly.
+    let dropping: u32 = 0
+    for i in 0..SLOTS {
+        if g.balls[i].dropping { dropping = dropping | (1u32 << i.to_u32()) }
+    }
+    out[7] = dropping.to_f32()
     let rest = ticks(g.feel[DASH_REST]).to_f32()
     for i in 0..SLOTS {
         let b = g.balls[i]
@@ -94,7 +100,7 @@ pub fn Game.take_events(mut g: Game, mut out: [f32]) -> u32 {
     n.to_u32()
 }
 
-const VERSION: u32 = 3
+const VERSION: u32 = 4
 /// Bytes before the slots, for each slot, and more for each bot and each changed number of `feel`.
 const HEAD: u64 = 21
 const SLOT: u64 = 32
@@ -172,7 +178,7 @@ pub fn Game.save(g: Game, mut out: [u8]) -> u32 {
 
 fn Ball.save(b: Ball, mut out: [u8], mut at: u64) {
     let marks = code(b.state) | (if b.level > 0 { 8u32 } else { 0 }) | (b.held << 4)
-        | (if b.flying { 64u32 } else { 0 })
+        | (if b.flying { 64u32 } else { 0 }) | (if b.dropping { 128u32 } else { 0 })
     put(mut out, mut at, 1, marks)
     put(mut out, mut at, 1, b.lives)
     put(mut out, mut at, 2, b.left)
@@ -219,8 +225,9 @@ pub fn Game.load(mut g: Game, data: [u8]) -> bool {
     let timed = phase is .Countdown | .Over
     if chance == 0 || seats > NOBODY || winner > NOBODY || played > 65535 || changes > TUNABLES { return false }
     if timed != (left > 0) || left > 3600 { return false }
+    if phase is .Lobby && played > 0 { return false }
     if winner < NOBODY && (!(phase is .Over) || (used >> winner) & 1 == 0) { return false }
-    let feel: [f32; 22] = [0.0; 22]
+    let feel: [f32; 23] = [0.0; 23]
     for k in 0..TUNABLES {
         feel[k] = TABLE[k].start
     }
@@ -237,6 +244,13 @@ pub fn Game.load(mut g: Game, data: [u8]) -> bool {
     for i in 0..SLOTS {
         if (used >> i.to_u32()) & 1 == 1 {
             let .Some(b) = Ball.load(data, mut at) else { return false }
+            // In the lobby everybody is inside the wall or waits for a place; only there balls drop in.
+            let fits = if phase is .Lobby {
+                b.state is .Waiting || b.state is .Playing && length(b.x, b.z) <= 1.0
+            } else {
+                !b.dropping
+            }
+            if !fits { return false }
             balls[i] = b
         }
     }
@@ -259,9 +273,8 @@ pub fn Game.load(mut g: Game, data: [u8]) -> bool {
 
 fn Ball.load(data: [u8], mut at: u64) -> Option<Ball> {
     let marks = get(data, mut at, 1)
-    if marks >= 128 { return .None }
     let .Some(state) = state_of(marks & 7) else { return .None }
-    let b = Ball { used: true, held: (marks >> 4) & 3, flying: marks & 64 != 0, state }
+    let b = Ball { used: true, held: (marks >> 4) & 3, flying: marks & 64 != 0, dropping: marks & 128 != 0, state }
     b.lives = get(data, mut at, 1)
     b.left = get(data, mut at, 2)
     b.x = get_grid(data, mut at, PLACE_GRID)
@@ -303,5 +316,6 @@ fn Ball.load(data: [u8], mut at: u64) -> Option<Ball> {
         && length(b.vx, b.vz) <= FASTEST + 0.01 && b.x.abs() < 3.99 && b.y.abs() < 3.99 && b.z.abs() < 3.99
         && b.want <= REMEMBER && b.want_jump <= REMEMBER && b.tired <= 60 && b.dash <= 60 && b.rest <= 240 && b.by <= NOBODY && b.by_left <= BLAME
         && b.target <= NOBODY && (b.y > 0.0 || !(state is .Playing | .Protected))
+    if b.dropping && !(b.flying && state is .Playing) { return .None }
     if good { .Some(b) } else { .None }
 }

@@ -30,6 +30,9 @@ pub fn gm_leave(h: u64, slot: u32) {
 @export("gm_start")
 pub fn gm_start(h: u64) -> u32 { as_number(std.hot.try_with_box_mut<game.Game, bool>(h) { g => g.start() }) }
 
+@export("gm_lobby")
+pub fn gm_lobby(h: u64) -> u32 { as_number(std.hot.try_with_box_mut<game.Game, bool>(h) { g => g.lobby() }) }
+
 @export("gm_input")
 pub fn gm_input(h: u64, slot: u32, x: f32, z: f32, buttons: u32) {
     let _ = std.hot.try_with_box_mut<game.Game, ()>(h) { g => g.input(slot, x, z, buttons) }

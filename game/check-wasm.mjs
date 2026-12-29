@@ -10,7 +10,7 @@ const fail = (why) => { console.error(`${file}: ${why}`); process.exit(1) }
 
 if (WebAssembly.Module.imports(module).length) fail('has imports')
 const names = WebAssembly.Module.exports(module).map((e) => e.name)
-for (const name of ['gm_open', 'gm_close', 'gm_join', 'gm_leave', 'gm_start', 'gm_input', 'gm_step', 'gm_view',
+for (const name of ['gm_open', 'gm_close', 'gm_join', 'gm_leave', 'gm_start', 'gm_lobby', 'gm_input', 'gm_step', 'gm_view',
   'gm_events', 'gm_save', 'gm_load', 'gm_tune', 'blood_alloc', 'blood_free', 'memory']) {
   if (!names.includes(name)) fail(`lacks the export ${name}`)
 }

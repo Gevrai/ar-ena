@@ -16,13 +16,13 @@ priv fn arena_with(n: u32) -> Game {
     g
 }
 
-priv fn run(mut g: Game, steps: u32) {
+fn run(mut g: Game, steps: u32) {
     for _ in 0..steps {
         g.step()
     }
 }
 
-priv fn put_ball(mut g: Game, i: u64, x: f32, z: f32, vx: f32, vz: f32) {
+fn put_ball(mut g: Game, i: u64, x: f32, z: f32, vx: f32, vz: f32) {
     let b = g.balls[i]
     b.x = x
     b.y = g.radius()
@@ -35,15 +35,15 @@ priv fn put_ball(mut g: Game, i: u64, x: f32, z: f32, vx: f32, vz: f32) {
 }
 
 /// The kinds of the waiting events.
-priv fn events_of(mut g: Game) -> Vec<u32> {
+fn events_of(mut g: Game) -> Vec<u32> {
     let kinds = [e.kind for e in g.events]
     g.events.clear()
     kinds
 }
 
-priv fn how_many(kinds: Vec<u32>, kind: u32) -> u64 { [k for k in kinds if k == kind].len() }
+fn how_many(kinds: Vec<u32>, kind: u32) -> u64 { [k for k in kinds if k == kind].len() }
 
-priv fn bytes_of(g: Game) -> Vec<u8> {
+fn bytes_of(g: Game) -> Vec<u8> {
     let out: [u8; 1024] = [0; 1024]
     let n = g.save(mut out).to_u64()
     [out[i] for i in 0..n]
@@ -587,16 +587,6 @@ test "all fall at the same time: nobody wins" {
     assert g.phase is .Over && g.winner == NOBODY
     assert events_of(mut g) == [FALL, OUT, FALL, OUT, WON]
     run(mut g, 300)
-    assert g.phase is .Lobby
-}
-
-test "falling in the lobby costs nothing" {
-    let g = Game.new(3)
-    let _ = g.join(0)
-    assert !g.start()
-    put_ball(mut g, 0, 1.3, 0.0, 0.0, 0.0)
-    run(mut g, 200)
-    assert g.balls[0].state is .Protected | .Playing
     assert g.phase is .Lobby
 }
 

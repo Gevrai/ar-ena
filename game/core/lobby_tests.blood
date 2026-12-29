@@ -1,0 +1,430 @@
+namespace game
+
+/// A lobby with `n` people who have landed.
+priv fn lobby_with(n: u32) -> Game {
+    let g = Game.new(5)
+    for _ in 0..n {
+        let _ = g.join(0)
+    }
+    run(mut g, 200)
+    for b in g.balls {
+        assert !b.used || b.state is .Playing && !b.flying && !b.dropping
+    }
+    let _ = events_of(mut g)
+    g
+}
+
+/// Everybody is inside the wall, on or above the platform, and in the game.
+priv fn check_inside(g: Game) {
+    assert g.phase is .Lobby
+    for b in g.balls {
+        if !b.used { continue }
+        assert b.state is .Playing
+        assert length(b.x, b.z) + g.radius() <= 1.0
+        assert b.y > g.radius() - 0.001
+    }
+}
+
+/// The level or slanted distance of the two nearest balls, in ball widths.
+priv fn nearest(g: Game) -> f32 {
+    let best: f32 = 99.0
+    for i in 0..SLOTS {
+        for j in 0..i {
+            let a = g.balls[i]
+            let b = g.balls[j]
+            if a.used && b.used { best = best.min(length(length(a.x - b.x, a.z - b.z), a.y - b.y)) }
+        }
+    }
+    best / (g.radius() * 2.0)
+}
+
+test "a minute of sixteen balls dashing and jumping against the wall: nobody gets out or gets stuck" {
+    // Everybody outwards on their own; all against the same spot; around along the wall.
+    for way in 0u32..3 {
+        let g = lobby_with(16)
+        let bounced: u32 = 0
+        for k in 0u32..3600 {
+            for i in 0u32..16 {
+                let b = g.balls[i.to_u64()]
+                let far = length(b.x, b.z).max(0.001)
+                let x = if way == 1 { 1.0 - b.x } else { b.x / far }
+                let z = if way == 1 { -b.z } else { b.z / far }
+                if way == 2 {
+                    let old = x
+                    x = x - z
+                    z = z + old
+                }
+                g.input(i, x, z, if (k + i) % 20 == 0 { 1 + (k / 60 + i) % 3 } else { 0 })
+            }
+            g.step()
+            check_inside(g)
+            for b in g.balls {
+                if b.vx * b.x + b.vz * b.z < -0.3 { bounced += 1 }
+            }
+            for e in g.events {
+                assert e.kind == HIT || e.kind == DASH || e.kind == JUMP || e.kind == LAND
+            }
+            g.events.clear()
+        }
+        assert bounced > 100
+        // All get away from the wall when they want to.
+        for _ in 0u32..120 {
+            for i in 0u32..16 {
+                let b = g.balls[i.to_u64()]
+                g.input(i, -b.x * 4.0, -b.z * 4.0, 0)
+            }
+            g.step()
+        }
+        for b in g.balls {
+            assert length(b.x, b.z) < 0.75
+        }
+    }
+}
+
+test "the wall holds the fastest ball and gives back half of its speed, softly at last" {
+    for tilt in 0u32..20 {
+        let g = lobby_with(2)
+        let vz = tilt.to_f32() * 0.25
+        put_ball(mut g, 0, 0.3, 0.0, std.f32.sqrt(24.9 - vz * vz), vz)
+        put_ball(mut g, 1, -0.5, 0.0, 0.0, 0.0)
+        for _ in 0u32..60 {
+            g.step()
+            check_inside(g)
+        }
+    }
+    let g = lobby_with(2)
+    put_ball(mut g, 1, -0.5, 0.0, 0.0, 0.0)
+    put_ball(mut g, 0, 0.7, 0.0, 2.0, 0.0)
+    let before: f32 = 2.0
+    while g.balls[0].vx > 0.0 {
+        before = g.balls[0].vx
+        g.step()
+    }
+    let share = -g.balls[0].vx / before
+    assert share > 0.42 && share < 0.52
+    // Leaning against it, the ball lies still.
+    g.input(0, 1.0, 0.0, 0)
+    run(mut g, 200)
+    let x = g.balls[0].x
+    for _ in 0u32..60 {
+        g.step()
+        assert g.balls[0].x == x
+    }
+    assert g.balls[0].state is .Playing && events_of(mut g).len() == 0
+}
+
+test "a new ball drops from the sky, bounces once, and can be steered once it lies" {
+    let g = lobby_with(1)
+    put_ball(mut g, 0, 0.0, 0.0, 0.0, 0.0)
+    g.input(0, 0.0, 0.0, 0)
+    assert g.join(0) is .Some(1)
+    let start = g.balls[1]
+    assert (start.y - g.radius() - 2.5).abs() < 0.001 && start.lives == 3
+    assert length(start.x, start.z) > 0.3
+    let view: [f32; 272] = [0.0; 272]
+    let bumps: Vec<(u32, f32)> = []
+    let after: f32 = 0.0
+    for k in 1u32..=200 {
+        g.input(1, 1.0, 0.0, k / 10 % 2 * 3)
+        g.step()
+        for e in g.events {
+            assert e.kind == LAND || !g.balls[1].dropping
+            if e.kind == LAND && bumps.len() < 2 { bumps.push((k, e.strength)) }
+        }
+        g.events.clear()
+        let _ = g.view(mut view)
+        assert (view[7] == 2.0) == g.balls[1].dropping && (view[7] == 0.0 || view[7] == 2.0)
+        if g.balls[1].dropping {
+            assert g.balls[1].x == start.x && g.balls[1].z == start.z && g.balls[1].vx == 0.0
+            if bumps.len() == 1 { after = after.max(g.balls[1].y - g.radius()) }
+        } else if k > 100 {
+            assert length(g.balls[1].vx, g.balls[1].vz) > 0.0
+            break
+        }
+    }
+    // First contact after 0.8 s, the small bounce ends after 1.2 s.
+    assert bumps.len() == 2
+    assert bumps[0].0 > 44 && bumps[0].0 < 50 && bumps[0].1 == 1.0
+    assert bumps[1].0 > 68 && bumps[1].0 < 76 && bumps[1].1 < 0.6
+    assert after > 0.1 && after < 0.2
+}
+
+test "sixteen may join in the same step: each over its own place, all land untouched" {
+    for seed in 0u32..200 {
+        let g = Game.new(seed)
+        for i in 0u32..16 {
+            assert g.join(0) is .Some(s) && s == i
+        }
+        check_inside(g)
+        assert nearest(g) > 1.0
+        run(mut g, 90)
+        check_inside(g)
+        assert events_of(mut g) == Vec.filled<u32>(32, LAND)
+        for b in g.balls {
+            assert !b.dropping && !b.flying
+        }
+    }
+}
+
+test "without a free place a ball waits, and drops in as soon as there is one" {
+    let g = lobby_with(4)
+    assert g.tune(BALL.to_u32(), 0.25)
+    let me = g.balls[3]
+    g.balls[3].state = .Waiting
+    // Three balls and a fourth that is only in the way, in the middle of what is left.
+    for i in 4..SLOTS {
+        let angle = i.to_f32() / 6.0 * std.f32.TAU
+        g.balls[i] = Ball { used: true, state: .Playing, x: std.f32.cos(angle) * 0.6, z: std.f32.sin(angle) * 0.6, y: 0.2 }
+    }
+    for i in 0u64..3 {
+        put_ball(mut g, i, i.to_f32() * 0.1 - 0.1, 0.0, 0.0, 0.0)
+    }
+    g.drop_in(mut me, 0.0)
+    assert me.state is .Waiting && !me.dropping
+    for i in 4u32..16 {
+        g.leave(i)
+    }
+    g.step()
+    assert g.balls[3].dropping && g.balls[3].y > 2.0
+}
+
+test "dropping onto others pushes apart, never through" {
+    let worst: f32 = 9.0
+    for k in 0u32..60 {
+        let n: u32 = 2 + k % 3 * 7
+        let g = lobby_with(n - 1)
+        let slot = (g.join(0) ?? 0).to_u64()
+        let place = g.balls[slot]
+        // Everybody crowds below, from straight under it to a grazing touch.
+        for i in 0..slot {
+            let angle = (i * 7 + k.to_u64()).to_f32()
+            let off = k.to_f32() * 0.002 + (i / 5).to_f32() * 0.2
+            put_ball(mut g, i, place.x + std.f32.cos(angle) * off, place.z + std.f32.sin(angle) * off, 0.0, 0.0)
+        }
+        run(mut g, 20)
+        put_ball(mut g, 0, place.x + k.to_f32() * 0.002, place.z, 0.0, 0.0)
+        let steps: u32 = 0
+        while g.balls[slot].dropping {
+            g.step()
+            steps += 1
+            assert steps < 240
+            check_inside(g)
+            let low = g.balls[0]
+            let high = g.balls[slot]
+            worst = worst.min(length(length(low.x - high.x, low.z - high.z), low.y - high.y) / g.radius() * 0.5)
+        }
+        run(mut g, 60)
+        assert nearest(g) > 0.95
+    }
+    if worst < 0.7 { std.test.fail_msg("as near as $worst ball widths") }
+}
+
+test "who leaves the lobby is gone, the others roll on" {
+    let g = lobby_with(3)
+    let kept = g.balls[2]
+    g.leave(1)
+    assert !g.balls[1].used && g.count() == 2 && g.balls[2].x == kept.x && events_of(mut g).len() == 0
+    let _ = g.join(0)
+    g.step()
+    g.leave(1)
+    run(mut g, 100)
+    check_inside(g)
+    assert events_of(mut g).len() == 0
+}
+
+test "start out of the chaos: even places, at rest, nothing kept, and no wall in the round" {
+    for seed in 0u32..40 {
+        let g = Game.new(seed)
+        for i in 0u32..16 {
+            let _ = g.join(if i < 10 { 0 } else { 1 + i % 3 })
+            for s in 0u32..10 {
+                g.input(s, g.random() * 2.0 - 1.0, g.random() * 2.0 - 1.0, g.draw() >> 30)
+            }
+            run(mut g, 8)
+        }
+        run(mut g, seed * 5)
+        // Everybody holds both buttons, just pressed.
+        for s in 0u32..10 {
+            g.input(s, 1.0, 0.0, 0)
+            g.input(s, 1.0, 0.0, 3)
+        }
+        assert g.start()
+        let angles: Vec<f32> = []
+        for b in g.balls {
+            assert b.state is .Playing && !b.dropping && !b.flying && b.lives == 3 && b.left == 0
+            assert b.vx == 0.0 && b.vy == 0.0 && b.vz == 0.0 && (b.y - g.radius()).abs() < 0.001
+            assert b.want == 0 && b.want_jump == 0 && b.dash == 0 && b.rest == 0 && b.tired == 0 && b.by == NOBODY
+            assert (length(b.x, b.z) - 0.62).abs() < 0.001
+            assert b.level == 0 || b.sx == 0.0 && b.sz == 0.0 && b.held == 0 && b.plan_in == 0
+            angles.push(std.f32.atan2(b.z, b.x))
+        }
+        angles.sort_by { a, b => if a < b { .Less } else { .Greater } }
+        for i in 1u64..16 {
+            assert (angles[i] - angles[i - 1] - std.f32.TAU / 16.0).abs() < 0.002
+        }
+        let _ = events_of(mut g)
+        run(mut g, 180)
+        assert g.phase is .Play && events_of(mut g) == [START]
+        run(mut g, 180)
+        assert how_many(events_of(mut g), FALL) > 0
+    }
+}
+
+/// A round of three that is over, with a fourth who came too late.
+priv fn finished() -> Game {
+    let g = Game.new(6)
+    for _ in 0u32..3 {
+        let _ = g.join(0)
+    }
+    assert !g.lobby() && g.start() && !g.lobby()
+    run(mut g, 200)
+    assert !g.lobby() && g.join(0) is .Some(3) && g.balls[3].state is .Out
+    for i in 0u64..2 {
+        g.balls[i].lives = 1
+        put_ball(mut g, i, 1.3 - i.to_f32() * 2.6, 0.0, 0.0, 0.0)
+    }
+    run(mut g, 30)
+    assert g.phase is .Over && g.winner == 2 && g.balls[3].state is .Out
+    let _ = events_of(mut g)
+    g
+}
+
+test "back to the lobby: at once or by itself, everybody drops in, also who watched" {
+    for asked in [true, false] {
+        let g = finished()
+        g.input(2, 1.0, 0.0, 3)
+        if asked {
+            assert g.lobby() && !g.lobby()
+        } else {
+            while g.phase is .Over {
+                g.step()
+            }
+        }
+        assert g.winner == NOBODY && g.count() == 4 && g.arena() == 1.0
+        for i in 0u64..4 {
+            let b = g.balls[i]
+            assert b.state is .Playing && b.lives == 3 && (b.dropping || !asked) && b.y > 2.0 && b.want == 0
+        }
+        assert nearest(g) > 1.0
+        let _ = events_of(mut g)
+        run(mut g, 120)
+        check_inside(g)
+        // The button that stayed down is no new press. What it did before the lobby is over.
+        assert how_many(events_of(mut g), LAND) == 8 && g.balls[2].rest == 0
+        assert g.start() && g.balls[3].lives == 3
+    }
+    // The next round right away takes in the late one too.
+    let g = finished()
+    assert g.start() && g.balls[3].state is .Playing && g.balls[3].lives == 3
+}
+
+test "lobby bots stroll, jump and dash now and then, and keep away from people" {
+    let steps: u32 = 60 * 120
+    for bots in [3u32, 15] {
+        let g = Game.new(bots)
+        let _ = g.join(0)
+        for i in 0..bots {
+            let _ = g.join(1 + i % 3)
+        }
+        run(mut g, 200)
+        put_ball(mut g, 0, 0.0, 0.0, 0.0, 0.0)
+        let luck = g.chance
+        let _ = events_of(mut g)
+        let seen: Vec<u32> = Vec.filled<u32>(10, 0)
+        let touched: u32 = 0
+        let speed: f32 = 0.0
+        for _ in 0..steps {
+            g.step()
+            check_inside(g)
+            for e in g.events {
+                seen[e.kind.to_u64()] += 1
+                if e.kind == HIT && (e.slot == 0 || e.other == 0) { touched += 1 }
+            }
+            g.events.clear()
+            for b in g.balls {
+                if b.level > 0 { speed += length(b.vx, b.vz) }
+            }
+        }
+        let mean = speed / (steps * bots).to_f32()
+        let each = (2 * bots).to_f32()
+        let jumps = seen[JUMP.to_u64()].to_f32() / each
+        let dashes = seen[DASH.to_u64()].to_f32() / each
+        let text = "$bots bots: speed $mean, a minute each $jumps jumps and $dashes dashes, $touched hits on the person"
+        // Between one every 4 s and one a minute.
+        if mean < 0.1 || mean > 0.6 || jumps < 1.0 || jumps > 15.0 || dashes < 0.5 || dashes > 15.0 || touched > bots {
+            std.test.fail_msg(text)
+        }
+        // The next round doesn't depend on how long they strolled.
+        assert g.chance == luck
+    }
+}
+
+test "saved while dropping in, a game goes on the same" {
+    for at in [0u32, 1, 30, 46, 48, 60, 73, 74, 90] {
+        let a = finished()
+        assert a.lobby()
+        run(mut a, 40)
+        for i in 0u32..10 {
+            let _ = a.join(i % 4)
+        }
+        run(mut a, at)
+        let saved = bytes_of(a)
+        let b = Game.new(1)
+        assert b.load(saved) && bytes_of(b) == saved
+        for k in 0u32..900 {
+            if k == 700 { assert a.start() && b.start() }
+            for g in [0u32, 1] {
+                let x = ((k + g * 5) % 13).to_f32() / 6.0 - 1.0
+                a.input(g, x, -x, k / 20)
+                b.input(g, x, -x, k / 20)
+            }
+            a.step()
+            b.step()
+        }
+        assert bytes_of(a) == bytes_of(b)
+    }
+}
+
+test "broken lobby data is refused" {
+    let g = Game.new(3)
+    let _ = g.join(0)
+    let _ = g.join(0)
+    let good = bytes_of(g)
+    let copy = Game.new(1)
+    assert copy.load(good)
+    // The first slot begins with its state: 1 playing, 64 in the air, 128 dropping. Then byte 5 is the high part of x.
+    let first = HEAD
+    for (at, value) in [(first, 129u8), (first, 194), (first, 195), (first, 196), (first, 2), (first, 4), (first, 0), (first + 5, 40), (first + 5, 200), (14, 1)] {
+        let bad = good.clone()
+        bad[at] = value
+        if copy.load(bad) { std.test.fail_msg("byte $at = $value was accepted") }
+    }
+    // Nobody drops in during a round.
+    let bad = good.clone()
+    bad[1] = 2
+    assert !copy.load(bad)
+    assert bytes_of(copy) == good
+}
+
+test "the wall holds with every extreme number" {
+    for k in 0u32..(TUNABLES * 2).to_u32() {
+        for ball in [0.08f32, 0.25] {
+            let g = Game.new(k)
+            assert g.tune(BALL.to_u32(), ball)
+            let limits = TABLE[(k / 2).to_u64()]
+            assert g.tune(k / 2, if k % 2 == 0 { limits.least } else { limits.most })
+            for i in 0u32..16 {
+                let _ = g.join(i % 4)
+            }
+            for s in 0u32..900 {
+                g.input(s % 16, (s % 7).to_f32() - 3.0, (s % 5).to_f32() - 2.0, s / 16 % 4)
+                g.step()
+                for b in g.balls {
+                    assert b.state is .Waiting || b.state is .Playing && length(b.x, b.z) + g.radius() <= 1.0 && b.y > 0.0
+                }
+            }
+            let copy = Game.new(1)
+            assert copy.load(bytes_of(g))
+        }
+    }
+}
