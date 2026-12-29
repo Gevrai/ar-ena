@@ -37,7 +37,7 @@ const ending = (box, wish) => {
 };
 
 export class Night {
-  // act: {wish(what), build(): open the panel where a list is made, still(): without AR}
+  // act: {wish(what), build(): open the panel where a list is made, close(): that panel, still(): without AR}
   constructor(act) {
     this.act = act;
     this.game = null;
@@ -179,7 +179,7 @@ export class Night {
     const foot = make('div', box, 'nightFoot');
     if (problem) make('p', foot, 'quiet', problem);
     const row = make('div', foot, 'nightButtons');
-    const go = button(row, 'Start night', () => this.act.wish({ ...(this.chance ? { night_random: this.count } : { night: this.draft }), start: true }), 'main');
+    const go = button(row, 'Start night', () => { this.act.wish({ ...(this.chance ? { night_random: this.count } : { night: this.draft }), start: true }); this.act.close(); }, 'main');
     go.id = 'nightStart';
     go.disabled = !!problem;
     button(row, 'Discard', () => { this.draft.length = 0; this.chance = false; this.keep(); }).disabled = !this.draft.length && !this.chance;

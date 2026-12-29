@@ -85,7 +85,7 @@ export class GameScreen {
     $('choose').onclick = () => this.choosing($('soloSheet').hidden);
     $('figures').checked = load('figures', true);
     $('figures').onchange = () => save('figures', $('figures').checked);
-    this.night = new Night({ wish: w => this.remote.wish(w), build: () => this.lobby.open('night'), still: () => this.still });
+    this.night = new Night({ wish: w => this.remote.wish(w), build: () => this.lobby.open('night'), close: () => this.lobby.open(''), still: () => this.still });
     this.lobby = new Lobby({ wish: w => this.remote.wish(w), set, skin: w => this.dress(w), pictures: (c, size) => this.drawing.pictures(c, size), night: this.night });
     this.soloTeam = new TeamRow($('soloTeams'), team => { this.local.join(team); save('team', team); this.shown = ''; });
     document.addEventListener('visibilitychange', () => { if (this.remote) { if (document.hidden) this.remote.sleep(); else this.remote.wake(); } });
