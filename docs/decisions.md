@@ -190,3 +190,6 @@ decided. Never delete an entry; write a new one that replaces it.
   way way too cramped)".
 - "remove the figurines from the sumo set".
 - "the petanque should be longer with smaller balls, but it might be mainly gameplay decisions".
+- "any reason why these models arent written in blood ?" No good one: the pictures were a quick trial in JavaScript. When
+  the themes are built for the game, shapes and calculated surfaces are written in Blood; JavaScript only hands them to
+  WebGL, and shaders stay GLSL.
