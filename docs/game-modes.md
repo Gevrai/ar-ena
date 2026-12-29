@@ -17,9 +17,23 @@ Ideas and their state. Decisions go to `decisions.md`; a mode gets a plan of its
   play"
 - **King of the hill**: "a kind of the hill type game where you jump on platforms and need to stay for a time"
 
-## Suggested by the orchestrator, not decided
-Rolling ball: Paint, Hot bomb, Crumbling floor, Crown, Race, Two teams with one big ball.
-Phone in the hand: Tower siege, Tilt together, Spotlight, Slingshot curling.
+## Chosen by the user from the suggestions, with changes, 2026-12-29
+- **Hot bomb**: one ball is the bomb and passes it on by touching, before it blows up. "funny, shouldn't be too long".
+- **Crown**: holding the crown scores, a hard hit makes the holder drop it.
+- **Tag**: the opposite of the crown: "where you don't want it".
+- **Zombies**: "you need to be the last touched, and you get points based on which order you were touched (everyone
+  starts as zombie for a round)". So a game has as many rounds as players, and each starts once as the zombie.
+- **Petanque** instead of curling: "were you sling your ball and need to be the closest (other plays next), can be
+  played in teams and same control scheme as the hoops thing".
+
+## Suggested by the orchestrator, no word on them yet
+Paint, Crumbling floor, Race, Two teams with one big ball, Tower siege, Tilt together, Spotlight.
+
+## Order
+1. King of the hill, together with arenas of any length and width (started 2026-12-29).
+2. The touching family, which share nearly everything: Hot bomb, Crown, Tag, Zombies.
+3. Hoops, then Petanque with the same way of throwing.
+4. Goals. Open: how a player strikes the balls (own ball, sliding paddle, or the phone).
 
 ## What modes need that isn't there yet
 - **Modes in the core**: today it holds the rules of sumo only. Ball physics, players, lobby and network are shared.

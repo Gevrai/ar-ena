@@ -198,3 +198,20 @@ The host's own page is a peer like the others, without a network between.
 First kind: by hand or QR, without any server. Second kind, a 4-character code through PeerJS's
 public service (decided by the user), in part 2.
 **Part 2**: QR codes for wifi and lobby, installable page that works without internet, GitHub Pages.
+
+## Modes and arena shape in the core
+
+- **Shape**: a rectangle with rounded corners. The unit stays half the shorter side, so the arena reaches from -1 to 1
+  in x and from -`long` to `long` in z. `gm_shape(h, long: f32, corner: f32) -> u32`: `long` 1 to 3, `corner` 0.1 to 1
+  (1 with `long` 1 is the disc). In the lobby only. Everything follows it: falling, lobby walls, shrinking (all sides by
+  the same distance), starting places, coming back, bots.
+- **Mode**: `gm_mode(h, mode: u32, option: u32) -> u32`, in the lobby only: 0 sumo, 1 king of the hill (option 1: the
+  hill moves). Later ones follow. A mode is made of few places where it differs: start, step, what a fall means, score,
+  end, what bots want.
+- **Things** on the arena that aren't balls (hill, later crown, hoops, goals): `gm_things(h, out: [f32]) -> u32`, 12
+  values each: kind (1 hill), state, position x y z, half sizes x y z, owner slot or -1, progress 0 to 1, two free.
+  Balls collide with them, stand on them and jump onto them.
+- **Score** per slot: `gm_scores(h, out: [f32]) -> u32`, 16 values, and the limit of the mode.
+- Sumo on the disc stays byte for byte what it is, apart from the version of the save.
+- The page and the room get this after "Phone to phone" part 1: wishes `mode`, `option`, `length_cm`, `width_cm`,
+  `corners`, in place of `diameter_cm`.

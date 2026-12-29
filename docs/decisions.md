@@ -137,3 +137,13 @@ decided. Never delete an entry; write a new one that replaces it.
   runs directly between them. The service sees the phones' internet addresses.
 - Details (orchestrator): nothing else is sent there, no names. The room's id there is the code with a prefix of our
   own. Without internet, phones join by QR code. If the service is down, QR codes and the server still work.
+
+## 2026-12-29 — Game modes and arena shape (user)
+- **King of the hill comes first**; the moving hill is to be tried, though it "might be a bit tough if there isnt a
+  whole lot of space". All ideas and their order: `docs/game-modes.md`.
+- **The host sets the arena's length and width**, so that it reaches the end of any table; modes adapt to it.
+- Details (orchestrator): corners are round or square, chosen by the host; equal sides with round corners give today's
+  disc. The length lies along the tracker's upright axis. Balls are sized by the shorter side, so a longer table means
+  more room and not bigger balls.
+- King of the hill (orchestrator, open to the user's veto): a raised platform that needs a jump; standing on it alone
+  scores, with two or more on it nobody does. Falling costs time and no lives. The hill can move, the host chooses.
