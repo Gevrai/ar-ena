@@ -43,10 +43,10 @@ export class RemoteGame extends CoreGame {
     [this.truth, this.before] = [0, 0].map(() => new Float32Array(SIZE));
     this.off = new Float32Array(SLOTS * 3);
     this.turn = new Float32Array(SLOTS * 4);
-    this.at = new Int32Array(KEPT); this.xs = new Float32Array(KEPT); this.zs = new Float32Array(KEPT); this.bits = new Uint8Array(KEPT);
+    this.at = new Int32Array(KEPT); this.xs = new Float32Array(KEPT); this.zs = new Float32Array(KEPT); this.bits = new Uint8Array(KEPT); this.spots = new Array(KEPT).fill(null);
     const bytes = new ArrayBuffer(16 + PLACE * 4);
     this.packet = new DataView(bytes, 0, 16); this.longer = new DataView(bytes); // the second one with the phone's place
-    this.spot = this.own = null; // the place to send, and the last one: the states bring it late
+    this.spot = null; // the place to send
     this.packet.setUint8(0, INPUT);
     this.list = []; this.seen = [];
     this.number = 0; this.dashes = this.jumps = 0;
@@ -143,7 +143,7 @@ export class RemoteGame extends CoreGame {
   // ---- Inputs
   // Taken with the next step. Presses are counted, so none is lost with a message.
   input(x, z, bits) { this.x_ = x; this.z_ = z; this.want |= bits & PRESSES; this.held = bits & ~PRESSES; }
-  place(p) { this.spot = this.own = p; }
+  place(p) { this.spot = p; }
 
   sendInput() {
     const p = this.packet, n = ++this.number, i = n & (KEPT - 1), { want } = this;
@@ -153,7 +153,7 @@ export class RemoteGame extends CoreGame {
     this.at[i] = this.tick; this.xs[i] = this.x_; this.zs[i] = this.z_; this.bits[i] = want | this.held;
     p.setUint32(1, n, true); p.setFloat32(5, this.x_, true); p.setFloat32(9, this.z_, true);
     p.setUint8(13, this.held); p.setUint8(14, this.dashes); p.setUint8(15, this.jumps);
-    const { spot } = this;
+    const spot = this.spots[i] = this.spot;
     if (spot) {
       for (let k = 0; k < PLACE; k++) this.longer.setFloat32(16 + k * 4, spot[k], true);
       this.x.gm_phone(this.h, this.me, ...spot);
@@ -197,7 +197,6 @@ export class RemoteGame extends CoreGame {
     new Uint8Array(x.memory.buffer, this.dataPtr, bytes.length).set(bytes);
     if (x.gm_load(this.h, this.dataPtr, bytes.length) !== 1) { if (this.line.wanted) { this.close(); this.onRefused('version'); } return; }
     this.reshape();
-    if (this.own) x.gm_phone(this.h, this.me, ...this.own);
     this.read(this.truth);
     this.fetch(x.gm_scores, this.scores);
     // In the lobby every ball shows with how many lives a round starts.
@@ -230,7 +229,8 @@ export class RemoteGame extends CoreGame {
     if (this.tick === tick) { if (this.new[0] < tick) this.old.set(this.new); this.new.set(this.truth); }
     for (let k = tick + 1; k <= this.tick; k++) {
       let bits = 0;
-      while (n < this.number && this.at[(n + 1) & (KEPT - 1)] <= k) bits |= this.bits[++n & (KEPT - 1)];
+      // The phone's places, too, each at its step: a paddle that follows the phone is forecast like a ball.
+      while (n < this.number && this.at[(n + 1) & (KEPT - 1)] <= k) { const i = ++n & (KEPT - 1), spot = this.spots[i]; bits |= this.bits[i]; if (spot) x.gm_phone(this.h, this.me, ...spot); }
       if (n) x.gm_input(this.h, this.me, this.xs[n & (KEPT - 1)], this.zs[n & (KEPT - 1)], bits);
       x.gm_step(this.h, 1);
       if (k === this.tick - 1) this.read(this.old);

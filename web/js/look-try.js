@@ -53,8 +53,12 @@ const things = t => {
   const ball = (id, x, y, z, owner) => list.push([KINDS.loose, 0, x, y, z, r, r, r, owner, 0, r, id]);
   const mark = (look, owner, x, y, z, k) => list.push([KINDS.mark, look, x, y, z, k * 0.6, k * 0.4, k * 0.6, owner, 0.5 + 0.5 * Math.sin(t), k * 0.6]);
   if (what === 'rings') { [[-0.36, 0.5, 0.12, 0.25], [0.42, 0.72, -0.2, 0.2], [-0.12, 1, -0.45, 0.35]].forEach(([x, y, z, R], i) => list.push([KINDS.ring, 0, x, y, z, R, 0.02, R, [-1, 2, 4][i], 0, R])); line(); ball(1, 0.4, 0.3 + Math.abs(Math.sin(t * 2)), 0.5, 2); }
-  if (what === 'boules') { boards(); ball(0, 0.1, r, -0.5 * long, -1); for (let i = 0; i < 9; i++) { const u = Math.min(1, t / 3 + i * 0.1); ball(i + 1, Math.sin(i * 2.4) * 0.6, r, long * (0.8 - u * (0.7 + 0.09 * i)), i % 3); } }
-  if (what === 'goals') { boards(); [[0, 0], [Math.PI, 1]].forEach(([a, who]) => { const s = a ? -1 : 1; list.push([KINDS.goal, 0, 0, 0.09, s * (long + 0.05), 0.34, 0.09, 0.05, who, 0, 0.05, a], [KINDS.paddle, 0, 0.3 * Math.sin(t + who), 0.045, s * (long - 0.15), 0.2, 0.045, 0.035, who, 0, 0.035, a]); }); }
+  if (what === 'boules') { list.push([KINDS.wall, 1, 0, 0.003, 0.4 * long, wide, 0.003, 0.012, -1, 0, 0]); boards(); list.push([KINDS.loose, 0, 0.1, r * 0.6, -0.5 * long, r * 0.6, r * 0.6, r * 0.6, -1, 0, r * 0.6, 0]); for (let i = 0; i < 9; i++) { const u = Math.min(1, t / 3 + i * 0.1); ball(i + 1, Math.sin(i * 2.4) * 0.6, r, long * (0.8 - u * (0.7 + 0.09 * i)), i % 3); } }
+  if (what === 'goals') { // the floor is a ridge
+    [[0, 0], [Math.PI, 1]].forEach(([a, who]) => { const s = a ? -1 : 1, z = s * (long - 0.22); list.push([KINDS.goal, 0, 0, r, s * long, wide / 2, r, 0.02, who, 1, 0, a], [KINDS.paddle, 0, 0.3 * Math.sin(t + who), 0.18 * (1 - (z / long) ** 2) + r, z, 0.2, r, 0.035, who, 0, 0.035, a]); });
+    list.push([KINDS.dome, 1, 0, 0.09, 0, wide, 0.09, long, -1, 0, g[9]]); boards();
+    for (let i = 0; i < 3; i++) { const [x, z] = at(i, t, 0.7, long * 0.7); ball(i + 1, x, r + 0.18 * (1 - (z / long) ** 2), z, -1); }
+  }
   if (what === 'dome') { list.push([KINDS.dome, 0, 0, 0.125, 0, wide, 0.125, long, -1, 0, g[9]]); for (let s = HEAD; s < SIZE; s += EACH) if (g[s]) g[s + 5] = r + look.ground(g[s + 4], g[s + 6], 9); }
   if (what === 'walls') list.push([KINDS.wall, 0, -0.3, 0.06, 0.2, 0.3, 0.06, 0.04, -1, 0, 0.02, 0.5], [KINDS.wall, 0, 0.4, 0.06, -0.3, 0.04, 0.06, 0.3, -1, 0, 0.02, 0]);
   if (what === 'unknown') list.push([30, 0, 0.1, 0.1, 0, 0.3, 0.1, 0.15, -1, 0, 0.06, 0.4]);

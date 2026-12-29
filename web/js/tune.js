@@ -33,6 +33,7 @@ export const TUNES = [
   [104, 'HILL_STAY', 'Hill: time in one place before it moves (s)', 15, 5, 60, 0.5],
   [105, 'HILL_WARN', 'Hill: warning before the next place shows (s)', 3, 0.5, 4, 0.5],
   [106, 'HILL_RISE', 'Hill: time to sink, and to rise again (s)', 0.5, 0.2, 2, 0.05],
+  [800, 'GOALS_REACH', 'Goals: the phone’s way from the middle to an end (15 cm)', 1, 0.2, 4, 0.05],
 ];
 
 const short = v => String(Math.round(v * 1000) / 1000);

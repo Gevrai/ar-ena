@@ -1,11 +1,11 @@
 // The game on the screen: joins a source of the game (game.js), the thumbs, the drawing and the words around them.
-import { LocalGame, HEAD, EACH, SLOTS, LOBBY, COUNTDOWN, PLAY, OVER, PLAYING, PROTECTED, HIT, DASH, FALL, GONE, WON, START, JUMP, LAND, DASH_BIT, JUMP_BIT, CHARGE_BIT, TURN, ROUND, THINGS, THING, LOOSE, floorAt } from './game.js';
+import { LocalGame, HEAD, EACH, SLOTS, LOBBY, COUNTDOWN, PLAY, OVER, PLAYING, PROTECTED, HIT, DASH, FALL, GONE, WON, START, JUMP, LAND, DASH_BIT, JUMP_BIT, CHARGE_BIT, TURN, ROUND, THINGS, THING, LOOSE, PLACE, floorAt } from './game.js';
 import { Controls, Heading } from './controls.js';
 import { Look } from './look.js';
 import { dress } from './dress.js';
 import { Minigames, Sizes } from './choice.js';
 import { USUAL, ownSize, shapeOf, withLength } from './sides.js';
-import { pageOf } from './modes/list.js';
+import { pageOf, optionOf } from './modes/list.js';
 import { RemoteGame } from './remote.js';
 import { Lobby } from './lobby.js';
 import { wordCss } from './skins.js';
@@ -141,7 +141,7 @@ export class GameScreen {
   begin(r, w) {
     const { choice: c } = this;
     this.known(r);
-    r.wish({ mode: c.mode, option: c.option, theme: c.theme });
+    r.wish({ mode: c.mode, option: this.option, theme: c.theme });
     if (!c.own_size) r.wish({ length_cm: c.length_cm, width_cm: c.width_cm, corners: c.corners });
     r.wish({ tag_mm: w.tag_mm });
     r.wish({ bots: w.bots, bot_level: w.bot_level, lives: w.lives });
@@ -154,16 +154,21 @@ export class GameScreen {
     if (c.own_size) Object.assign(c, ownSize(about));
   }
 
-  ofChoice() { const { mode, option } = this.choice; return { mode, option, shape: shapeOf(this.choice) }; }
+  ofChoice() { return { mode: this.choice.mode, option: this.option, shape: shapeOf(this.choice) }; }
+
+  // The chosen option as it can be played here. Without AR (flat) some play only one; the choice itself stays remembered.
+  get still() { return this.root.dataset.what === 'flat'; }
+  get option() { const { mode, option } = this.choice, about = (this.remote || this.local).modes.find(m => m.mode === mode); return about ? optionOf(about.key, option, this.still) : option; }
 
   // From one of the panels, in the words of the room's wishes; with others only the host's count.
   set(what) {
     const { choice: c, remote } = this;
     if (remote && !remote.isHost) return;
-    if (remote) { Object.assign(c, { mode: remote.room.mode, option: remote.room.option, theme: remote.room.theme || '', length_cm: remote.room.length_cm, width_cm: remote.room.width_cm, corners: remote.room.corners, own_size: remote.room.own_size }); remote.wish(what); }
+    if (remote) { Object.assign(c, { mode: remote.room.mode, option: remote.room.option, theme: remote.room.theme || '', length_cm: remote.room.length_cm, width_cm: remote.room.width_cm, corners: remote.room.corners, own_size: remote.room.own_size }); }
     Object.assign(c, what);
     if ('length_cm' in what || 'corners' in what) c.own_size = false;
     this.known(remote || this.local);
+    if (remote) remote.wish('mode' in what || 'option' in what ? { ...what, option: this.option } : what);
     save('mode', c.mode); save('option', c.option); save('theme', c.theme);
     save('arena', c.own_size ? null : { length_cm: c.length_cm, width_cm: c.width_cm, corners: c.corners });
     if (remote) { this.lobby.show(remote); this.on.room(); } else { this.local.choose(this.ofChoice()); this.choose(this.bots); }
@@ -191,13 +196,16 @@ export class GameScreen {
 
   choosing(on) { $('soloSheet').hidden = !on; $('choose').setAttribute('aria-expanded', String(on)); $('card').classList.toggle('choosing', on); if (on) this.panels(); }
 
+  // Without AR: from where this player looks, in radians around the table.
+  get side() { const { page, source } = this; return page && page.heading && source && this.g ? page.heading(this.g, source.me) : 0; }
+
   // Another minigame: its buttons, its look, its module.
-  turnTo(about) {
-    this.about = about;
-    this.wear();
+  turnTo(about, option) {
+    if (about !== this.about) { this.about = about; this.wear(); }
     this.page = pageOf(about.key);
-    const has = c => about.controls.includes(c);
-    this.controls.offer(has('stick'), [has('dash'), has('jump'), has('throw')]);
+    this.variant = option;
+    const has = c => about.controls.includes(c), { page } = this;
+    this.controls.offer(page.stick ? page.stick(option, this.still) : has('stick'), [has('dash'), has('jump'), has('throw')]);
     $('pad').classList.toggle('nodash', !has('dash'));
     this.shown = '';
   }
@@ -299,10 +307,10 @@ export class GameScreen {
     this.drawing.event(e, this.now);
     hear.event(e);
     if (this.page.leaves) this.page.leaves(e, (ms, draw) => this.drawing.leave(this.now, ms, draw), i => this.colors[i]);
-    const words = this.page.says && this.phase === PLAY && !this.result ? this.page.says(e, me, i => this.names[i]) : null;
-    if (words) { this.say(words.text, words.ms); if (words.buzz) buzz(words.buzz); }
-    if (e.kind === TURN && this.phase !== LOBBY) this.say(mine ? 'Your turn' : `${this.names[e.slot]}’s turn`, 1300);
-    if (e.kind === ROUND && g[13] < g[14]) this.say(e.slot >= 0 && e.slot < SLOTS ? `Round ${g[13]} of ${g[14]}: ${this.names[e.slot]}` : `Round ${g[13]} of ${g[14]}`, 4000);
+    const words = this.page.says && this.phase !== LOBBY && !this.result ? this.page.says(e, me, i => this.names[i], g) : null;
+    if (words) { if (words.text) this.say(words.text, words.ms); if (words.buzz) buzz(words.buzz); }
+    if (e.kind === TURN && !words && this.phase !== LOBBY) this.say(mine ? 'Your turn' : `${this.names[e.slot]}’s turn`, 1300);
+    if (e.kind === ROUND && !words && g[13] < g[14]) this.say(e.slot >= 0 && e.slot < SLOTS ? `Round ${g[13]} of ${g[14]}: ${this.names[e.slot]}` : `Round ${g[13]} of ${g[14]}`, 4000);
     if (e.kind === START) { this.began(e.tick, g); this.say('Go!', 700); }
     if (e.kind === HIT && (mine || e.other === me)) { this.count.hits++; buzz(Math.round(15 + 45 * e.strength)); }
     if (e.kind === DASH && mine) this.count.dashes++;
@@ -373,10 +381,10 @@ export class GameScreen {
     // Others see it, and a minigame may need it. Only while the arena really is where it is drawn.
     // A throw starts where the phone is at that moment: while charging and when letting go it goes with every picture.
     // Without AR there is no true place, only the one a throw needs.
-    const throws = source.about.controls.includes('throw');
-    if (this.charging || now - (this.placedAt || 0) >= PLACED) {
+    const throws = source.about.controls.includes('throw'), page = pageOf(source.about.key), unit = page.steers || metres;
+    if (this.charging || page.steers || now - (this.placedAt || 0) >= PLACED) {
       this.placedAt = now;
-      if (this.there && f.state === 1 && (!f.flat || throws)) source.place(placeOf(f.view, metres, this.drawing.tall)); else if (this.remote) source.place(null);
+      if (this.there && f.state === 1 && (!f.flat || throws)) { this.knownAt = now; source.place(placeOf(f.view, unit, this.drawing.tall * metres / unit)); } else if (this.remote) source.place(null);
     }
 
     const menu = !$('panel').hidden || !$('tune').hidden;
@@ -391,11 +399,11 @@ export class GameScreen {
       this.charging = c.held[2];
       if (controls.enabled) this.act(c); else source.input(0, 0, 0);
     } else { controls.rest(); this.wish = 0; }
-    const g = source.view(f.t), list = source.events();
+    const g = this.g = source.view(f.t), list = source.events();
     const before = this.phase, { about } = source;
     hear.picture(source, g, now, this.there && f.view ? placeOf(f.view, metres, this.drawing.tall) : null, this.paused);
     this.phase = g[1]; this.tick = g[0]; this.long = g[8];
-    if (about !== this.about) this.turnTo(about);
+    if (about !== this.about || g[11] !== this.variant) this.turnTo(about, g[11]);
     this.slots = this.taken(g);
     if (this.phase !== before && this.phase === LOBBY) this.themed();
     // Who begins to watch a round doesn't see the arena's full size.
@@ -403,24 +411,32 @@ export class GameScreen {
     if (this.remote) this.follow(g, before);
     else if (before === OVER && this.phase === COUNTDOWN) { this.reset(); this.phase = COUNTDOWN; } // the next round of a series
     list.forEach(e => this.happened(e, g));
+    const teams = source.teams, eye = page.stands && this.there ? placeOf(f.view, metres, 0) : null;
+    this.clear = eye ? page.stands(g, eye[0], eye[2]) : Infinity;
     const t = performance.now();
     this.steps.push(t - now);
     if (f.view) {
       this.drawing.draw(f.projection, f.view, f.strength, metres, g, source.me, now, controls.enabled && about.controls.includes('dash') ? this.aim : null, {
         things: g.subarray(THINGS + 1), n: g[THINGS], hand: throws ? this.inHand(g) : null, port: f.port, still: f.flat,
-        scores: about.score === 'lives' ? null : source.scores, phones: $('figures').checked ? source.phones : null, page: this.page });
+        scores: about.score === 'lives' ? null : source.scores, phones: $('figures').checked ? this.places(source.phones, unit / metres) : null, page: this.page, teams });
       this.draws.push(performance.now() - t);
       this.keepOff(throws && this.drawing.clearance < 0 && this.there);
     }
     this.balls = this.used(g); this.lives = g[HEAD + source.me * EACH + 2];
-    this.show(g);
+    this.show(g, teams, metres);
   }
+
+  // The phones' places in the arena's unit.
+  places(phones, k) { return k === 1 ? phones : phones.map((v, i) => (i % PLACE < 3 ? v * k : v)); }
 
   // The ball in hand, for as long as this player may throw it.
   inHand(g) {
-    const { me } = this.source, may = this.controls.enabled && this.there && this.drawing.clearance >= 0 && (this.phase === PLAY || this.phase === LOBBY) && !(g[15] >= 0 && g[15] !== me);
-    let n = this.page.hands || 1;
-    for (let k = 0, s = THINGS + 1; k < g[THINGS]; k++, s += THING) if (g[s] === LOOSE && g[s + 8] === me) n--;
+    const { me } = this.source, may = this.controls.enabled && this.there && this.drawing.clearance >= 0 && this.clear >= 0;
+    let n = g[HEAD + me * EACH + 7];
+    if (this.about.controls.includes('stick')) { // there the core says a speed in that place
+      n = (this.phase === PLAY || this.phase === LOBBY) && !(g[15] >= 0 && g[15] !== me) ? 1 : 0;
+      for (let k = 0, s = THINGS + 1; k < g[THINGS]; k++, s += THING) if (g[s] === LOOSE && g[s + 8] === me) n--;
+    }
     return may && n > 0 ? { charge: g[HEAD + me * EACH + 14] } : null;
   }
 
@@ -429,7 +445,6 @@ export class GameScreen {
     if (near === this.near) return;
     this.near = near;
     $('tooNear').hidden = !near;
-    $('throwButton').classList.toggle('no', near);
     if (near) buzz([60, 60, 60]);
   }
 
@@ -444,7 +459,7 @@ export class GameScreen {
     if (dash) { this.wish = 0; this.aimed = now + EARLY; }
     // The core looks at the joystick at the moment of the dash, and takes a small push for none: then the ball would
     // dash along its movement and not where the thumb points. So the direction counts in full for that moment.
-    const full = this.aimed > now, [x, z] = this.heading.turn(full ? c.dx : c.x, full ? c.dy : c.y);
+    const full = this.aimed > now, { page } = this, [x, z] = page && page.steer ? page.steer(c.x, this.heading.turn(1, 0), this.g, this.source.me) : this.heading.turn(full ? c.dx : c.x, full ? c.dy : c.y);
     this.aim = c.dx || c.dy ? this.heading.turn(c.dx, c.dy) : null;
     this.source.input(x, z, (dash ? DASH_BIT : 0) | (c.pressed[1] && play ? JUMP_BIT : 0) | (c.held[2] && play ? CHARGE_BIT : 0));
   }
@@ -458,7 +473,7 @@ export class GameScreen {
   }
 
   // The words and buttons. The page is touched only when something changed.
-  show(g) {
+  show(g, teams, metres) {
     const { me } = this.source, { now, phase, about } = this, round = phase === COUNTDOWN || phase === PLAY || phase === OVER;
     const own = HEAD + me * EACH, there = g[own + 3] === PLAYING || g[own + 3] === PROTECTED;
     const air = !there || g[own + 5] > g[5] + floorAt(g, g[own + 4], g[own + 6]) + 0.03, ready = Math.floor(g[own + 14] * 40) / 40;
@@ -467,11 +482,18 @@ export class GameScreen {
     if (can !== this.can) { this.can = can; $('dashButton').classList.toggle('ready', can); }
     if (ready !== this.ready) { this.ready = ready; $('dashButton').style.setProperty('--k', ready * 360 + 'deg'); }
 
-    if (!about.controls.includes('stick')) $('throwButton').style.setProperty('--k', ready * 360 + 'deg');
+    if (about.controls.includes('throw') && !about.controls.includes('stick')) {
+      $('throwButton').style.setProperty('--k', ready * 360 + 'deg');
+      // Where throws are counted, only who has one now sees the button. A forecast that was wrong for a moment doesn't take it
+      // from under the thumb.
+      if (phase === LOBBY || !(g[own + 8] > 0) || g[own + 7] > 0) this.mayAt = now;
+      this.controls.give(2, now - (this.mayAt || 0) < 400);
+      $('throwButton').classList.toggle('no', !!this.near || this.clear < 0);
+    }
     const alike = !!this.remote && phase === LOBBY && this.remote.oneSided;
     if (alike !== this.alike) { this.alike = alike; if (this.remote) this.lobby.show(this.remote); }
 
-    let big = '', small = '';
+    let big = '', small = '', warn = false;
     if (this.paused) {
       big = this.until ? String(Math.ceil((this.until - now) / RETURN * 3)) : 'Paused';
       small = this.until ? '' : WHY[this.why];
@@ -480,28 +502,39 @@ export class GameScreen {
     else if (this.watching && round && phase !== OVER) small = 'You watch this round and play in the next one.';
     else if (this.remote && this.result && phase === PLAY && now >= this.wordUntil) small = `You are out: place ${this.result.place} of ${this.playing + 1}`;
     if (this.paused) { /* said above */ } else if (phase === COUNTDOWN) big = String(Math.ceil(g[2])); else if (now < this.wordUntil) big = this.word;
+    const { page } = this, said = { g, me, phase, names: this.names, colors: this.colors, scores: this.source.scores, teams, about, metres, clear: this.clear, still: this.still, lost: now - (this.knownAt || 0) > 400 };
+    const tells = page.tells && round && !this.paused && !small && !this.result && !this.watching ? page.tells(said) : null;
+    if (tells) { small = tells.warn || now >= this.wordUntil ? tells.small || '' : ''; big = big || tells.big || ''; warn = !!tells.warn; }
+    $('small').classList.toggle('warn', warn);
     text($('big'), big);
     $('big').classList.toggle('word', big.length > 6);
     const before = phase === COUNTDOWN && !this.paused;
-    if (before && !small) small = `${about.name}: ${about.help}`; // what it is about, for the last time
+    if (before && !small) small = `${about.name}: ${about.help}${page.you && about.controls.includes('throw') ? page.you : ''}`; // what it is about, for the last time
     text($('small'), small);
 
     const between = phase === OVER && g[13] < g[14], card = this.remote ? phase === OVER && !!this.result && !between : this.there && !this.paused && (!round || !!this.result && !between), lobby = !!this.remote && phase === LOBBY, host = !!this.remote && this.remote.isHost;
     const counts = about.score === 'lives', scores = this.source.scores, goal = Math.round(scores[SLOTS]), left = phase === PLAY && g[12] > 0 ? Math.ceil(g[12]) : 0, choosing = !$('soloSheet').hidden;
     const lives = []; // or scores
     if (round) for (let i = 0; i < SLOTS; i++) lives.push(g[HEAD + i * EACH] ? (counts ? g[HEAD + i * EACH + 2] : Math.floor(scores[i] + 0.001)) : -1);
-    const key = [phase, round, card, this.there, this.paused, this.controls.enabled, this.level, this.result && this.result.title, lobby, host, left, goal, choosing, about.key, this.choice.option, this.bots, ...lives].join();
+    const key = [phase, round, card, this.there, this.paused, this.controls.enabled, this.level, this.result && this.result.title, lobby, host, left, goal, choosing, about.key, this.variant, this.bots, ...lives].join();
+    $('board').hidden = !round || !page.board;
+    if (page.board && round) {
+      page.board($('board'), said);
+      // The words stand below it, sideways beside it.
+      if ($('board').lastChild !== this.boarded) { this.boarded = $('board').lastChild; const r = $('board').getBoundingClientRect(); $('game').style.setProperty('--board-low', `${Math.round(r.bottom)}px`); $('game').style.setProperty('--board-right', `${Math.round(r.right)}px`); }
+    }
+    $('game').classList.toggle('boarded', round && !!page.board);
     if (key === this.shown) return;
     this.shown = key;
     this.root.classList.toggle('arena', this.there);
     $('pad').classList.toggle('off', !this.controls.enabled || (!!this.paused && !this.until));
-    $('mine').hidden = $('others').hidden = !round;
+    $('mine').hidden = $('others').hidden = !round || !!page.board;
     $('mine').style.color = wordCss(this.colors[me]);
     this.root.classList.toggle('lobby', lobby);
     $('lobby').hidden = !lobby;
     text($('myLives'), String(Math.max(0, lives[me] || 0)));
     text($('myLivesWord'), counts ? (lives[me] === 1 ? 'life' : 'lives') : `${goal ? `of ${goal} ` : ''}${(UNIT[about.score] || UNIT.points)(goal || lives[me])}`);
-    $('clock').hidden = !left;
+    $('clock').hidden = !left || !!page.board;
     text($('clock'), `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`);
     [...$('others').children].forEach((e, i) => {
       e.hidden = i === me || !(lives[i] >= 0);
@@ -512,7 +545,7 @@ export class GameScreen {
     if (!card || this.remote) this.choosing(false);
     text($('title'), this.result ? this.result.title : about.name);
     $('title').style.color = (this.result && this.result.color) || '';
-    text($('place'), this.result ? (this.result.place > 1 ? `Place ${this.result.place} of ${this.playing + 1}` : '') : `${about.help}${about.controls.includes('stick') ? ' You are the ball under the arrow.' : ''}`);
+    text($('place'), this.result ? (this.result.place > 1 ? `Place ${this.result.place} of ${this.playing + 1}` : '') : `${about.help}${page.you || (about.controls.includes('stick') ? ' You are the ball under the arrow.' : '')}`);
     const list = (this.result && this.result.list) || [];
     $('scores').hidden = !list.length;
     $('scores').textContent = '';

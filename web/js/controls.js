@@ -36,8 +36,17 @@ export class Controls {
     window.addEventListener('blur', () => this.keys.clear());
   }
 
-  // Which buttons there are, and whether there is a joystick: as the minigame says.
-  offer(stick, buttons) { this.still = !stick; this.stick.hidden = !stick; this.buttons.forEach((b, i) => { b.hidden = !buttons[i]; }); }
+  // Which buttons there are, and whether there is a joystick: as the minigame says. stick: 'sideways' for one that only slides.
+  offer(stick, buttons) { this.still = !stick; this.level = stick === 'sideways'; this.stick.classList.toggle('level', this.level); this.stick.hidden = !stick; this.buttons.forEach((b, i) => { b.hidden = !buttons[i]; }); }
+
+  // A button that comes and goes during a round. A thumb still on it holds nothing.
+  give(i, on) {
+    if (this.buttons[i].hidden === !on) return;
+    this.buttons[i].hidden = !on;
+    if (!on) for (const [id, b] of this.thumbs) if (b === i) this.thumbs.set(id, -1);
+    this.pressed[i] = false;
+    this.show();
+  }
 
   reset() {
     this.stickId = null;
@@ -83,6 +92,7 @@ export class Controls {
   rest() { this.pressed = this.buttons.map(() => false); }
 
   move(x, y) {
+    if (this.level) this.oy = y;
     let dx = x - this.ox, dy = y - this.oy;
     const l = Math.hypot(dx, dy);
     if (l > REACH) { // the middle follows the thumb, so turning back works at once
@@ -126,6 +136,7 @@ export class Controls {
     const held = this.buttons.map((b, i) => [...this.thumbs.values()].includes(i));
     for (const k of this.keys) if (KEYS[k]) { x += KEYS[k][0]; y += KEYS[k][1]; } else held[BUTTON_KEYS[k]] = true;
     if (this.still) x = y = 0;
+    if (this.level) y = 0;
     const l = Math.hypot(x, y), { pressed } = this;
     this.rest();
     if (l < DEAD) return { x: 0, y: 0, dx: 0, dy: 0, pressed, held };

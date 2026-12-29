@@ -125,14 +125,17 @@ pub fn Game.thrown(g: Game, slot: u32) -> u32 {
 
 /// Can the player charge and throw now?
 pub fn Game.may_throw(g: Game, i: u64) -> bool {
-    if !g.uses(USES_THROW) || !g.phones[i].is_known() || g.is_too_near(i) || g.loose.len() >= MOST_LOOSE { return false }
-    let t = g.throwing()
-    if g.thrown(i.to_u32()) >= t.hands { return false }
-    match g.phase {
+    g.uses(USES_THROW) && g.phones[i].is_known() && !g.is_too_near(i) && g.loose.len() < MOST_LOOSE && g.in_hand(i, g.throwing()) > 0
+}
+
+/// How many balls the player could throw now, wherever the phone is: 0 when it isn't their turn.
+fn Game.in_hand(g: Game, i: u64, t: Throw) -> u32 {
+    let may = match g.phase {
         .Lobby => true
         .Play => g.balls[i].lives > 0 && (t.throws == 0 || g.balls[i].throws < t.throws) && (g.turn == NOBODY || g.turn == i.to_u32())
         .Countdown | .Over => false
     }
+    if may { t.hands.saturating_sub(g.thrown(i.to_u32())) } else { 0 }
 }
 
 /// One step of holding or letting go.

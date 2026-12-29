@@ -234,7 +234,8 @@ What `docs/plan.md` leaves to the core:
   `gm_input` that lets go: the ball leaves from the last known place. Without a known phone nothing charges.
 - **`gm_view`**: 13 the round of a series (1 without one, 0 in the lobby), 14 how many rounds it has, 15 whose turn it is or
   -1. For a mode without `stick`: the slots stay in state 3 with no seconds left, there is nothing to draw for them, and
-  value 14 of a slot is how far it has charged, 0 to 1.
+  value 14 of a slot is how far it has charged, 0 to 1. With `throw`, 7 is how many balls it could throw now (0 when it isn't
+  its turn), 8 how many throws a round has for each side or player (0: any number), 9 how many it has used, lost ones too.
 - **`gm_things`** can give up to 48: make room for 576 numbers. First the mode's, then the core's own, last the loose balls.
   Kinds: 1 hill, 2 loose ball (state: the mode's; 11: a number that stays the same while it lives), 3 ring in the air
   (half sizes: its outer edge, and half its thickness), 4 mark (bomb, crown, "it", a coin; floats over its owner), 5 the line
@@ -333,7 +334,7 @@ only. Mode `m` has its own from `100 * m` on.
 | 104 | HILL_STAY | 15.0 | 5.0 to 60.0 | time in one place, when it moves |
 | 105 | HILL_WARN | 3.0 | 0.5 to 4.0 | how long before that the next place shows |
 | 106 | HILL_RISE | 0.5 | 0.2 to 2.0 | time to sink, and again to rise |
-| 800 | GOALS_REACH | 1.0 | 0.2 to 4.0 | phone's way to each side that covers the goal: 15 cm over half the arena's width in cm |
+| 800 | GOALS_REACH | 1.0 | 0.2 to 4.0 | phone's way to each side that covers the goal, in the unit of the places given with `gm_phone`; the page gives them in units of 15 cm there |
 
 ## King of the hill
 - Who is over the hill is on it, also while jumping up there. Alone there scores, two or more don't.

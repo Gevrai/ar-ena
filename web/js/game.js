@@ -63,7 +63,7 @@ export const floorAt = (g, x, z) => {
   for (let s = THINGS + 1, n = g[THINGS]; n > 0; n--, s += THING) {
     if (g[s] !== HILL && g[s] !== DOME && g[s] !== WALL || !(g[s + 6] > 0)) continue;
     const deep = inside(x - g[s + 2], z - g[s + 4], g[s + 5], g[s + 7], g[s + 10]);
-    if (deep > 0) y = Math.max(y, g[s] === DOME ? 2 * g[s + 6] * (1 - (1 - deep / g[s + 5]) ** 2) : g[s + 3] + g[s + 6]);
+    if (deep > 0) y = Math.max(y, g[s] === DOME ? 2 * g[s + 6] * (1 - (g[s + 1] === 1 ? z / g[s + 7] : 1 - deep / g[s + 5]) ** 2) : g[s + 3] + g[s + 6]);
   }
   return y;
 };
@@ -105,10 +105,13 @@ export class CoreGame {
   // Numbers that a call of the core writes: gm_scores, gm_phones.
   fetch(call, into) { if (call(this.h, this.textPtr, into.length)) into.set(new Float32Array(this.x.memory.buffer, this.textPtr, into.length)); }
 
+  // The team of every slot, 0 for none, in a minigame that has teams; otherwise null.
+  get teams() { return this.about.teams && this.x.gm_teams(this.h, this.textPtr, SLOTS) ? new Uint32Array(this.x.memory.buffer, this.textPtr, SLOTS).slice() : null; }
+
   // Are all in one team, so that no round can start?
   get oneSided() {
-    if (!this.about.teams || !this.x.gm_teams(this.h, this.textPtr, SLOTS)) return false;
-    const teams = new Uint32Array(this.x.memory.buffer, this.textPtr, SLOTS), sides = new Set();
+    const { teams } = this, sides = new Set();
+    if (!teams) return false;
     for (let i = 0; i < SLOTS; i++) if (this.new[HEAD + i * EACH]) sides.add(teams[i] || 3 + i);
     return sides.size === 1;
   }
@@ -188,10 +191,11 @@ export class LocalGame extends CoreGame {
     while (this.bots.length < bots) { const slot = this.x.gm_join(this.h, level) - 1; if (slot < 0) break; this.bots.push(slot); }
   }
 
-  start(bots, level) { this.open(bots, level); return this.x.gm_start(this.h) === 1; }
+  // The new game knows at once where the phone is: a minigame may deal the places by it.
+  start(bots, level) { this.open(bots, level); if (this.spot && performance.now() - this.spotAt < 1000) this.place(this.spot); return this.x.gm_start(this.h) === 1; }
   pause(on) { this.paused = on; }
   input(x, z, bits) { this.x.gm_input(this.h, this.me, x, z, bits); }
-  place(p) { this.x.gm_phone(this.h, this.me, ...p); }
+  place(p) { this.spot = p; this.spotAt = performance.now(); this.x.gm_phone(this.h, this.me, ...p); }
 
   // null: back to the normal number, from the next start on.
   tune(what, value) {

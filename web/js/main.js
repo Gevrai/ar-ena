@@ -240,6 +240,8 @@ const host = {
   size: () => (game ? game.sides.width_cm : set.size) / 100, // the arena's width in metres
   long: () => (game ? game.sides.length_cm / game.sides.width_cm : 1), // its length by its width
 
+  heading: () => (game ? game.side : 0),
+
   // camera: its pose in XR space, only with WebXR.
   onDetect(found, out, ms, read, t, w, h, k, camera) {
     stats.detected(found, out, ms, read, w, h);
