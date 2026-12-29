@@ -1,4 +1,6 @@
-// The optional test server. On GitHub Pages it doesn't exist: api/live then fails and nothing is ever sent.
+// The optional test server. A published page (keep.js) never asks for it; elsewhere, without one, api/live fails and nothing is
+// ever sent.
+import { kept } from './keep.js';
 
 const store = (() => { try { return window.localStorage; } catch (e) { return null; } })();
 export const load = (key, other) => {
@@ -17,7 +19,13 @@ export const deviceName = () => load('name', '') || 'phone-' + device.slice(0, 4
 export const server = { up: false, onChange: () => {}, onBatch: () => {} };
 const pending = []; // errors from before the connection stood
 
+// Settled once it is known whether the server is there, or when it takes too long to matter.
+let answer;
+export const known = new Promise(done => { answer = done; });
+setTimeout(() => answer(), 1500);
+
 const setUp = up => {
+  answer();
   if (server.up === up) return;
   server.up = up;
   if (up) pending.splice(0).forEach(post);
@@ -25,7 +33,7 @@ const setUp = up => {
 };
 
 export const connect = () => {
-  if (!window.EventSource) return;
+  if (kept || !window.EventSource) { answer(); return; }
   let was = false;
   const open = () => {
     const es = new EventSource('api/live');
