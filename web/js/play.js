@@ -1,5 +1,5 @@
 // The game on the screen: joins a source of the game (game.js), the thumbs, the drawing and the words around them.
-import { LocalGame, HEAD, EACH, SLOTS, LOBBY, COUNTDOWN, PLAY, OVER, PLAYING, PROTECTED, HIT, DASH, FALL, GONE, WON, START, JUMP, LAND, DASH_BIT, JUMP_BIT, CHARGE_BIT, TURN, ROUND, THINGS, THING, LOOSE, PLACE, floorAt } from './game.js';
+import { LocalGame, HEAD, EACH, SLOTS, LOBBY, COUNTDOWN, PLAY, OVER, PLAYING, PROTECTED, HIT, DASH, FALL, GONE, WON, START, JUMP, LAND, MISS, DASH_BIT, JUMP_BIT, CHARGE_BIT, TURN, ROUND, THINGS, THING, LOOSE, PLACE, floorAt } from './game.js';
 import { Controls, Heading } from './controls.js';
 import { Look } from './look.js';
 import { dress } from './dress.js';
@@ -21,6 +21,7 @@ const LOST = 2000;    // ms without an arena until the round pauses
 const RETURN = 1800;  // ms of countdown before it goes on
 const EARLY = 150;    // ms a dash pressed too early is kept
 const PLACED = 90;    // ms between two places of this phone: every third picture at 30 a second
+const SHAKE = 550;    // ms the ball in hand shakes when it was held too long
 const PAUSED = 4;     // game_phase in the telemetry, next to the four of the core
 const WHY = {
   lost: 'The arena is lost. Look at the tracker.', away: 'The arena is out of the picture.', hand: 'First place the arena.',
@@ -49,6 +50,9 @@ export const placeOf = (view, metres, tall) => {
   const at = k => -(view[k * 4] * view[12] + view[k * 4 + 1] * view[13] + view[k * 4 + 2] * view[14]) / metres;
   return [at(0), at(1) - tall, at(2), -view[2], -view[6], -view[10]];
 };
+
+// For who throws, then how the phone is held: its upper edge, and the picture's lower edge as a tangent (gm_hold).
+const heldAt = (view, proj, metres, tall) => [...placeOf(view, metres, tall), view[1], view[5], view[9], (1 - proj[9]) / proj[5]];
 
 // What a score is called. n: for one or many.
 const UNIT = { seconds: () => 's', points: n => (n === 1 ? 'point' : 'points') };
@@ -220,6 +224,7 @@ export class GameScreen {
     if (this.count) this.end();
     this.controls.reset();
     this.controls.enabled = false;
+    this.charged = false;
     this.keepOff(false);
     if (this.remote) this.remote.sleep();
     hear.hush();
@@ -321,6 +326,7 @@ export class GameScreen {
     if (e.kind === ROUND && !words && g[13] < g[14]) this.say(e.slot >= 0 && e.slot < SLOTS ? `Round ${g[13]} of ${g[14]}: ${this.names[e.slot]}` : `Round ${g[13]} of ${g[14]}`, 4000);
     if (e.kind === START) { this.began(e.tick, g); this.say('Go!', 700); }
     if (e.kind === HIT && (mine || e.other === me)) { this.count.hits++; buzz(Math.round(15 + 45 * e.strength)); }
+    if (e.kind === MISS && mine) { this.missedAt = this.now; buzz([30, 40, 30, 40, 30]); }
     if (e.kind === DASH && mine) this.count.dashes++;
     if (e.kind === JUMP && mine) this.count.jumps++;
     if (e.kind === LAND && mine) buzz(Math.round(8 + 14 * e.strength));
@@ -390,9 +396,10 @@ export class GameScreen {
     // A throw starts where the phone is at that moment: while charging and when letting go it goes with every picture.
     // Without AR there is no true place, only the one a throw needs.
     const throws = source.about.controls.includes('throw'), page = pageOf(source.about.key), unit = page.steers || metres;
-    if (this.charging || page.steers || now - (this.placedAt || 0) >= PLACED) {
+    const spot = throws && f.view ? heldAt(f.view, f.projection, metres, this.drawing.tall) : null;
+    if (this.charging || this.charged || page.steers || now - (this.placedAt || 0) >= PLACED) {
       this.placedAt = now;
-      if (this.there && f.state === 1 && (!f.flat || throws)) { this.knownAt = now; source.place(placeOf(f.view, unit, this.drawing.tall * metres / unit)); } else if (this.remote) source.place(null);
+      if (this.there && f.state === 1 && (!f.flat || throws)) { this.knownAt = now; source.place(spot || placeOf(f.view, unit, this.drawing.tall * metres / unit)); } else if (this.remote) source.place(null);
     }
 
     const menu = !$('panel').hidden || !$('tune').hidden;
@@ -407,7 +414,11 @@ export class GameScreen {
       this.charging = c.held[2];
       if (controls.enabled) this.act(c); else source.input(0, 0, 0);
     } else { controls.rest(); this.wish = 0; }
-    const g = this.g = source.view(f.t), list = source.events();
+    // A thrown ball starts where it was seen in the hand.
+    const g = this.g = source.view(f.t), held = spot && source.hand(spot);
+    source.release(g, Math.min(1000, now - this.drawnAt || 0), this.charged ? held : null);
+    this.drawnAt = now;
+    const list = source.events();
     const before = this.phase, { about } = source;
     hear.picture(source, g, now, this.there && f.view ? placeOf(f.view, metres, this.drawing.tall) : null, this.paused);
     this.phase = g[1]; this.tick = g[0]; this.long = g[8];
@@ -423,9 +434,12 @@ export class GameScreen {
     this.clear = eye ? page.stands(g, eye[0], eye[2]) : Infinity;
     const t = performance.now();
     this.steps.push(t - now);
+    const hand = throws ? this.inHand(g, held) : null;
+    this.charged = !!hand && hand.power > 0;
+    this.falls = !!hand && hand.falls;
     if (f.view) {
       this.drawing.draw(f.projection, f.view, f.strength, metres, g, source.me, now, controls.enabled && about.controls.includes('dash') ? this.aim : null, {
-        things: g.subarray(THINGS + 1), n: g[THINGS], hand: throws ? this.inHand(g) : null, port: f.port, still: f.flat,
+        things: g.subarray(THINGS + 1), n: g[THINGS], hand, port: f.port, still: f.flat,
         scores: about.score === 'lives' ? null : source.scores, phones: $('figures').checked ? this.places(source.phones, unit / metres) : null, page: this.page, teams });
       this.draws.push(performance.now() - t);
       this.keepOff(throws && this.drawing.clearance < 0 && this.there);
@@ -438,14 +452,16 @@ export class GameScreen {
   places(phones, k) { return k === 1 ? phones : phones.map((v, i) => (i % PLACE < 3 ? v * k : v)); }
 
   // The ball in hand, for as long as this player may throw it.
-  inHand(g) {
+  inHand(g, held) {
     const { me } = this.source, may = this.controls.enabled && this.there && this.drawing.clearance >= 0 && this.clear >= 0;
     let n = g[HEAD + me * EACH + 7];
     if (this.about.controls.includes('stick')) { // there the core says a speed in that place
       n = (this.phase === PLAY || this.phase === LOBBY) && !(g[15] >= 0 && g[15] !== me) ? 1 : 0;
       for (let k = 0, s = THINGS + 1; k < g[THINGS]; k++, s += THING) if (g[s] === LOOSE && g[s + 8] === me) n--;
     }
-    return may && n > 0 ? { charge: g[HEAD + me * EACH + 14] } : null;
+    if (!may || !(n > 0) || !held) return null;
+    held.shake = held.power > 0 ? 0 : Math.max(0, 1 - (this.now - this.missedAt) / SHAKE || 0);
+    return held;
   }
 
   // Too near to throw: the core lets nobody, and here the screen says it.
@@ -469,7 +485,7 @@ export class GameScreen {
     // dash along its movement and not where the thumb points. So the direction counts in full for that moment.
     const full = this.aimed > now, { page } = this, [x, z] = page && page.steer ? page.steer(c.x, this.heading.turn(1, 0), this.g, this.source.me) : this.heading.turn(full ? c.dx : c.x, full ? c.dy : c.y);
     this.aim = c.dx || c.dy ? this.heading.turn(c.dx, c.dy) : null;
-    this.source.input(x, z, (dash ? DASH_BIT : 0) | (c.pressed[1] && play ? JUMP_BIT : 0) | (c.held[2] && play ? CHARGE_BIT : 0));
+    this.source.input(x, z, (dash ? DASH_BIT : 0) | (c.pressed[1] && play ? JUMP_BIT : 0) | ((c.held[2] || c.pressed[2]) && play ? CHARGE_BIT : 0));
   }
 
   pause(why, seen) {
@@ -497,6 +513,7 @@ export class GameScreen {
       if (phase === LOBBY || !(g[own + 8] > 0) || g[own + 7] > 0) this.mayAt = now;
       this.controls.give(2, now - (this.mayAt || 0) < 400);
       $('throwButton').classList.toggle('no', !!this.near || this.clear < 0);
+      $('throwButton').classList.toggle('falls', !!this.falls);
     }
     const alike = !!this.remote && phase === LOBBY && this.remote.oneSided;
     if (alike !== this.alike) { this.alike = alike; if (this.remote) this.lobby.show(this.remote); }

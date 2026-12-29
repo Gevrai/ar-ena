@@ -13,7 +13,7 @@
 // Falls, lives, scores, the end of a round and its winner come only from the server, since they must be true, and so do
 // the events that belong to a minigame. The things on the arena are forecast with the balls: a hill is solid and rises
 // here at the same step as there, and whose it is shows at once.
-import { CoreGame, blend, readEvents, HEAD, EACH, SLOTS, SIZE, PLACE, STEP, LOBBY, COUNTDOWN, PLAY, PLAYING, FALLING, PROTECTED, HIT, DASH, BACK, JUMP, LAND, DASH_BIT, JUMP_BIT, PRESSES } from './game.js';
+import { CoreGame, blend, readEvents, HEAD, EACH, SLOTS, SIZE, PLACE, STEP, LOBBY, COUNTDOWN, PLAY, PLAYING, FALLING, PROTECTED, HIT, DASH, BACK, JUMP, LAND, MISS, THINGS, THING, LOOSE, HELD, DASH_BIT, JUMP_BIT, PRESSES } from './game.js';
 
 import { Connection, jsonOf } from './connection.js';
 import { INPUT, WISH, ROOM, STATE, EVENTS, NIGHT } from './link.js';
@@ -27,7 +27,7 @@ const SAME = 20;        // steps apart that two reports of the same event can be
 const SAMPLES = 6;      // states that settle how far ahead to run
 const PACE = 100;       // ms between two sizes while a slider moves
 const SIZES = ['length_cm', 'width_cm', 'corners', 'tag_mm'];
-const FORESEEN = [HIT, DASH, BACK, JUMP, LAND];
+const FORESEEN = [HIT, DASH, BACK, JUMP, LAND, MISS];
 const now = () => performance.now();
 const middle = a => a.sort((x, y) => x - y)[a.length >> 1];
 const p95 = a => { a.sort((x, y) => x - y); return a.length ? a[Math.min(a.length - 1, Math.floor(a.length * 0.95))] : undefined; };
@@ -44,8 +44,9 @@ export class RemoteGame extends CoreGame {
     this.off = new Float32Array(SLOTS * 3);
     this.turn = new Float32Array(SLOTS * 4);
     this.at = new Int32Array(KEPT); this.xs = new Float32Array(KEPT); this.zs = new Float32Array(KEPT); this.bits = new Uint8Array(KEPT); this.spots = new Array(KEPT).fill(null);
-    const bytes = new ArrayBuffer(16 + PLACE * 4);
-    this.packet = new DataView(bytes, 0, 16); this.longer = new DataView(bytes); // the second one with the phone's place
+    const bytes = new ArrayBuffer(16 + HELD * 4);
+    // The second one with the phone's place, the third also with how it is held.
+    this.packet = new DataView(bytes, 0, 16); this.longer = new DataView(bytes, 0, 16 + PLACE * 4); this.longest = new DataView(bytes);
     this.spot = null; // the place to send
     this.packet.setUint8(0, INPUT);
     this.list = []; this.seen = [];
@@ -161,11 +162,11 @@ export class RemoteGame extends CoreGame {
     p.setUint8(13, this.held); p.setUint8(14, this.dashes); p.setUint8(15, this.jumps);
     const spot = this.spots[i] = this.spot;
     if (spot) {
-      for (let k = 0; k < PLACE; k++) this.longer.setFloat32(16 + k * 4, spot[k], true);
-      this.x.gm_phone(this.h, this.me, ...spot);
+      for (let k = 0; k < spot.length; k++) this.longest.setFloat32(16 + k * 4, spot[k], true);
+      this.put(spot);
       this.spot = null;
     }
-    this.line.offer(spot ? this.longer : p); // the next one says it all
+    this.line.offer(!spot ? p : spot.length > PLACE ? this.longest : this.longer); // the next one says it all
     return i;
   }
 
@@ -234,16 +235,18 @@ export class RemoteGame extends CoreGame {
     if (this.number - n >= KEPT || n > this.number) n = this.number;
     if (this.tick === tick) { if (this.new[0] < tick) this.old.set(this.new); this.new.set(this.truth); }
     for (let k = tick + 1; k <= this.tick; k++) {
-      let bits = 0;
+      // A press counts once; what is held stays held in a step without an input of its own, or a throw would leave there.
+      let press = 0;
       // The phone's places, too, each at its step: a paddle that follows the phone is forecast like a ball.
-      while (n < this.number && this.at[(n + 1) & (KEPT - 1)] <= k) { const i = ++n & (KEPT - 1), spot = this.spots[i]; bits |= this.bits[i]; if (spot) x.gm_phone(this.h, this.me, ...spot); }
-      if (n) x.gm_input(this.h, this.me, this.xs[n & (KEPT - 1)], this.zs[n & (KEPT - 1)], bits);
+      while (n < this.number && this.at[(n + 1) & (KEPT - 1)] <= k) { const i = ++n & (KEPT - 1), spot = this.spots[i]; press |= this.bits[i] & PRESSES; if (spot) this.put(spot); }
+      if (n) x.gm_input(this.h, this.me, this.xs[n & (KEPT - 1)], this.zs[n & (KEPT - 1)], press | this.bits[n & (KEPT - 1)] & ~PRESSES);
       x.gm_step(this.h, 1);
       if (k === this.tick - 1) this.read(this.old);
     }
     if (this.tick > tick) { this.read(this.new); if (this.tick === tick + 1) this.old.set(this.truth); }
     this.drain(null);
     this.ease(start);
+    if (start !== true) this.slip();
   }
 
   // In the lobby the arena has the shape that belongs to the size in the list of players: the two come by different ways,
@@ -276,6 +279,20 @@ export class RemoteGame extends CoreGame {
       turn[q + 2] += k * (aw * bz + ax * by - ay * bx + az * bw);
       const l = Math.hypot(turn[q], turn[q + 1], turn[q + 2]);
       if (l > 1) { turn[q] /= l; turn[q + 1] /= l; turn[q + 2] /= l; }
+    }
+  }
+
+  // The same for the loose balls. A state can give a ball another number than the forecast did: then it is the one of the
+  // same owner that is gone.
+  slip() {
+    const { before: a, new: b, slides } = this, all = g => { const l = []; for (let s = THINGS + 1, n = g[THINGS]; n > 0; n--, s += THING) if (g[s] === LOOSE) l.push(s); return l; }, was = all(a), is = all(b);
+    for (const s of is) {
+      const id = b[s + 11], o = was.find(o => a[o + 11] === id && a[o + 8] === b[s + 8]) || was.find(o => a[o + 8] === b[s + 8] && !is.some(k => b[k + 11] === a[o + 11]));
+      const slide = o && slides.get(a[o + 11]);
+      if (!slide) continue;
+      const x = slide.x + a[o + 2] - b[s + 2], y = slide.y + a[o + 3] - b[s + 3], z = slide.z + a[o + 4] - b[s + 4], near = Math.hypot(x, y, z) < FAR;
+      if (a[o + 11] !== id) slides.delete(a[o + 11]);
+      slides.set(id, near ? { x, y, z } : { x: 0, y: 0, z: 0 });
     }
   }
 

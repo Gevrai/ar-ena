@@ -6,7 +6,10 @@
 //   canPause            false where others play on
 //   input(x, z, bits)   what the player wants, in table axes, length up to 1; bits: DASH_BIT, JUMP_BIT, on the press, and
 //                       CHARGE_BIT as long as the button is held
-//   place(p)            where this phone is and looks, six numbers in the arena's unit; not called while that isn't sure
+//   place(p)            where this phone is and looks, six numbers in the arena's unit; not called while that isn't sure. For
+//                       who throws four more: how the phone is held (gm_hold)
+//   hand(p)             the ball in hand of a phone at these ten numbers, or null: {x, y, z, r, power, falls, missed, dots}
+//   release(g, ms, hand) moves the loose balls of a view a little, so that a thrown one starts where it was seen
 //   view(t)             what to draw at the moment t (ms, any even clock): 272 numbers as gm_view gives them, then from THINGS on their number
 //                       and 12 for each as gm_things gives them. Reused.
 //   scores, phones      17 and 96 numbers, as gm_scores and gm_phones give them; kept up by view()
@@ -17,17 +20,20 @@
 
 export const HEAD = 16, EACH = 16, SLOTS = 16, VIEW = HEAD + SLOTS * EACH;
 export const THINGS = VIEW, THING = 12, MOST_THINGS = 48, SIZE = VIEW + 1 + MOST_THINGS * THING;
-export const PLACE = 6; // numbers for a phone
+export const PLACE = 6, HELD = 10; // numbers for a phone, and with how it is held
 export const HILL = 1, LOOSE = 2, RING = 3, MARK = 4, LINE = 5, BOARDS = 6, DOME = 7, WALL = 8; // kinds of things
 export const LOBBY = 0, COUNTDOWN = 1, PLAY = 2, OVER = 3;
 export const OUT = 0, PLAYING = 1, FALLING = 2, WAITING = 3, PROTECTED = 4;
-export const HIT = 1, DASH = 2, FALL = 3, BACK = 4, GONE = 5, WON = 6, START = 7, JUMP = 8, LAND = 9, THROWN = 30, TURN = 31, ROUND = 32;
+export const HIT = 1, DASH = 2, FALL = 3, BACK = 4, GONE = 5, WON = 6, START = 7, JUMP = 8, LAND = 9, THROWN = 30, TURN = 31, ROUND = 32, MISS = 33;
 export const DASH_BIT = 1, JUMP_BIT = 2, CHARGE_BIT = 4, PRESSES = DASH_BIT | JUMP_BIT, JUMP_SPEED = 18; // the last one is a number for gm_tune
 
 const URL_WASM = new URL('../wasm/game.wasm', import.meta.url);
 export const STEP = 1 / 60;
 const LONGEST = 0.25; // seconds made up for at most; after a longer gap the game simply goes on from where it was
 const MOST_EVENTS = 128;
+const MOST_HAND = 6 + 12 * 3; // numbers of gm_hand
+const SLIDE = 70; // ms in which a thrown ball gets from where it was seen to its true place, to 37 %
+const NEAR = 1.5; // further away it isn't the ball from the hand
 
 // Between two views: k = 0 is a, 1 is b. Balls that appear, vanish or jump to another place aren't moved smoothly.
 export const blend = (a, b, k, out) => {
@@ -87,6 +93,7 @@ export class CoreGame {
     if (!this.viewPtr || !this.eventPtr || !this.textPtr) throw new Error('Out of memory in the game part.');
     [this.old, this.new, this.out] = [0, 0, 0].map(() => new Float32Array(SIZE));
     this.scores = new Float32Array(SLOTS + 1); this.phones = new Float32Array(SLOTS * PLACE);
+    this.slides = new Map(); // a loose ball's number: how far from its place it is drawn
     this.h = 0n;
     this.modes = this.describe();
   }
@@ -105,6 +112,36 @@ export class CoreGame {
   // Numbers that a call of the core writes: gm_scores, gm_phones.
   fetch(call, into) { if (call(this.h, this.textPtr, into.length)) into.set(new Float32Array(this.x.memory.buffer, this.textPtr, into.length)); }
 
+  // In a round as in the lobby; whether there is a ball to throw says the view.
+  hand(p) {
+    const { x, textPtr: at } = this, memory = () => new Float32Array(x.memory.buffer, at, MOST_HAND);
+    memory().set(p);
+    const n = x.gm_hand(this.h, this.me, at, p.length, at + 64, MOST_HAND);
+    if (!n) return null;
+    const v = new Float32Array(x.memory.buffer, at + 64, n).slice();
+    return { x: v[0], y: v[1], z: v[2], r: v[3], power: v[4], falls: v[5] === 1, missed: v[5] === 2, dots: v.subarray(6) };
+  }
+
+  // hand: the ball in hand as it would be drawn now, if it was still charging in the picture before, otherwise null.
+  release(g, ms, hand) {
+    const { slides } = this, keep = Math.exp(-ms / SLIDE);
+    for (const o of slides.values()) o.there = false;
+    for (let s = THINGS + 1, n = g[THINGS]; n > 0; n--, s += THING) {
+      if (g[s] !== LOOSE) continue;
+      let o = slides.get(g[s + 11]);
+      if (o) { o.x *= keep; o.y *= keep; o.z *= keep; } else {
+        slides.set(g[s + 11], o = { x: 0, y: 0, z: 0 });
+        if (hand && g[s + 8] === this.me) {
+          const x = hand.x - g[s + 2], y = hand.y - g[s + 3], z = hand.z - g[s + 4];
+          if (Math.hypot(x, y, z) < NEAR) { o.x = x; o.y = y; o.z = z; }
+        }
+      }
+      o.there = true;
+      g[s + 2] += o.x; g[s + 3] += o.y; g[s + 4] += o.z;
+    }
+    for (const [id, o] of slides) if (!o.there) slides.delete(id);
+  }
+
   // The team of every slot, 0 for none, in a minigame that has teams; otherwise null.
   get teams() { return this.about.teams && this.x.gm_teams(this.h, this.textPtr, SLOTS) ? new Uint32Array(this.x.memory.buffer, this.textPtr, SLOTS).slice() : null; }
 
@@ -121,6 +158,9 @@ export class CoreGame {
     this.x.gm_close(h);
     return yes;
   }
+
+  // Tells the core where this phone is.
+  put(p) { this.x.gm_phone(this.h, this.me, ...p.slice(0, PLACE)); if (p.length > PLACE) this.x.gm_hold(this.h, this.me, ...p.slice(PLACE)); }
 
   // Views of the memory are made anew each time: it may have grown.
   read(into, h = this.h) {
@@ -213,7 +253,7 @@ export class LocalGame extends CoreGame {
   start(bots, level) { this.open(bots, level); if (this.spot && performance.now() - this.spotAt < 1000) this.place(this.spot); return this.x.gm_start(this.h) === 1; }
   pause(on) { this.paused = on; }
   input(x, z, bits) { this.x.gm_input(this.h, this.me, x, z, bits); }
-  place(p) { this.spot = p; this.spotAt = performance.now(); this.x.gm_phone(this.h, this.me, ...p); }
+  place(p) { this.spot = p; this.spotAt = performance.now(); this.put(p); }
 
   // null: back to the normal number, from the next start on.
   tune(what, value) {
