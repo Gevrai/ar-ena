@@ -292,7 +292,8 @@ fn petanque_place(mut g: Game) {
         if !b.used || b.level == 0 || b.charging || b.charge > 0 { continue }
         if g.phones[i].age <= 20 && petanque_may_stand(g, i) { continue }
         let across = i.to_f32() * 0.618
-        let x = ((across - std.f32.floor(across)) * 2.0 - 1.0) * g.wide
+        // Near together on a wide court, so that none has a much longer way.
+        let x = ((across - std.f32.floor(across)) * 2.0 - 1.0) * g.wide.min(1.5)
         let z = -way * (PETANQUE_BACK * g.long + 0.3 + (i % 3).to_f32() * 0.25)
         let _ = g.set_phone(i, x, 1.6, z, -x, -1.6, way * g.long * 0.5 - z)
     }

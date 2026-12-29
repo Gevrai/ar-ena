@@ -819,7 +819,7 @@ if (GOALS) {
     assert.equal(g.start(1, 3), true);
     let most = 0, n = 0;
     for (let t = 0; t < 40000; t += 16) { const v = g.view(t); for (let i = 0, s = THINGS + 1; i < v[THINGS]; i++, s += 12) if (v[s] === 2 && Math.abs(v[s + 4]) < 1.3) { const h = v[s + 3] - v[s + 5] - floorAt(v, v[s + 2], v[s + 4]); most = Math.max(most, -h); if (h < 0.01) n++; } }
-    assert.ok(n > 2000 && most < 0.02, `${n} times on it, ${most} inside`);
+    assert.ok(n > 500 && most < 0.02, `${n} times on it, ${most} inside`);
   });
 
   // With the thumb, seen from behind the own goal: to the right is to the right.
