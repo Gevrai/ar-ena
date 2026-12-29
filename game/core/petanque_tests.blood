@@ -25,7 +25,7 @@ fn petanque_lay(mut g: Game, slot: u32, dx: f32, dz: f32) {
     g.balls[slot.to_u64()].throws += 1
 }
 
-test "the target lies in the far part, smaller than the others, from the other end in every other end" {
+test "the target lies in the far part, smaller than the others" {
     let g = petanque_end(2, [0, 0, 0, 0])
     let t = petanque_target(g) ?? 99
     let z = g.bodies[SLOTS + t].z
@@ -34,8 +34,6 @@ test "the target lies in the far part, smaller than the others, from the other e
     let n = g.things_of(mut things).to_u64()
     assert things[(n - 1) * THING_SIZE] == BALL_THING.to_f32() && things[(n - 1) * THING_SIZE + 5] < g.radius() * 0.7
     assert [1u32 for x in g.things if x.kind == BOARDS].len() == 1 && [1u32 for x in g.things if x.kind == WALL && !x.solid].len() == 1
-    g.round = 2
-    assert petanque_way(g) == -1.0
 }
 
 test "nobody throws from before the line, and only who has the turn" {
@@ -60,7 +58,7 @@ test "on a wide court one throws from everywhere behind the line, and no bot mis
     }
     assert lost == 0
     for x in [-6.0f32, 0.0, 6.0] {
-        assert wide.set_phone(0, x, 1.6, -PETANQUE_BACK * wide.long * petanque_way(wide) - 0.1 * petanque_way(wide), 0.0, -0.5, 1.0) && !wide.is_too_near(0)
+        assert wide.set_phone(0, x, 1.6, -PETANQUE_BACK * wide.long - 0.1, 0.0, -0.5, 1.0) && !wide.is_too_near(0)
     }
 }
 
@@ -108,10 +106,10 @@ test "who lies farther throws next, and after the last ball each nearer one is a
     assert g.balls[second.to_u64()].score == 0
     let kinds = events_of(mut g)
     assert how_many(kinds, PETANQUE_POINTS) == 1 && how_many(kinds, ROUND) == 1
-    // The next end, from the other side of the court.
+    // The next end, from the same side of the court.
     run(mut g, 500)
     assert g.phase is .Play && g.round == 2 && g.loose.len() == 1 && g.balls[first.to_u64()].score == 2
-    assert g.bodies[SLOTS].z < -1.0
+    assert g.bodies[SLOTS].z > 1.0 && [t for t in g.things if t.kind == WALL && !t.solid && t.z < 0.0].len() == 1
 }
 
 test "teams count together, and the throws are shared out" {
@@ -260,8 +258,8 @@ test "bots play whole games, the better ones score more, and they shoot and hit"
 }
 
 test "native play of petanque gives the recorded numbers" {
-    check_long_play(LongPlay { mode: 7, option: 0, long: 3.0, corner: 0.1, people: 2, bots: 3, sum: 3116688817 })
-    check_long_play(LongPlay { mode: 7, option: 0, long: 1.0, corner: 0.1, people: 3, bots: 2, sum: 2451786716 })
+    check_long_play(LongPlay { mode: 7, option: 0, long: 3.0, corner: 0.1, people: 2, bots: 3, sum: 2178618540 })
+    check_long_play(LongPlay { mode: 7, option: 0, long: 1.0, corner: 0.1, people: 3, bots: 2, sum: 280587332 })
 }
 
 test "the view tells who has a ball in hand, how many a side has and how many are used" {

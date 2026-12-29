@@ -1,7 +1,7 @@
 // Petanque: what only this minigame says and draws. The line, the balls, the mark over the closest one and the throwing
 // itself are drawn for all.
 import { COLORS, wordCss } from '../skins.js';
-import { HEAD, EACH, SLOTS, THINGS, THING, LOOSE, MARK, WALL, COUNTDOWN, PLAY, TURN, ROUND } from '../game.js';
+import { HEAD, EACH, SLOTS, THINGS, THING, LOOSE, MARK, WALL, PLAY, TURN, ROUND } from '../game.js';
 
 const CLOSEST = 10, POINTS = 11, HIT = 12, LOST = 13;
 const GOLD = [1, 0.8, 0.25], WHITE = [1, 1, 1], RED = [1, 0.15, 0.12], DARK = [0.03, 0.04, 0.09];
@@ -28,10 +28,10 @@ export const petanque = {
   you: ' Aim with the phone, hold Throw and let go.',
 
   // How far behind the line a place is, below 0 in front of it. Only there one may throw (petanque_may_stand in the core).
-  stands(g, x, z) { const line = lineOf(things(g)); return line ? (line.z < 0 ? line.z - z : z - line.z) : Infinity; },
+  stands(g, x, z) { const line = lineOf(things(g)); return line ? line.z - z : Infinity; },
 
   // Without AR: seen from where one throws.
-  heading(g) { const line = lineOf(things(g)); return line && line.z < 0 ? Math.PI : 0; },
+  heading: () => Math.PI,
 
   says(e, me, name, g) {
     if (e.kind === CLOSEST) this.first = e.slot === me ? 'You are closest. ' : `${name(e.slot)} is closest. `; // said together with whose turn it is
@@ -45,11 +45,10 @@ export const petanque = {
 
   tells({ g, me, phase, names, clear }) {
     const turn = g[15], hand = some(turn) && g[HEAD + turn * EACH + 7] > 0, left = Math.ceil(g[12]);
-    if (phase === COUNTDOWN && g[13] > 1) return { small: 'Now from the other end of the court.' };
     if (phase !== PLAY || !hand) return null;
     if (turn !== me) return { small: `${names[turn]} throws` };
     const line = lineOf(things(g));
-    return { small: clear >= 0 ? 'Your turn: aim, hold Throw, let go.' : line && clear < -Math.abs(line.z) ? 'Walk to the other end, behind the white line.' : 'Step back behind the white line.', warn: clear < 0, big: left <= HURRY ? String(left) : '' };
+    return { small: clear >= 0 ? 'Your turn: aim, hold Throw, let go.' : line && clear < line.z ? 'Walk to the other side, behind the white line.' : 'Step back behind the white line.', warn: clear < 0, big: left <= HURRY ? String(left) : '' };
   },
 
   // In place of the lives: a line for each side with its points, its balls left, and who is closest by how much.
@@ -105,8 +104,8 @@ export const petanque = {
     // Whose turn it is sees where to stand: dots run to the line, red as long as one is in front of it.
     const line = list.find(t => t.kind === WALL && t.state === 1);
     if (!line || turn !== me || !(g[HEAD + me * EACH + 7] > 0)) return;
-    const out = Math.sign(line.z), eye = scene.eye, front = !!eye && this.stands(g, eye[0], eye[2]) < 0, color = front ? RED : COLORS[scene.colors[me]] || WHITE;
-    for (let k = 0; k < 4; k++) for (const x of [-0.6 * line.hx, 0, 0.6 * line.hx]) { const s = (k + 1 - now * 0.0012 % 1) * 0.16, z = line.z + out * s * (front ? -1 : 1); mark(x, floor(x, z), z, 0.035, color, 1 - s / 0.64, 3); }
+    const eye = scene.eye, front = !!eye && this.stands(g, eye[0], eye[2]) < 0, color = front ? RED : COLORS[scene.colors[me]] || WHITE;
+    for (let k = 0; k < 4; k++) for (const x of [-0.6 * line.hx, 0, 0.6 * line.hx]) { const s = (k + 1 - now * 0.0012 % 1) * 0.16, z = line.z - s * (front ? -1 : 1); mark(x, floor(x, z), z, 0.035, color, 1 - s / 0.64, 3); }
     if (front) for (let i = 0; i < 15; i++) { const x = (i - 7) / 7.5 * line.hx; mark(x, floor(x, line.z) + 0.004, line.z, 0.045, RED, 0.6 + 0.4 * Math.sin(now * 0.01), 3); }
   },
 };
