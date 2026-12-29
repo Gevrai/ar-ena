@@ -1,0 +1,230 @@
+namespace arena
+
+// One WebSocket: bytes from TLS to messages and back. Knows nothing of the game.
+
+/// Unanswered for this long, a ping means that the phone is behind: it gets no more states until it has caught up.
+pub const BEHIND_NS: u64 = 500_000_000
+pub const PING_EVERY_NS: u64 = 250_000_000
+/// Without any answer for this long the connection counts as lost.
+priv const LOST_NS: u64 = 12_000_000_000
+priv const FAREWELL_NS: u64 = 1_000_000_000
+/// What may wait for a phone that takes nothing, besides states.
+priv const MAX_DUE: u64 = 65536
+/// Reads of one connection before the others get their turn.
+priv const READS: u32 = 8
+
+priv enum Line {
+    Cut
+    Open { stream: tls.io.Stream }
+}
+
+pub struct Socket {
+    priv line: Line
+    /// Bytes that aren't a whole frame yet, and the parts of a message that comes in several frames.
+    priv rx: std.bytes.Bytes
+    priv part: std.bytes.Bytes
+    priv parted: bool = false
+    /// Frames to send: those that must arrive, and those that the next ones replace.
+    priv due: std.bytes.Bytes
+    priv fleeting: std.bytes.Bytes
+    /// When the unanswered ping left, or 0. `heard_ns` is the last answer.
+    priv ping_ns: u64 = 0
+    priv next_ping_ns: u64
+    priv heard_ns: u64
+    /// Set when only the farewell is left to do.
+    priv leaving_ns: Option<u64> = .None
+    /// After an error the bytes that follow mean nothing any more.
+    priv deaf: bool = false
+    /// How long the last ping took, until somebody takes it.
+    pub trip_ns: Option<u64> = .None
+    /// Not to be used any more.
+    pub over: bool = false
+    pub interest: std.sys.Interest = std.sys.Interest.empty()
+}
+
+pub fn Socket.new(move stream: tls.io.Stream, move early: std.bytes.Bytes, now: u64) -> Socket {
+    Socket {
+        line: .Open { stream }, rx: early, part: std.bytes.Bytes.new(), due: std.bytes.Bytes.new(),
+        fleeting: std.bytes.Bytes.new(), next_ping_ns: now, heard_ns: now,
+    }
+}
+
+pub fn Socket.none() -> Socket {
+    Socket {
+        line: .Cut, rx: std.bytes.Bytes.new(), part: std.bytes.Bytes.new(), due: std.bytes.Bytes.new(),
+        fleeting: std.bytes.Bytes.new(), next_ping_ns: 0, heard_ns: 0, over: true,
+    }
+}
+
+pub fn Socket.close(move s: Socket) needs { std.sys.Net } {
+    let Socket { line, .. } = move s
+    match move line {
+        .Cut => ()
+        .Open { stream } => {
+            let _ = stream.shutdown_write().close()
+        }
+    }
+}
+
+/// The number of its descriptor, -1 without one.
+pub fn Socket.fd(s: Socket) -> i32 {
+    match s.line {
+        .Cut => -1
+        .Open { stream } => stream.borrow_fd().raw_fd()
+    }
+}
+
+pub fn Socket.wants_write(s: Socket) -> bool {
+    match s.line {
+        .Cut => false
+        .Open { stream } => stream.wants_write()
+    }
+}
+
+pub fn Socket.is_leaving(s: Socket) -> bool { s.leaving_ns is .Some(_) }
+
+pub fn Socket.is_behind(s: Socket, now: u64) -> bool { s.ping_ns > 0 && now - s.ping_ns > BEHIND_NS || s.wants_write() }
+
+/// Queues a message that must arrive.
+pub fn Socket.say(mut s: Socket, message: [u8]) {
+    if s.is_leaving() { return }
+    http.ws_encode_frame_into(mut s.due, true, http.WS_OPCODE_BINARY, message, .None)
+    if s.due.len() > MAX_DUE { s.over = true }
+}
+
+/// Queues a message that goes out with the next flush or never.
+pub fn Socket.show(mut s: Socket, message: [u8]) {
+    if s.is_leaving() { return }
+    http.ws_encode_frame_into(mut s.fleeting, true, http.WS_OPCODE_BINARY, message, .None)
+}
+
+/// Says goodbye with a WebSocket code and waits a moment for the other side to do the same.
+pub fn Socket.leave(mut s: Socket, code: u16, now: u64) {
+    if s.is_leaving() { return }
+    http.ws_encode_frame_into(mut s.due, true, http.WS_OPCODE_CLOSE, [(code >> 8).to_u8(), code.to_u8()], .None)
+    s.leaving_ns = .Some(now)
+}
+
+/// Sends what waits, as far as the connection takes it. Returns the bytes handed over.
+pub fn Socket.flush(mut s: Socket) -> u64 needs { std.sys.Net } {
+    let n: u64 = 0
+    match move std.mem.replace(mut s.line, .Cut) {
+        .Cut => ()
+        .Open { stream } => {
+            let open = stream
+            if open.wants_write() && open.flush() is .Failed { .. } { s.over = true }
+            if !open.wants_write() && !s.over {
+                s.due.push_bytes(s.fleeting)
+                if !s.due.is_empty() {
+                    let (next, flow) = open.write(s.due)
+                    open = next
+                    if flow is .Moved { .. } { n = s.due.len() } else { s.over = true }
+                    s.due.clear()
+                }
+            }
+            put_back(mut s, move open)
+        }
+    }
+    s.fleeting.clear()
+    n
+}
+
+priv fn put_back(mut s: Socket, move stream: tls.io.Stream) needs { std.sys.Net } {
+    match move std.mem.replace(mut s.line, .Open { stream }) {
+        .Cut => ()
+        .Open { stream: other } => other.close()
+    }
+}
+
+/// Reads what has come and hands every whole message to `take`. True when there may be more without waiting.
+pub fn Socket.read(mut s: Socket, now: u64, mut messages: Vec<Vec<u8>>) -> bool needs { std.sys.Net } {
+    s.parse(now, mut messages)
+    for _ in 0..READS {
+        if s.over { return false }
+        match move std.mem.replace(mut s.line, .Cut) {
+            .Cut => return false
+            .Open { stream } => {
+                let (next, flow) = stream.read(mut s.rx)
+                put_back(mut s, move next)
+                match flow {
+                    .Moved { .. } => s.parse(now, mut messages)
+                    .Blocked => return false
+                    .Ended | .Failed { .. } => {
+                        s.over = true
+                        return false
+                    }
+                }
+            }
+        }
+    }
+    true
+}
+
+pub fn Socket.parse(mut s: Socket, now: u64, mut messages: Vec<Vec<u8>>) {
+    let at: u64 = 0
+    while !s.over && !s.deaf {
+        match http.ws_decode_frame(s.rx.view_range(at, s.rx.len()), room.MAX_MESSAGE) {
+            .Incomplete => break
+            .TooLarge { .. } => s.fail_with(1009, now)
+            .Malformed => s.fail_with(1002, now)
+            .Frame { frame, consumed } => {
+                at += consumed
+                if frame.masked { s.hear(frame, now, mut messages) } else { s.fail_with(1002, now) }
+            }
+        }
+    }
+    if s.over || s.deaf { s.rx.clear() } else { s.rx.consume(at) }
+}
+
+priv fn Socket.fail_with(mut s: Socket, code: u16, now: u64) {
+    s.leave(code, now)
+    s.deaf = true
+}
+
+priv fn Socket.hear(mut s: Socket, frame: http.WsFrame, now: u64, mut messages: Vec<Vec<u8>>) {
+    if frame.opcode == http.WS_OPCODE_CLOSE {
+        // Either the answer to our goodbye or the phone's own, which gets one back.
+        if s.is_leaving() { s.over = true } else { s.leave(1000, now) }
+        s.leaving_ns = .Some(0)
+    } else if s.is_leaving() {
+        ()
+    } else if frame.opcode == http.WS_OPCODE_PING {
+        http.ws_encode_frame_into(mut s.due, true, http.WS_OPCODE_PONG, frame.payload, .None)
+        if s.due.len() > MAX_DUE { s.over = true }
+    } else if frame.opcode == http.WS_OPCODE_PONG {
+        if s.ping_ns > 0 && frame.payload.len() == 8 && std.bytes.load_u64_le(frame.payload, 0) == s.ping_ns {
+            s.heard_ns = now
+            s.trip_ns = .Some(now - s.ping_ns)
+            s.ping_ns = 0
+        }
+    } else if frame.opcode == http.WS_OPCODE_TEXT {
+        s.leave(1003, now)
+    } else if (frame.opcode == http.WS_OPCODE_CONTINUATION) != s.parted {
+        s.fail_with(1002, now)
+    } else if !s.parted && frame.fin {
+        messages.push(frame.payload.clone())
+    } else {
+        s.part.push_bytes(frame.payload)
+        s.parted = !frame.fin
+        if s.part.len() > room.MAX_MESSAGE {
+            s.fail_with(1009, now)
+        } else if frame.fin {
+            messages.push(std.bytes.Bytes.into_vec(move std.mem.replace(mut s.part, std.bytes.Bytes.new())))
+        }
+    }
+}
+
+/// The clocks: pings now and then, and the end of those who are lost or have said goodbye.
+pub fn Socket.tend(mut s: Socket, now: u64) {
+    if now > s.heard_ns + LOST_NS { s.over = true }
+    if s.leaving_ns is .Some(since) {
+        let sent = s.due.is_empty() && !s.wants_write()
+        if since == 0 && sent || since > 0 && now > since + FAREWELL_NS { s.over = true }
+    } else if s.ping_ns == 0 && now >= s.next_ping_ns {
+        let number = std.bytes.Bytes.new()
+        number.push_u64_le(now)
+        http.ws_encode_frame_into(mut s.due, true, http.WS_OPCODE_PING, number, .None)
+        s.ping_ns = now
+        s.next_ping_ns = now + PING_EVERY_NS
+    }
+}

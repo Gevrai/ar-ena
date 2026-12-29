@@ -1,0 +1,33 @@
+namespace room
+
+// Everything the room asks of the game core, in one place: `docs/plan.md` has the same calls as `gm_*`.
+
+priv const LIVES: u32 = 10
+
+/// Takes a free slot for a person (0) or a bot (its level, 1 to 3).
+priv fn seat_ball(mut g: game.Game, bot: u32) -> Option<u32> { g.join(bot != 0) }
+
+priv fn is_lobby(g: game.Game) -> bool { g.phase is .Lobby }
+
+priv fn is_playing(g: game.Game) -> bool { g.phase is .Countdown | .Play }
+
+priv fn is_out(g: game.Game, slot: u64) -> bool { g.phase is .Play && g.balls[slot].lives == 0 }
+
+priv fn set_lives(mut g: game.Game, lives: u32) {
+    let _ = g.tune(LIVES, lives.to_f32())
+}
+
+priv fn saved(g: game.Game) -> Vec<u8> {
+    let bytes = Vec.filled<u8>(game.MAX_STATE, 0)
+    let n = g.save(mut bytes)
+    bytes.truncate(n.to_u64())
+    bytes
+}
+
+/// All waiting events, `game.EVENT_SIZE` numbers each.
+priv fn news_of(mut g: game.Game) -> Vec<f32> {
+    let numbers = Vec.filled<f32>(game.MAX_EVENTS * game.EVENT_SIZE, 0.0)
+    let n = g.take_events(mut numbers)
+    numbers.truncate(n.to_u64() * game.EVENT_SIZE)
+    numbers
+}

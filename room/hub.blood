@@ -1,0 +1,195 @@
+namespace room
+
+// All rooms of one side: which connection belongs where, codes, and limits against too much of anything.
+
+pub const STEP_MS: f64 = 16.666666666666668
+pub const CODE_SIGNS: str = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+
+/// Time to say hello, in steps.
+priv const HELLO_TIME: u64 = 600
+/// Messages a connection may have saved up, and how many it gains with each step. A phone that was cut off for some
+/// seconds sends everything at once, so there is much room.
+priv const CREDIT: u32 = 1200
+priv const GAIN: u32 = 2
+priv const MAX_BROKEN: u32 = 50
+/// More steps at once than this are left out: the machine was asleep.
+priv const MAX_CATCH_UP: f64 = 500.0
+
+/// Randomness for one connection, from a good source: its token, and the code of a room it may make.
+pub const CHANCE: u64 = 32
+
+priv struct Peer {
+    id: u32
+    /// The code asked for, then the one of the room it is in.
+    code: str
+    settled: bool = false
+    opened_at: u64
+    credit: u32 = CREDIT
+    broken: u32 = 0
+    chance: Vec<u8>
+}
+
+pub struct Hub {
+    pub rooms: Vec<Room>
+    priv peers: Vec<Peer>
+    priv max_rooms: u64
+    priv owed_ms: f64
+    priv now: u64
+    priv outs: Vec<Out>
+}
+
+pub fn Hub.new(max_rooms: u64) -> Hub {
+    Hub { rooms: [], peers: [], max_rooms, owed_ms: 0.0, now: 0, outs: [] }
+}
+
+/// Messages to send, in order.
+pub fn Hub.take(mut h: Hub) -> Vec<Out> { std.mem.replace(mut h.outs, []) }
+
+/// People with a place, in all rooms.
+pub fn Hub.people(h: Hub) -> u32 {
+    let n: u32 = 0
+    for r in h.rooms {
+        n += r.people()
+    }
+    n
+}
+
+priv fn peer_index(h: Hub, id: u32) -> Option<u64> { h.peers.find_index { p => p.id == id } }
+
+priv fn room_index(h: Hub, code: str) -> Option<u64> { h.rooms.find_index { r => r.code == code } }
+
+/// A new connection. `peer` is any number but 0 that no other connection has; `code` as the phone wrote it, empty for
+/// a new room; `chance` holds `CHANCE` random bytes.
+pub fn Hub.open(mut h: Hub, peer: u32, code: str, chance: [u8]) {
+    if peer == NO_PEER || peer_index(h, peer) is .Some(_) || chance.len() < CHANCE { return }
+    let wanted = if code.len() <= 16 { std.text.ascii_upper_str(code) } else { "?" }
+    h.peers.push(Peer { id: peer, code: wanted, opened_at: h.now, chance: chance.to_vec() })
+}
+
+/// The connection ended, whoever ended it.
+pub fn Hub.gone(mut h: Hub, peer: u32) {
+    let .Some(i) = peer_index(h, peer) else { return }
+    if h.peers[i].settled && room_index(h, h.peers[i].code) is .Some(k) { stand_up(mut h.rooms[k], peer) }
+    h.peers.retain { p => p.id != peer }
+}
+
+/// Sends a last message and forgets the connection.
+priv fn dismiss(mut h: Hub, peer: u32, code: str, text: str) {
+    h.outs.push(Out { peer, data: refusal(code, text), last: true })
+    h.gone(peer)
+}
+
+/// A code nobody has yet.
+priv fn new_code(h: Hub, chance: [u8]) -> str {
+    let signs: [u64; 4] = [0; 4]
+    for i in 0u64..4 {
+        signs[i] = (std.bytes.load_u16_le(chance, 16 + i * 2) % 31).to_u64()
+    }
+    loop {
+        let code = ""
+        for s in signs {
+            code.push(CODE_SIGNS[s..s + 1])
+        }
+        if room_index(h, code) is .None { return code }
+        // Count on until one is free.
+        for i in 0u64..4 {
+            signs[i] = (signs[i] + 1) % 31
+            if signs[i] != 0 { break }
+        }
+    }
+}
+
+priv fn token_of(chance: [u8]) -> str {
+    let out = std.bytes.Bytes.with_capacity(32)
+    for b in chance[..16] {
+        out.push_hex(b.to_u64(), 2, .Lower)
+    }
+    out.to_str() ?? ""
+}
+
+priv fn hear_hello(mut h: Hub, i: u64, m: [u8]) -> bool {
+    let hello = std.json.decode_bytes<Hello>(m[1..]) catch { std.json.Bad { .. } => return false }
+    let id = h.peers[i].id
+    if hello.v != VERSION.to_f64() {
+        dismiss(mut h, id, "version", "This page is too old or too new. Reload it.")
+        return true
+    }
+    let code = h.peers[i].code.clone()
+    let place: u64 = 0
+    if code.is_empty() {
+        if h.rooms.len() >= h.max_rooms {
+            dismiss(mut h, id, "busy", "Too many games at once. Try again later.")
+            return true
+        }
+        code = new_code(h, h.peers[i].chance)
+        h.rooms.push(Room.new(code, std.bytes.load_u32_le(h.peers[i].chance, 28)))
+        place = h.rooms.len() - 1
+    } else {
+        let .Some(k) = room_index(h, code) else {
+            dismiss(mut h, id, "room", "There is no game with this code.")
+            return true
+        }
+        place = k
+    }
+    let token = token_of(h.peers[i].chance)
+    if sit_down(mut h.rooms[place], id, hello, token, mut h.outs) {
+        h.peers[i].code = code
+        h.peers[i].settled = true
+    } else {
+        dismiss(mut h, id, "full", "This game is full.")
+    }
+    true
+}
+
+/// A message from a connection, whatever it may contain.
+pub fn Hub.receive(mut h: Hub, peer: u32, m: [u8]) {
+    let .Some(i) = peer_index(h, peer) else { return }
+    if h.peers[i].credit == 0 {
+        dismiss(mut h, peer, "busy", "Too many messages.")
+        return
+    }
+    h.peers[i].credit -= 1
+    let fine = if m.len() == 0 || m.len() > MAX_MESSAGE {
+        false
+    } else if h.peers[i].settled {
+        match room_index(h, h.peers[i].code) {
+            .Some(k) => hear(mut h.rooms[k], peer, m, mut h.outs)
+            .None => false
+        }
+    } else {
+        m[0] == HELLO && hear_hello(mut h, i, m)
+    }
+    if fine { return }
+    h.peers[i].broken += 1
+    if h.peers[i].broken >= MAX_BROKEN { dismiss(mut h, peer, "busy", "Too many broken messages.") }
+}
+
+priv fn advance_all(mut h: Hub) {
+    h.now += 1
+    let late: Vec<u32> = []
+    for p in mut h.peers {
+        p.credit = std.num.min(p.credit + GAIN, CREDIT)
+        if !p.settled && h.now - p.opened_at >= HELLO_TIME { late.push(p.id) }
+    }
+    for id in late {
+        dismiss(mut h, id, "busy", "No hello.")
+    }
+    for i in 0..h.rooms.len() {
+        advance(mut h.rooms[i], mut h.outs)
+    }
+    h.rooms.retain { r => !r.is_over() }
+}
+
+/// Time goes by. Returns the number of steps made; the rest of the time counts for the next call.
+pub fn Hub.step(mut h: Hub, ms: f64) -> u32 {
+    if !(ms > 0.0) { return 0 }
+    h.owed_ms = (h.owed_ms + ms).min(MAX_CATCH_UP)
+    let n: u32 = 0
+    // A little less than a step counts too, or rounding would skip one now and then.
+    while h.owed_ms > STEP_MS - 0.001 {
+        h.owed_ms -= STEP_MS
+        advance_all(mut h)
+        n += 1
+    }
+    n
+}

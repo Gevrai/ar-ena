@@ -1,0 +1,152 @@
+namespace arena
+
+priv const KEY: str = "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+
+priv fn knock(target: str, extra: str, version: str = "13") -> str {
+    "GET $target HTTP/1.1\r\nHost: here:20030\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: $version\r\n$KEY$extra\r\n"
+}
+
+priv fn asked(text: str) -> Ask {
+    ask(std.bytes.of_str(text), Doors { origins: ["https://play.example"] })
+}
+
+priv fn status_of(a: Ask) -> u16 {
+    match a {
+        .More => 0
+        .Web => 200
+        .Play { .. } => 101
+        .Refused { status, .. } => status
+    }
+}
+
+test "game connections are told from other requests" {
+    assert asked("") is .More
+    assert asked("GET /api/p") is .More
+    assert asked("GET /api/play") is .More
+    assert asked("GET /api/player HTTP/1.1\r\n") is .Web
+    assert asked("GET /app.js HTTP/1.1\r\n\r\n") is .Web
+    assert asked("POST /api/play HTTP/1.1\r\n\r\n") is .Web
+    let whole = knock("/api/play?room=AB2C", "")
+    assert asked(whole[..whole.len() - 1]) is .More
+    let .Play { answer, query, used } = asked("${whole}rest") else { fail std.sys.io(.Invalid, "not a game connection") }
+    assert room_asked(query) == "AB2C"
+    assert used == whole.len()
+    // The example of RFC 6455.
+    assert (std.bytes.to_str(answer) ?? "").contains("s3pPLMBiTxaQ9kYGzzhZRbK+xOo=")
+    assert room_asked("") == ""
+    assert room_asked("room=%zz&x") != "AB2C"
+}
+
+test "only pages from here and from the list may play" {
+    assert status_of(asked(knock("/api/play", ""))) == 101
+    assert status_of(asked(knock("/api/play", "Origin: https://here:20030\r\n"))) == 101
+    assert status_of(asked(knock("/api/play", "Origin: https://play.example\r\n"))) == 101
+    for origin in ["https://other.example", "http://here:20030", "https://here:20031", "null", "https://play.example.org"] {
+        assert status_of(asked(knock("/api/play", "Origin: $origin\r\n"))) == 403
+    }
+    assert status_of(asked(knock("/api/play", "", "12"))) == 426
+    assert status_of(asked("GET /api/play HTTP/1.1\r\nHost: here\r\n\r\n")) == 426
+}
+
+/// A frame as a phone sends it.
+priv fn frame(opcode: u8, payload: [u8], fin: bool = true) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    http.ws_encode_frame_into(mut out, fin, opcode, payload, .Some([1u8, 2, 3, 4]))
+    out
+}
+
+priv fn heard(frames: Vec<std.bytes.Bytes>) -> (Vec<Vec<u8>>, bool, bool) needs { std.sys.Net } {
+    let s = Socket.none()
+    s.over = false
+    let messages: Vec<Vec<u8>> = []
+    for f in frames {
+        // Byte by byte, as the network may cut them.
+        for b in f.view_of() {
+            s.rx.push_byte(b)
+            s.parse(5, mut messages)
+        }
+    }
+    let leaving = s.is_leaving()
+    let over = s.over
+    s.close()
+    (messages, leaving, over)
+}
+
+test "messages come whole, in one frame or several" {
+    provide { std.sys.Net.Live } {
+        let (messages, leaving, _) = heard([
+            frame(http.WS_OPCODE_BINARY, [1, 2, 3]), frame(http.WS_OPCODE_BINARY, [4], false), frame(http.WS_OPCODE_PING, [9]),
+            frame(http.WS_OPCODE_CONTINUATION, [5], false), frame(http.WS_OPCODE_CONTINUATION, [6]), frame(http.WS_OPCODE_BINARY, []),
+        ])
+        assert !leaving
+        assert messages.len() == 3
+        assert messages[0] == [1u8, 2, 3]
+        assert messages[1] == [4u8, 5, 6]
+        assert messages[2].is_empty()
+    }
+}
+
+test "frames against the rules end the connection, and what follows isn't read" {
+    provide { std.sys.Net.Live } {
+        let bare = std.bytes.Bytes.new()
+        http.ws_encode_frame_into(mut bare, true, http.WS_OPCODE_BINARY, [1], .None)
+        let after = frame(http.WS_OPCODE_BINARY, [7])
+        let half = Vec.filled<u8>(1500, 0)
+        let cases: Vec<Vec<std.bytes.Bytes>> = [
+            [bare, after.clone()],
+            [frame(http.WS_OPCODE_TEXT, [65]), after.clone()],
+            [frame(http.WS_OPCODE_CONTINUATION, [1]), after.clone()],
+            [frame(http.WS_OPCODE_BINARY, [1], false), after.clone()],
+            [frame(http.WS_OPCODE_BINARY, Vec.filled<u8>(room.MAX_MESSAGE + 1, 0)), after.clone()],
+            [frame(http.WS_OPCODE_BINARY, half, false), frame(http.WS_OPCODE_CONTINUATION, half), after.clone()],
+            [frame(11, [1]), after.clone()],
+            [frame(http.WS_OPCODE_CLOSE, [3, 232]), after.clone()],
+        ]
+        for frames in cases {
+            let (messages, leaving, _) = heard(frames)
+            assert leaving
+            assert messages.is_empty()
+        }
+    }
+}
+
+test "a phone that doesn't answer is behind, then lost" {
+    provide { std.sys.Net.Live } {
+        let s = Socket.none()
+        s.over = false
+        s.heard_ns = 1
+        s.tend(1)
+        assert !s.is_behind(1 + BEHIND_NS)
+        assert s.is_behind(2 + BEHIND_NS)
+        // The answer brings the number back.
+        let number = std.bytes.Bytes.new()
+        number.push_u64_le(1)
+        s.rx.push_bytes(frame(http.WS_OPCODE_PONG, number))
+        let none: Vec<Vec<u8>> = []
+        s.parse(600_000_000, mut none)
+        assert !s.is_behind(700_000_000)
+        assert s.trip_ns is .Some(599_999_999)
+        s.tend(600_000_001)
+        assert !s.over
+        s.tend(600_000_001 + 13 * 1_000_000_000)
+        assert s.over
+        s.close()
+    }
+}
+
+test "a phone that takes nothing fills no memory" {
+    provide { std.sys.Net.Live } {
+        let s = Socket.none()
+        s.over = false
+        let message = Vec.filled<u8>(1000, 1)
+        for _ in 0..60 {
+            s.say(message)
+        }
+        assert !s.over
+        for _ in 0..10 {
+            s.say(message)
+        }
+        assert s.over
+        s.close()
+    }
+}

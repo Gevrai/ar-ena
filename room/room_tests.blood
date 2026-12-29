@@ -1,0 +1,498 @@
+namespace room
+
+// The room without sockets: phones are numbers, their messages are bytes.
+
+/// A hub and everything it sent, by connection.
+priv struct Table {
+    hub: Hub
+    sent: Vec<Out>
+}
+
+priv fn table(rooms: u64 = 32) -> Table { Table { hub: Hub.new(rooms), sent: [] } }
+
+/// Different for every connection, as real randomness would be.
+priv fn chance(n: u32) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for i in 0u32..32 {
+        out.push(((n * 37 + i * 11) % 251).to_u8())
+    }
+    out
+}
+
+priv fn collect(mut t: Table) {
+    for out in move t.hub.take() {
+        // As the server does it: a last message ends the connection.
+        if out.last { t.hub.gone(out.peer) }
+        t.sent.push(move out)
+    }
+}
+
+priv fn say(mut t: Table, peer: u32, kind: u8, text: str) {
+    t.hub.receive(peer, with_text(kind, text))
+    collect(mut t)
+}
+
+priv fn run(mut t: Table, steps: u32) {
+    for _ in 0..steps {
+        assert t.hub.step(STEP_MS) == 1
+        collect(mut t)
+    }
+}
+
+/// The last message of a kind to a connection as text, empty without one.
+priv fn told(t: Table, peer: u32, kind: u8) -> str {
+    let found = ""
+    for out in t.sent {
+        if out.peer == peer && out.data.len() > 0 && out.data[0] == kind { found = std.bytes.to_str(out.data[1..]) ?? "" }
+    }
+    found
+}
+
+priv fn count_of(t: Table, peer: u32, kind: u8) -> u32 {
+    let n: u32 = 0
+    for out in t.sent {
+        if out.peer == peer && out.data.len() > 0 && out.data[0] == kind { n += 1 }
+    }
+    n
+}
+
+priv fn join(mut t: Table, peer: u32, code: str, name: str = "Ann", color: u32 = 0, token: str = "") {
+    t.hub.open(peer, code, chance(peer))
+    say(mut t, peer, HELLO, "{\"v\":1,\"name\":\"$name\",\"color\":$color,\"pattern\":2,\"token\":\"$token\"}")
+}
+
+/// The welcome; an empty room code stands for none.
+priv fn welcome_of(t: Table, peer: u32) -> Welcome {
+    std.json.decode<Welcome>(told(t, peer, WELCOME)) ?? Welcome { v: 0, room: "", slot: 99, token: "" }
+}
+
+priv fn refused_of(t: Table, peer: u32) -> str {
+    let r = std.json.decode<Refusal>(told(t, peer, REFUSED)) ?? Refusal { code: "", text: "" }
+    r.code
+}
+
+priv fn list_of(mut t: Table, peer: u32) -> Listing {
+    run(mut t, 3)
+    std.json.decode<Listing>(told(t, peer, ROOM)) ?? Listing { host: -9, diameter_cm: 0.0, tag_mm: 0.0, bot_level: 0, players: [] }
+}
+
+priv fn bots_in(l: Listing) -> u32 {
+    let n: u32 = 0
+    for p in l.players {
+        if p.bot > 0 { n += 1 }
+    }
+    n
+}
+
+priv fn input(number: u32, x: f32 = 0.0, z: f32 = 0.0, held: u8 = 0, dashes: u8 = 0, jumps: u8 = 0) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_byte(INPUT)
+    out.push_u32_le(number)
+    out.push_u32_le(x.to_bits())
+    out.push_u32_le(z.to_bits())
+    out.push_bytes([held, dashes, jumps])
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// A room with `n` people, connections 1 to n, and its code.
+priv fn full_table(n: u32) -> (Table, str) {
+    let t = table()
+    join(mut t, 1, "")
+    let code = welcome_of(t, 1).room
+    for p in 2u32..n + 1 {
+        join(mut t, p, code, "P$p", p % 16)
+    }
+    (t, code)
+}
+
+test "the first makes a room, others come with its code" {
+    let t = table()
+    join(mut t, 1, "", "Ann", 5)
+    let first = welcome_of(t, 1)
+    assert first.v == 1
+    assert first.room.len() == 4
+    for c in first.room.chars() {
+        assert CODE_SIGNS.contains(std.text.from_scalar(c))
+    }
+    assert first.token.len() == 32
+    join(mut t, 2, std.text.lower(first.room), "Bob", 5)
+    let second = welcome_of(t, 2)
+    assert second.room == first.room
+    assert second.slot != first.slot
+    assert second.token != first.token
+    let list = list_of(mut t, 2)
+    assert list.host == first.slot.to_i32()
+    assert list.players.len() == 2
+    // The colour was taken, so the second got the next one.
+    assert list.players[0].color == 5
+    assert list.players[1].color == 6
+    assert list.players[1].name == "Bob"
+    assert t.hub.rooms.len() == 1
+}
+
+test "refusals: unknown code, other version, full, too many rooms" {
+    let (t, code) = full_table(16)
+    assert t.hub.people() == 16
+    join(mut t, 17, code)
+    assert refused_of(t, 17) == "full"
+    join(mut t, 18, "0000")
+    assert refused_of(t, 18) == "room"
+    join(mut t, 19, "a code that is much longer than any")
+    assert refused_of(t, 19) == "room"
+    t.hub.open(20, code, chance(20))
+    say(mut t, 20, HELLO, "{\"v\":2}")
+    assert refused_of(t, 20) == "version"
+    let small = table(2)
+    join(mut small, 1, "")
+    join(mut small, 2, "")
+    join(mut small, 3, "")
+    assert refused_of(small, 3) == "busy"
+    assert welcome_of(small, 1).room != welcome_of(small, 2).room
+}
+
+test "two rooms with the same luck get different codes" {
+    let t = table()
+    for p in 1u32..4 {
+        t.hub.open(p, "", chance(1))
+        say(mut t, p, HELLO, "{\"v\":1}")
+    }
+    let a = welcome_of(t, 1).room
+    let b = welcome_of(t, 2).room
+    let c = welcome_of(t, 3).room
+    assert a != b && b != c && a != c
+}
+
+test "states come at half the steps, the list only after a change" {
+    let (t, _) = full_table(2)
+    let _ = list_of(mut t, 1)
+    let states = count_of(t, 2, STATE)
+    let lists = count_of(t, 2, ROOM)
+    run(mut t, 60)
+    assert count_of(t, 2, STATE) == states + 30
+    assert count_of(t, 2, ROOM) == lists
+}
+
+test "time doesn't drift and rounding skips no step" {
+    let hub = Hub.new(1)
+    let n: u32 = 0
+    for _ in 0..6000 {
+        n += hub.step(10.0)
+    }
+    assert n == 3600
+    assert hub.step(std.f64.NAN) == 0
+    assert hub.step(-5.0) == 0
+    // After a long sleep it doesn't make up for everything.
+    assert hub.step(1.0e12) <= 30
+}
+
+test "a lost connection keeps its place for 20 seconds, the token gives it back" {
+    let (t, code) = full_table(2)
+    let mine = welcome_of(t, 2)
+    t.hub.gone(2)
+    let list = list_of(mut t, 1)
+    assert list.players.len() == 2
+    assert !list.players[1].here
+    run(mut t, 1100)
+    join(mut t, 3, code, "Bob again", 7, mine.token)
+    assert welcome_of(t, 3).slot == mine.slot
+    assert welcome_of(t, 3).token == mine.token
+    let back = list_of(mut t, 1)
+    assert back.players[1].here
+    assert back.players[1].name == "Bob again"
+    t.hub.gone(3)
+    run(mut t, 1195)
+    assert t.hub.people() == 2
+    run(mut t, 10)
+    assert t.hub.people() == 1
+    // Too late: a new place and a new token.
+    join(mut t, 4, code, "Bob", 7, mine.token)
+    assert welcome_of(t, 4).token != mine.token
+}
+
+test "a token takes the place over from a connection that still seems alive" {
+    let (t, code) = full_table(2)
+    let mine = welcome_of(t, 2)
+    join(mut t, 3, code, "Bob", 2, mine.token)
+    assert welcome_of(t, 3).slot == mine.slot
+    assert t.hub.people() == 2
+    let ended = false
+    for out in t.sent {
+        if out.peer == 2 && out.last { ended = true }
+    }
+    assert ended
+}
+
+test "an empty room closes after 60 seconds, not before" {
+    let (t, code) = full_table(1)
+    t.hub.gone(1)
+    run(mut t, 1200 + 3590)
+    assert t.hub.rooms.len() == 1
+    join(mut t, 2, code)
+    assert welcome_of(t, 2).room == code
+    assert list_of(mut t, 2).host == welcome_of(t, 2).slot.to_i32()
+    t.hub.gone(2)
+    run(mut t, 1200 + 3600)
+    assert t.hub.rooms.len() == 0
+}
+
+test "the next one becomes the host when the host is away for 5 seconds" {
+    let (t, code) = full_table(3)
+    let host = welcome_of(t, 1)
+    t.hub.gone(1)
+    run(mut t, 290)
+    assert list_of(mut t, 2).host == host.slot.to_i32()
+    run(mut t, 20)
+    assert list_of(mut t, 2).host == welcome_of(t, 2).slot.to_i32()
+    // Coming back doesn't take it away again.
+    join(mut t, 4, code, "Ann", 0, host.token)
+    assert list_of(mut t, 2).host == welcome_of(t, 2).slot.to_i32()
+}
+
+test "bots fill up, make room for people and come back" {
+    let (t, code) = full_table(2)
+    say(mut t, 1, WISH, "{\"bots\":15,\"bot_level\":3}")
+    let list = list_of(mut t, 1)
+    assert list.players.len() == 16
+    assert bots_in(list) == 14
+    assert list.bot_level == 3
+    // A bot gives its colour up for a person.
+    join(mut t, 3, code, "Cid", 9)
+    let more = list_of(mut t, 1)
+    assert more.players.len() == 16
+    assert bots_in(more) == 13
+    let colors: Vec<u32> = []
+    for p in more.players {
+        assert !colors.contains(p.color)
+        colors.push(p.color)
+        if p.name == "Cid" { assert p.color == 9 }
+    }
+    t.hub.gone(3)
+    run(mut t, 1210)
+    assert bots_in(list_of(mut t, 1)) == 14
+    say(mut t, 1, WISH, "{\"bots\":1}")
+    assert bots_in(list_of(mut t, 1)) == 1
+}
+
+test "who joins during a round watches until the next one, even when bots took all places" {
+    let (t, code) = full_table(1)
+    say(mut t, 1, WISH, "{\"bots\":15,\"start\":true}")
+    run(mut t, 200)
+    assert is_playing(t.hub.rooms[0].game)
+    join(mut t, 2, code)
+    let slot = welcome_of(t, 2).slot.to_u64()
+    assert slot < 16
+    run(mut t, 10)
+    assert t.hub.rooms[0].game.balls[slot].lives == 0
+    assert is_playing(t.hub.rooms[0].game)
+    assert list_of(mut t, 2).players.len() == 16
+}
+
+test "only the host's wishes about the game count" {
+    let (t, _) = full_table(2)
+    say(mut t, 2, WISH, r#"{"name":"  Bo\u202eb ","color":11,"pattern":4,"diameter_cm":50,"tag_mm":60,"bots":3,"lives":5,"start":true}"#)
+    let list = list_of(mut t, 1)
+    assert list.diameter_cm == 24.0
+    assert list.players.len() == 2
+    assert list.players[1].name == "Bob"
+    assert list.players[1].color == 11
+    assert list.players[1].pattern == 4
+    assert is_lobby(t.hub.rooms[0].game)
+    // Somebody else's colour is refused.
+    say(mut t, 1, WISH, "{\"color\":11}")
+    assert list_of(mut t, 1).players[0].color == 0
+    say(mut t, 1, WISH, "{\"diameter_cm\":50.5,\"tag_mm\":60,\"lives\":5,\"start\":true}")
+    let after = list_of(mut t, 2)
+    assert after.diameter_cm == 50.5
+    assert after.tag_mm == 60.0
+    assert is_playing(t.hub.rooms[0].game)
+    assert t.hub.rooms[0].game.balls[0].lives == 5
+}
+
+test "wishes outside the limits change nothing" {
+    let (t, _) = full_table(1)
+    for wish in [
+        "{\"diameter_cm\":11}", "{\"diameter_cm\":1e300}", "{\"tag_mm\":-1}", "{\"bots\":16}", "{\"bots\":-1}",
+        "{\"bot_level\":0}", "{\"bot_level\":4}", "{\"lives\":0}", "{\"lives\":99}", "{\"color\":16}", "{\"color\":-3}",
+        "{\"pattern\":1e19}", "{\"name\":\"\"}", "{\"start\":false}", "{}",
+    ] {
+        say(mut t, 1, WISH, wish)
+    }
+    let list = list_of(mut t, 1)
+    assert list.diameter_cm == 24.0
+    assert list.tag_mm == 45.0
+    assert list.bot_level == 1
+    assert list.players.len() == 1
+    assert list.players[0].name == "Ann"
+    assert list.players[0].color == 0
+}
+
+test "broken messages are ignored, too many of them end the connection" {
+    let (t, _) = full_table(2)
+    let bad: Vec<Vec<u8>> = [
+        [], [0], [255, 1, 2], [INPUT], [INPUT, 1, 2, 3], [PING, 1], [HELLO], [WISH], with_text(WISH, "{"),
+        with_text(WISH, "[]"), with_text(WISH, "{\"bots\":\"x\"}"), with_text(WISH, "{\"diameter_cm\":1e999}"),
+        [WISH, 0x7b, 0xff, 0x7d], input(5, std.f32.NAN), input(6, 0.0, std.f32.INFINITY),
+    ]
+    let deep = std.bytes.Bytes.new()
+    deep.push_byte(WISH)
+    for _ in 0..2040 {
+        deep.push_byte('[')
+    }
+    bad.push(std.bytes.Bytes.into_vec(move deep))
+    bad.push(Vec.filled<u8>(5000, 3))
+    for m in bad {
+        t.hub.receive(2, m)
+    }
+    run(mut t, 3)
+    assert t.hub.people() == 2
+    assert t.hub.rooms[0].seats[1].fresh
+    for _ in 0..60 {
+        t.hub.receive(2, [77])
+    }
+    collect(mut t)
+    assert refused_of(t, 2) == "busy"
+    assert !list_of(mut t, 1).players[1].here
+}
+
+test "a flood ends the connection, a bunch after a short loss doesn't" {
+    let (t, _) = full_table(2)
+    for n in 1u32..1001 {
+        t.hub.receive(2, input(n, 1.0))
+    }
+    collect(mut t)
+    assert refused_of(t, 2) == ""
+    for n in 1u32..1001 {
+        t.hub.receive(2, input(n, 1.0))
+    }
+    collect(mut t)
+    assert refused_of(t, 2) == "busy"
+}
+
+test "who says no hello has to go" {
+    let t = table()
+    t.hub.open(1, "", chance(1))
+    t.hub.receive(1, input(1))
+    run(mut t, 610)
+    assert refused_of(t, 1) == "busy"
+    assert t.hub.peers.is_empty()
+    assert t.hub.rooms.is_empty()
+}
+
+test "names are cleaned" {
+    let cases: Vec<(str, str)> = [
+        ("Ann", "Ann"),
+        ("  Ann \t  B ", "Ann B"),
+        ("a\nb\u{0000}c", "abc"),
+        ("\u{202e}evil\u{202c}", "evil"),
+        ("\u{200b}\u{200d}\u{2066}\u{feff}", ""),
+        ("\u{3164}\u{2800}", ""),
+        ("Zoë 🎱", "Zoë 🎱"),
+        ("0123456789abcdefXYZ", "0123456789abcdef"),
+        ("0123456789abcde fg", "0123456789abcde"),
+        ("e\u{0301}\u{0301}\u{0301}\u{0301}\u{0301}x", "e\u{0301}\u{0301}x"),
+        ("\u{0301}x", "x"),
+    ]
+    for (raw, wanted) in cases {
+        assert clean_name(raw) == wanted
+    }
+    let long = ""
+    for _ in 0..3000 {
+        long.push("ü")
+    }
+    assert clean_name(long).len() == 32
+}
+
+/// Presses the core sees from a button in some steps, holding as given.
+priv fn presses(mut b: Button, held: bool, steps: u32) -> u32 {
+    let n: u32 = 0
+    let was = b.down
+    for _ in 0..steps {
+        let down = push_button(mut b, held)
+        if down && !was { n += 1 }
+        was = down
+    }
+    n
+}
+
+test "every counted press becomes one press, also in bunches and past 255" {
+    let b = Button { counted: 254 }
+    count_presses(mut b, 255)
+    assert presses(mut b, false, 10) == 1
+    // Over the edge, three at once.
+    count_presses(mut b, 2)
+    assert presses(mut b, false, 10) == 3
+    // Held down it stays one press, and the next press needs no release from the phone.
+    count_presses(mut b, 3)
+    assert presses(mut b, true, 10) == 1
+    assert b.down
+    count_presses(mut b, 5)
+    assert presses(mut b, true, 10) == 2
+    // Nothing without a count, whatever is held.
+    let _ = push_button(mut b, false)
+    assert presses(mut b, true, 10) == 0
+    // A lie doesn't dash forever.
+    count_presses(mut b, 4)
+    assert presses(mut b, false, 100) == MAX_PRESSES
+}
+
+test "a dash reaches the core, older inputs and the first counters don't" {
+    let (t, _) = full_table(2)
+    say(mut t, 1, WISH, "{\"start\":true}")
+    run(mut t, 200)
+    let slot = welcome_of(t, 2).slot.to_u64()
+    let rest = t.hub.rooms[0].game.balls[slot].rest
+    // The page was loaded again: its counters stand somewhere.
+    t.hub.receive(2, input(1000, 0.5, 0.0, 0, 200, 7))
+    run(mut t, 2)
+    assert t.hub.rooms[0].game.balls[slot].rest == rest
+    t.hub.receive(2, input(1001, 0.5, 0.0, 0, 201, 7))
+    t.hub.receive(2, input(999, -1.0, 0.0, 0, 190, 7))
+    run(mut t, 2)
+    assert t.hub.rooms[0].game.balls[slot].rest > rest
+    assert t.hub.rooms[0].seats[slot].input.x == 0.5
+    // The state names the last input used.
+    let last: u32 = 0
+    for out in t.sent {
+        if out.peer == 2 && out.data.len() > 5 && out.data[0] == STATE { last = std.bytes.load_u32_le(out.data, 1) }
+    }
+    assert last == 1001
+}
+
+test "a ping comes back with its number and the tick" {
+    let (t, _) = full_table(1)
+    run(mut t, 9)
+    t.hub.receive(1, [PING, 1, 2, 3, 4, 5, 6, 7, 8])
+    let outs = t.hub.take()
+    assert outs.len() == 1
+    assert outs[0].data.len() == 13
+    assert outs[0].data[0] == PONG
+    assert outs[0].data[8] == 8
+    assert std.bytes.load_u32_le(outs[0].data, 9) == 9
+}
+
+test "random bytes never trap and never reach others" {
+    let (t, _) = full_table(3)
+    let c: u32 = 12345
+    for round in 0u32..4000 {
+        let m: Vec<u8> = []
+        c = c.wrapping_mul(1664525).wrapping_add(1013904223)
+        let n = (c >> 8) % 60
+        m.push(((c >> 20) % 6).to_u8())
+        for _ in 0..n {
+            c = c.wrapping_mul(1664525).wrapping_add(1013904223)
+            m.push((c >> 16).to_u8())
+        }
+        t.hub.receive(2 + round % 2, m)
+        if round % 20 == 0 { run(mut t, 1) }
+        if round % 40 == 0 {
+            // They come back as new ones when they were thrown out.
+            let code = welcome_of(t, 1).room
+            t.hub.gone(2)
+            t.hub.gone(3)
+            join(mut t, 2, code)
+            join(mut t, 3, code)
+        }
+        t.sent.retain { out => out.peer == 1 && out.data[0] == WELCOME }
+    }
+    assert t.hub.rooms.len() >= 1
+}

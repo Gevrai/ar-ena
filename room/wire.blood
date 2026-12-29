@@ -1,0 +1,140 @@
+namespace room
+
+// The messages of `docs/plan.md`, "Playing together". The first byte is the kind, numbers are little-endian.
+
+pub const VERSION: u32 = 1
+/// The longest message a phone may send, with its kind.
+pub const MAX_MESSAGE: u64 = 2049
+
+priv const HELLO: u8 = 1
+priv const INPUT: u8 = 2
+priv const WISH: u8 = 3
+priv const PING: u8 = 4
+priv const WELCOME: u8 = 17
+priv const ROOM: u8 = 18
+priv const STATE: u8 = 19
+priv const EVENTS: u8 = 20
+priv const PONG: u8 = 21
+priv const REFUSED: u8 = 22
+
+@derive(std.Json)
+priv struct Hello {
+    v: f64
+    name: str = ""
+    color: f64 = 0.0
+    pattern: f64 = 0.0
+    token: str = ""
+}
+
+@derive(std.Json)
+priv struct Wish {
+    name: Option<str> = .None
+    color: Option<f64> = .None
+    pattern: Option<f64> = .None
+    start: Option<bool> = .None
+    diameter_cm: Option<f64> = .None
+    tag_mm: Option<f64> = .None
+    bots: Option<f64> = .None
+    bot_level: Option<f64> = .None
+    lives: Option<f64> = .None
+}
+
+@derive(std.Json)
+priv struct Welcome {
+    v: u32
+    room: str
+    slot: u32
+    token: str
+}
+
+@derive(std.Json)
+priv struct Player {
+    slot: u32
+    name: str
+    color: u32
+    pattern: u32
+    bot: u32
+    here: bool
+}
+
+@derive(std.Json)
+priv struct Listing {
+    host: i32
+    diameter_cm: f64
+    tag_mm: f64
+    bot_level: u32
+    players: Vec<Player>
+}
+
+@derive(std.Json)
+priv struct Refusal {
+    code: str
+    text: str
+}
+
+@derive(Copy)
+priv struct Input {
+    number: u32
+    x: f32
+    z: f32
+    held: u8
+    dashes: u8
+    jumps: u8
+}
+
+/// None when the length is wrong or the direction isn't a number.
+priv fn read_input(m: [u8]) -> Option<Input> {
+    if m.len() != 16 { return .None }
+    let x = std.f32.from_bits(std.bytes.load_u32_le(m, 5))
+    let z = std.f32.from_bits(std.bytes.load_u32_le(m, 9))
+    if !x.is_finite() || !z.is_finite() { return .None }
+    .Some(Input { number: std.bytes.load_u32_le(m, 1), x, z, held: m[13], dashes: m[14], jumps: m[15] })
+}
+
+priv fn with_text(kind: u8, text: str) -> Vec<u8> {
+    let out = std.bytes.Bytes.with_capacity(text.len() + 1)
+    out.push_byte(kind)
+    out.push_str(text)
+    std.bytes.Bytes.into_vec(move out)
+}
+
+priv fn state_message(number: u32, state: [u8]) -> Vec<u8> {
+    let out = std.bytes.Bytes.with_capacity(state.len() + 5)
+    out.push_byte(STATE)
+    out.push_u32_le(number)
+    out.push_bytes(state)
+    std.bytes.Bytes.into_vec(move out)
+}
+
+priv fn events_message(numbers: [f32]) -> Vec<u8> {
+    let out = std.bytes.Bytes.with_capacity(numbers.len() * 4 + 1)
+    out.push_byte(EVENTS)
+    for v in numbers {
+        out.push_u32_le(v.to_bits())
+    }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// `ping` is the whole message; its number comes back untouched.
+priv fn pong_message(ping: [u8], tick: u32) -> Vec<u8> {
+    let out = std.bytes.Bytes.with_capacity(13)
+    out.push_byte(PONG)
+    out.push_bytes(ping[1..])
+    out.push_u32_le(tick)
+    std.bytes.Bytes.into_vec(move out)
+}
+
+priv fn refusal(code: str, text: str) -> Vec<u8> {
+    with_text(REFUSED, std.json.encode(Refusal { code: code.clone(), text: text.clone() }))
+}
+
+/// A number from a phone as a whole one, if it lies within the limits.
+priv fn whole(v: Option<f64>, least: u32, most: u32) -> Option<u32> {
+    let .Some(n) = v else { return .None }
+    if n >= least.to_f64() && n <= most.to_f64() { .Some(n.to_u32()) } else { .None }
+}
+
+priv fn within(v: Option<f64>, least: f64, most: f64) -> Option<f64> {
+    let .Some(n) = v else { return .None }
+    if n >= least && n <= most { .Some(n) } else { .None }
+}
