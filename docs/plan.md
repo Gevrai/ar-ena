@@ -341,23 +341,19 @@ shape of the arena, and the kinds, places and sizes of the things (`gm_things`);
 2 crown, 3 "it", 4 zombie; new looks get the next number. With an owner it is on that ball, without one it lies at its place.
 Its progress runs from 0 to 1 (a fuse, time held). Themes may draw them their own way.
 
-**Drawing, settled 2026-12-29.** `Look` (`web/js/look.js`) takes the place of `Arena` as a whole, with the same calls and one more
-argument for `draw`: `{things, n, walls, dark}`. `Arena` goes when that is done.
+**Drawing, settled 2026-12-29.** `Look` (`web/js/look.js`) has taken the place of `Arena` as a whole.
 
-### The drawing (`web/js/arena.js`)
-The calls from outside, which `Look` has to have too, since `play.js` uses no others:
-- `constructor(gl)`; `look(slot, name, color, pattern)`; `clear()`; `pictures(color, size)` for the page's buttons.
-- `event(e, now)`: every event of `events()`, for sparks, rings and trails.
-- `draw(projection, view, strength, metres, g, me, now, aim, more)`. `view`: the table to the camera in metres; `strength`:
-  below 1 see-through; `metres`: the game's unit, half the arena's width; `g`: the numbers of `gm_view`; `aim`: `[x, z]` or null.
-- `more`: `things` (12 numbers each, as `gm_things`), `n`, `walls` (true in the lobby: the wall is up, and it sinks by itself),
-  `dark` (0 to 1; always 0 so far), and `scores` (17 numbers in place of the lives over the balls, or null), `phones` (as
-  `gm_phones`, or null when figures are turned off), `page` (the minigame's module, whose `marks` may draw).
-- The platform's top is `HIGH` = 0.1 above the table. The arena's shape now: `g[4]`, `g[8]` half sides, `g[9]` corner.
+### The drawing (`web/js/look.js`)
+Calls and themes: `look/README.md`. For the module of a minigame (`web/js/modes/<key>.js`, its places are in `list.js`):
+- `mark(x, y, z, size, colour, alpha, kind, param)`, in the arena's unit. Flat on the floor: 0 shadow, 1 ring (param: its inner
+  edge), 2 clock (param: the share left), 3 disc. Facing the camera: 4 glow, 5 spark, 7 puff, 9 flame, 10 dot, 11 clock.
+- `scene` (`table.js`): `things` with `kind state x y z hx hy hz owner progress corner`, `balls`, `shape`, `now`, `me`, `floor(x, z)`.
+- **Throwing** is drawn for every minigame with `throw` (`hold` and `fence` in `look.js`): the ball in hand with its charge, the
+  striped line, near it a red wall, and too close a red flash. The closed ring is the core's thing 5.
 
-Inside, `table.js` turns the numbers into objects, `ground.js` draws platform and solid things, `labels.js` the names.
-`SHAPE_GLSL` and `outline()` of `ground.js` give a rounded rectangle of any size without a new mesh, so shrinking and sliders
-cost nothing. The theme's key is `about.theme` in `play.js`, `turnTo()`.
+**The theme** is a wish of the host, `theme`: a key of small letters, at most 16, or empty for the minigame's own. It is in
+the listing. The room knows no themes; a page that lacks the wished one shows the minigame's own, and without that Neon.
+Telemetry: `theme` (its number), `look_level`, `triangles`, `draws`, `draw_ms_p95`.
 
 ### Messages, protocol version 2
 Differences from version 1; another version is refused with `version`, and the page says so.

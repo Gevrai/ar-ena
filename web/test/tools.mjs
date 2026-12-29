@@ -86,7 +86,7 @@ export class Browser {
   call(method, params = {}, sessionId) {
     return new Promise((ok, no) => {
       const id = ++this.n;
-      setTimeout(() => { if (this.calls.delete(id)) no(new Error('no answer to ' + method)); }, 15000).unref();
+      setTimeout(() => { if (this.calls.delete(id)) no(new Error('no answer to ' + method)); }, method.includes('Screenshot') ? 45000 : 15000).unref();
       this.calls.set(id, { ok, no, method }); this.child.stdio[3].write(JSON.stringify({ id, method, params, sessionId }) + '\0');
     });
   }

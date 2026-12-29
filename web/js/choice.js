@@ -1,43 +1,77 @@
 // The panels where a minigame and the arena are chosen: in the lobby by the host, alone before a round, and the sizes also
-// in the menu. Everything about the minigames comes from the core (gm_about). act(what) gets the same words as the room's
-// wishes: {mode}, {option}, {length_cm, width_cm}, {corners}, {own_size: true}.
+// in the menu. Everything about the minigames comes from the core (gm_about), and about the themes from the looks. act(what)
+// gets the same words as the room's wishes: {mode}, {option}, {theme}, {length_cm, width_cm}, {corners}, {own_size: true}.
 import { LEAST, MOST, withLength, withWidth } from './sides.js';
+import { swatch } from './dress.js';
 
 const text = (e, t) => { if (e.textContent !== t) e.textContent = t; };
 const make = (tag, box, more = {}) => { const e = Object.assign(document.createElement(tag), more); box.append(e); return e; };
 const ROUND = 1, SQUARE = 0.1;
+const group = (box, className, name) => { const e = make('div', box, { className }); e.setAttribute('role', 'group'); e.setAttribute('aria-label', name); return e; };
+// Brings a card into the middle of its row, without moving anything else on the page.
+const centre = (row, card) => { if (card && row.clientWidth) row.scrollLeft = card.offsetLeft - (row.clientWidth - card.offsetWidth) / 2; };
 
-// The minigame and its option. id: in front of the ids of what is made here.
+// The minigame, its option and its theme. The minigames are one row of cards to swipe through, however many there are.
+// id: in front of the ids of what is made here.
 export class Minigames {
   constructor(box, id, act) {
     this.act = act; this.id = id;
-    this.list = make('div', box, { className: 'modes' });
-    this.list.setAttribute('role', 'group'); this.list.setAttribute('aria-label', 'Minigame');
+    this.list = group(box, 'modes cards', 'Minigame');
     this.help = make('p', box, { className: 'quiet', id: id + 'Help' });
-    this.options = make('div', box, { className: 'modes' });
-    this.options.setAttribute('role', 'group'); this.options.setAttribute('aria-label', 'Variant');
-    this.built = null; this.of = null;
+    this.options = group(box, 'modes small', 'Variant');
+    this.theme = make('button', this.options, { id: id + 'Theme', className: 'themeOpen', onclick: () => this.open(this.looks.hidden) });
+    this.looks = group(box, 'modes cards looks', 'Theme');
+    this.looks.hidden = true;
+    this.built = null; this.of = null; this.themes = [];
+    this.open(false);
   }
 
-  // now: {mode, option}; modes: from the core.
+  open(on) { this.looks.hidden = !on; this.theme.setAttribute('aria-expanded', String(on)); if (on) this.middle(this.looks); }
+  middle(row) { centre(row, row.querySelector('[aria-pressed=true]')); }
+
+  // The themes: [{key, name, colors}], as soon as the looks are loaded.
+  themed(list) {
+    this.themes = list;
+    this.built = this.shown = null;
+    this.looks.textContent = '';
+    this.lookButtons = [{ key: '', name: 'The minigame’s own' }, ...list].map(t => { const b = this.card(this.looks, t.name, t.colors); b.dataset.theme = t.key; b.onclick = () => { if (this.chosen !== t.key) this.act({ theme: t.key }); }; return b; });
+  }
+
+  card(box, name, colors) {
+    const b = make('button', box);
+    make('i', b).style.background = colors ? swatch(colors) : 'none';
+    make('span', b, { textContent: name });
+    return b;
+  }
+
+  // The theme of a minigame: its own, or Neon for one that names none (as in look.js).
+  themeOf(m) { return this.themes.find(t => t.key === m.theme) || this.themes.find(t => t.key === 'neon'); }
+
+  // now: {mode, option, theme}; modes: from the core.
   show(modes, now) {
     if (this.built !== modes) {
       this.built = modes;
+      const at = this.list.scrollLeft;
       this.list.textContent = '';
-      this.buttons = modes.map(m => { const b = make('button', this.list, { textContent: m.name + (m.trial ? ' (trial)' : '') }); b.dataset.mode = m.mode; b.onclick = () => { if (this.mode !== m.mode) this.act({ mode: m.mode, option: 0 }); }; return b; });
+      this.buttons = modes.map(m => { const t = this.themeOf(m), b = this.card(this.list, m.name + (m.trial ? ' (trial)' : ''), t && t.colors); b.dataset.mode = m.mode; b.onclick = () => { if (this.mode !== m.mode) this.act({ mode: m.mode, option: 0 }); }; return b; });
+      this.list.scrollLeft = at;
     }
-    const about = modes.find(m => m.mode === now.mode);
-    this.mode = now.mode; this.option = now.option;
+    const about = modes.find(m => m.mode === now.mode), chosen = this.themes.find(t => t.key === now.theme);
+    this.mode = now.mode; this.option = now.option; this.chosen = chosen ? chosen.key : '';
     this.buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(modes[i].mode === now.mode)));
+    // Shown for the first time, or changed: the chosen card is in sight.
+    if (this.list.clientWidth && this.shown !== now.mode) { this.shown = now.mode; this.middle(this.list); }
     text(this.help, about ? about.help : '');
     if (this.of !== about) {
       this.of = about;
-      this.options.textContent = '';
+      while (this.options.firstChild !== this.theme) this.options.firstChild.remove();
       // Tapped again it is off.
-      for (const [i, name] of (about ? about.options || [] : []).entries()) make('button', this.options, { textContent: name, onclick: () => this.act({ option: this.option === i + 1 ? 0 : i + 1 }) });
+      for (const [i, name] of (about ? about.options || [] : []).entries()) this.theme.before(Object.assign(document.createElement('button'), { textContent: name, onclick: () => this.act({ option: this.option === i + 1 ? 0 : i + 1 }) }));
     }
-    this.options.hidden = !this.options.children.length;
-    [...this.options.children].forEach((b, i) => b.setAttribute('aria-pressed', String(now.option === i + 1)));
+    [...this.options.children].forEach((b, i) => { if (b !== this.theme) b.setAttribute('aria-pressed', String(now.option === i + 1)); });
+    const t = chosen || (about && this.themeOf(about));
+    text(this.theme, `Theme: ${t ? t.name : '…'}`);
+    if (this.lookButtons) this.lookButtons.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.theme === this.chosen)));
   }
 }
 
@@ -51,8 +85,7 @@ export class Sizes {
       return { b, input };
     };
     this.long = slider('Length', 'Length', withLength); this.wide = slider('Width', 'Width', withWidth);
-    const row = make('div', box, { className: 'modes' });
-    row.setAttribute('role', 'group'); row.setAttribute('aria-label', 'Corners');
+    const row = group(box, 'modes', 'Corners');
     this.corners = [[ROUND, 'Round'], [SQUARE, 'Square']].map(([corners, word]) => { const b = make('button', row, { textContent: word, id: id + word, onclick: () => { this.show({ ...this.sides, corners, own_size: false }); act({ corners }); } }); b.corners = corners; return b; });
     this.own = make('button', row, { textContent: 'Usual size', id: id + 'Own', onclick: () => act({ own_size: true }) });
   }

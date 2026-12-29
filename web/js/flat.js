@@ -32,6 +32,6 @@ export class FlatView {
     const near = 0.02, far = 20;
     const projection = new Float32Array([LENS * s / w, 0, 0, 0, 0, LENS * s / h, 0, 0, 0, 0, (far + near) / (near - far), -1, 0, 0, 2 * far * near / (near - far), 0]);
     const view = mul(poseOf([Math.sin(TILT / 2), 0, 0, Math.cos(TILT / 2)], [0, 0, -size() * distance(this.host.long ? this.host.long() : 1, w / h)]), rotY(-this.heading));
-    this.host.onFrame({ state: 1, flat: true, view, projection, strength: 1, t });
+    this.host.onFrame({ state: 1, flat: true, view, projection, strength: 1, t, port: [0, 0, w, h] });
   }
 }

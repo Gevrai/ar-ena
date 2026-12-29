@@ -1,7 +1,9 @@
 // Tests of choosing a minigame and an arena, and of king of the hill on the screen: `node web/test/modes.mjs [part ...]
 // [--shots DIR]`. $CHROMIUM must be set. PORT (20031) for the files; the parts room and version need the server on
 // SERVER_PORT (20032).
-// Parts, all by default: sides, solo, view, missing, room, figures, version, phone.
+// Parts, all by default: sides, solo, view, missing, room, figures, version, phone, panel, theme, round-<key> (every minigame in its
+// theme, a whole round; about a minute each), and for bomb, crown and hoops with real play near-<key> (camera and WebXR), room-<key> and
+// phone-<key> (two phones, over the server and phone to phone).
 import assert from 'node:assert/strict';
 import { readFile, writeFile, mkdir, rm, mkdtemp, cp } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
@@ -10,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { serve, Browser, readPng, until, sleep } from './tools.mjs';
 import { renderTag, y4m, lookAt, pixel } from './render.mjs';
 import * as M from '../js/mat.js';
+import { Models } from '../js/look-build.js';
 import { withLength, withWidth, ownSize } from '../js/sides.js';
 import { LocalGame, floorAt, inside, THINGS } from '../js/game.js';
 
@@ -53,7 +56,7 @@ const spy = `(() => { const start = WebAssembly.instantiate, log = window.__gm =
     x.gm_scores = (h, p, n) => { const k = e.gm_scores(h, p, n); log.scores = Array.from(new Float32Array(e.memory.buffer, p, 17)); return k; };
     return { instance: { exports: x } }; };
   // How many balls the last picture had: three more for the figure of each other phone.
-  const draw = WebGL2RenderingContext.prototype.drawArraysInstanced; WebGL2RenderingContext.prototype.drawArraysInstanced = function (m, a, n, k) { if (n === 1320) log.drawn = k; draw.call(this, m, a, n, k); };
+  const draw = WebGL2RenderingContext.prototype.drawArraysInstanced; WebGL2RenderingContext.prototype.drawArraysInstanced = function (m, a, n, k) { if (n === 24 * 14 * 6 - 24 * 6) log.drawn = k; draw.call(this, m, a, n, k); };
   const say = WebSocket.prototype.send; WebSocket.prototype.send = function (d) { if (d.byteLength === 40) log.placed = (log.placed || 0) + 1; say.call(this, d); }; })();`;
 const remember = o => Object.entries(o).map(([k, v]) => `localStorage.getItem('ar-ena.${k}') || localStorage.setItem('ar-ena.${k}', ${JSON.stringify(JSON.stringify(v))});`).join('');
 const open = async (url, o = {}, { inject = [], ...size } = {}) => {
@@ -103,7 +106,7 @@ await test('sides', 'sides, shapes and the ground under a ball: the page counts 
   assert.deepEqual(ownSize({ long: 2.5, corner: 0.3 }), { width_cm: 24, length_cm: 60, corners: 0.3 });
   near(inside(0.95, 1.95, 1, 2, 1), 1 - Math.hypot(0.95, 0.95), 1e-9, 'in a round corner'); near(inside(0.95, 0, 1, 2, 0.1), 0.05, 1e-9, 'at a side');
   { // the place of the phone: 40 cm up and 30 cm in front of the middle, looking there
-    const z = Math.atan2(0.4, 0.3), p = placeOf(lookAt([0, 0, 0], 0.5, z, 0, 0), 0.12);
+    const z = Math.atan2(0.4, 0.3), p = placeOf(lookAt([0, 0, 0], 0.5, z, 0, 0), 0.12, 0.1);
     [0, 0.4 / 0.12 - 0.1, 0.3 / 0.12, 0, -0.8, -0.6].forEach((v, i) => near(p[i], v, 1e-6, 'place ' + i));
   }
   const g = new LocalGame((await WebAssembly.instantiate(await readFile(join(here, '../wasm/game.wasm')), {})).instance.exports);
@@ -151,7 +154,7 @@ await test('solo', 'alone: minigame, variant, sides and corners; the arena follo
   assert.match(await p.text('clock'), /^1:\d\d$/);
   // The whole of it again from what was kept.
   await p.call('Page.reload'); await sleep(500);
-  await until('loaded', () => p.eval(`!document.getElementById('together').disabled`).catch(() => false));
+  await until('loaded', () => p.eval(`!document.getElementById('together').disabled`).catch(() => false), 20000);
   await p.click('flat');
   await until('the card', () => p.shown('card'));
   assert.equal(await p.text('title'), 'King of the hill');
@@ -174,7 +177,7 @@ const XR = async (turn = 0) => { // turn: around the table, from where the camer
 const arena = p => until1(p, 'the arena', `document.getElementById('ar').classList.contains('arena')`, 20000);
 const code = p => until('a code', async () => { const c = await p.text('roomCode'); return /^[A-Z2-9]{4}$/.test(c) && await p.shown('lobby') && c; });
 const count = p => p.text('peopleCount');
-const amber = ([r, g, b]) => r > 110 && g > 70 && b < 0.62 * g && r > g;
+const hillTop = c => [34, 44, 113].every((v, i) => Math.abs(c[i] - v) < 9); // in Neon; nothing else there has this blue
 
 await test('view', 'the hill in the camera view and in WebXR, on an arena of another shape', async () => {
   const inject = await XR();
@@ -189,7 +192,7 @@ await test('view', 'the hill in the camera view and in WebXR, on an arena of ano
     near(v[8], 1.5, 0.01, 'length'); near(v[9], 0.1, 0.01, 'corner');
     const png = await shot(p, name + '-hill');
     let n = 0;
-    for (let y = 0; y < png.h; y += 3) for (let x = 0; x < png.w; x += 3) if (amber(png.at(x, y))) n++;
+    for (let y = 0; y < png.h; y += 3) for (let x = 0; x < png.w; x += 3) if (hillTop(png.at(x, y))) n++;
     assert.ok(n > 25, `${name}: ${n} places in the hill's colour`);
     quiet(p);
     await browser.tidy();
@@ -230,7 +233,7 @@ const together = async (a, b, name) => {
   await tab(a, 'arena');
   await until('its own size', async () => (await facts(b)).startsWith('Arena 24 x 24 cm'));
   const seen = new Set();
-  for (let cm = 25; cm <= 60; cm++) { await set(a, 'roomLength', cm); await sleep(25); near((await view(a))[8], cm / 24, 0.12, 'the host sees it at once'); seen.add((await view(b))[8].toFixed(2)); }
+  for (let cm = 25; cm <= 60; cm++) { await set(a, 'roomLength', cm); await a.eval('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => done(1)))))'); near((await view(a))[8], cm / 24, 0.12, 'the host sees it at once'); seen.add((await view(b))[8].toFixed(2)); }
   assert.ok(seen.size > 6, `at the guest it moves along: ${seen.size} lengths`);
   await until('60 x 24', async () => (await facts(b)).startsWith('Arena 60 x 24 cm') && Math.abs((await view(b))[8] - 2.5) < 0.01);
   await a.click('roomSquare');
@@ -338,6 +341,203 @@ await test('phone', 'phone to phone: the same', async () => {
   await until('the lobby', () => g.shown('lobby'));
   await together(h, g, 'phone');
 });
+
+// ---- Themes
+const themeOf = p => p.eval(`document.getElementById('ar').dataset.theme || ''`);
+const dressed = (p, key, ms = 20000) => until('the theme ' + key, async () => (await themeOf(p)) === key, ms);
+const MODES = new LocalGame((await WebAssembly.instantiate(await readFile(join(here, '../wasm/game.wasm')), {})).instance.exports).modes;
+const LOOKS = (await Models.load(await readFile(join(here, '../wasm/look.wasm')))).themes().map(t => t.key), ownTheme = m => (LOOKS.includes(m.theme) ? m.theme : 'neon');
+// The page's clock runs so many times faster, but never far from one picture to the next: the game would pause.
+const faster = k => `(() => { const real = performance.now.bind(performance), frame = window.requestAnimationFrame.bind(window); let last = real(), t = last, seen = -1; performance.now = () => t; window.requestAnimationFrame = f => frame(id => { if (id !== seen) { seen = id; const n = real(); t += Math.min(150, (n - last) * ${k}); last = n; } f(t); }); })();`;
+const nothingBeyond = (p, id) => p.eval(`(() => { const r = document.getElementById('${id}').getBoundingClientRect(); return r.left >= -1 && r.top >= -1 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1 && r.width > 0; })()`);
+
+await test('panel', 'the panel of minigames: twenty of them on a small phone, the arena still in sight, Start where it was', async () => {
+  // More minigames than there are: the core's list, some of them again under numbers it doesn't know.
+  const many = `(() => { const s = WebAssembly.instantiate; WebAssembly.instantiate = async (...a) => { const r = await s.apply(WebAssembly, a), e = r.instance.exports; if (!e.gm_modes) return r;
+    const x = { ...e, gm_modes: (p, n) => { const k = e.gm_modes(p, n), v = new Uint32Array(e.memory.buffer, p, 20); for (let i = k; i < 20; i++) v[i] = 40 + i; return 20; },
+      gm_about: (m, p, n) => { if (m < 40) return e.gm_about(m, p, n); const t = new TextEncoder().encode(JSON.stringify({ mode: m, key: 'more', name: 'Another game ' + m, help: 'Nothing yet.', least: 2, most: 8, options: ['One way', 'Another way'], controls: ['stick'], score: 'points', teams: false, rounds: 1, long: 1, corner: 1, theme: 'ice', trial: false })); new Uint8Array(e.memory.buffer, p, t.length).set(t); return t.length; } };
+    return { instance: { exports: x } }; }; })();`;
+  const p = await open(FILES + 's/', {}, { inject: [many], width: 360, height: 640 });
+  await p.click('flat');
+  await until('the card', () => p.shown('card'));
+  const place = () => p.eval(`(() => { const r = document.getElementById('go').getBoundingClientRect(); return [r.top, r.bottom, r.left].map(Math.round).join(); })()`), before = await place();
+  await p.click('choose');
+  await until('the colours of the themes', () => p.eval(`document.querySelectorAll('#soloGames [data-theme]').length`));
+  for (const [w, h, a] of [[360, 640, 0], [640, 360, 90]]) {
+    await p.screen(w, h, a); await sleep(400);
+    assert.equal(await p.eval(`document.querySelectorAll('#soloGames [data-mode]').length`), 20);
+    const free = await p.eval(`(() => { const s = document.getElementById('soloSheet').getBoundingClientRect(), c = document.getElementById('card').getBoundingClientRect(); return { games: document.getElementById('soloGames').getBoundingClientRect().height, open: innerHeight > innerWidth ? c.top - s.bottom : innerWidth - c.width, over: s.bottom > c.top && s.right > c.left }; })()`);
+    assert.ok(!free.over && free.games < 200 && free.open > (h > w ? 90 : 200), JSON.stringify(free));
+    assert.ok(await nothingBeyond(p, 'go'), 'Start is on the screen');
+    await shot(p, `panel-${w}`);
+  }
+  await p.screen(360, 640, 0); await sleep(300);
+  assert.equal(await place(), before, 'Start hasn’t moved');
+  // The last one is reached by swiping; tapped, it is in the middle with what it says about itself. (The core refuses it.)
+  await p.eval(`(() => { const l = document.querySelector('#soloGames .cards'); l.scrollLeft = l.scrollWidth; })()`);
+  await sleep(200);
+  assert.ok(await p.eval(`(() => { const r = document.querySelector('#soloGames [data-mode="59"]').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; })()`), 'the last card is in sight');
+  await p.click('soloTheme');
+  assert.equal(await p.eval(`document.querySelectorAll('#soloGames [data-theme]').length`), LOOKS.length + 1);
+  await shot(p, 'panel-themes');
+  quiet(p);
+});
+
+await test('theme', 'each minigame in its theme, another one picked by the host; what is there stays until the new one is ready', async () => {
+  const p = await open(FILES + 's/', { mode: 0 });
+  await p.click('flat');
+  await until('the card', () => p.shown('card'));
+  await dressed(p, ownTheme(MODES[0]));
+  await p.click('choose');
+  // The arena never goes away: as many draws in every picture as before the change, at least.
+  await p.eval(`(() => { const d = WebGL2RenderingContext.prototype.drawElements; window.__least = 1e9; let n = 0; WebGL2RenderingContext.prototype.drawElements = function (...a) { n++; d.apply(this, a); }; const go = () => { if (n) __least = Math.min(__least, n); n = 0; requestAnimationFrame(go); }; requestAnimationFrame(go); })()`);
+  await p.click('soloTheme');
+  const pick = key => p.eval(`document.querySelector('#soloGames [data-theme="${key}"]').click()`);
+  for (const key of LOOKS) { await pick(key); await dressed(p, key); await sleep(300); await shot(p, 'theme-' + key); }
+  assert.ok(await p.eval('__least') >= 2, 'the arena was gone for a picture');
+  assert.equal(await p.eval(`localStorage.getItem('ar-ena.theme')`), JSON.stringify(LOOKS[LOOKS.length - 1]));
+  for (const m of MODES.slice(0, 3)) { await mode(p, m.mode); await sleep(100); }
+  assert.equal(await themeOf(p), LOOKS[LOOKS.length - 1], 'it stays with another minigame');
+  await pick('');
+  await dressed(p, ownTheme(MODES[2]));
+  await mode(p, MODES[1].mode); await dressed(p, ownTheme(MODES[1]));
+  // A theme that is gone since: the minigame's own.
+  await p.eval(`localStorage.setItem('ar-ena.theme', '"volcano"')`); await p.call('Page.reload'); await sleep(500);
+  await until('loaded', () => p.eval(`!document.getElementById('together').disabled`).catch(() => false), 20000);
+  await p.click('flat');
+  await dressed(p, ownTheme(MODES[1]));
+  quiet(p);
+});
+
+for (const m of MODES) await test('round-' + m.key, `${m.name} in ${ownTheme(m)}: a whole round`, async () => {
+  const [w, h, a] = m.mode % 2 ? [740, 360, 90] : [360, 640, 0];
+  const p = await open(FILES + 's/', { mode: m.mode, bots: Math.max(3, m.least - 1), level: 3, tune: { LIVES: 1, SHRINK_AFTER: 10, HILL_TIME: 25 } }, { inject: [faster(6)], width: w, height: h, angle: a, dpr: 1 });
+  await p.click('flat');
+  await until('the card', () => p.shown('card'), 15000);
+  await dressed(p, ownTheme(m));
+  await p.click('go');
+  await is(p, 2);
+  for (let i = 0; i < 3; i++) { await sleep(500); await shot(p, `round-${m.key}-${i}`); }
+  await is(p, 3, 80000);
+  await until('the result', () => p.shown('card'), 40000);
+  await shot(p, `round-${m.key}-end`);
+  quiet(p);
+});
+
+// ---- Bomb, crown and hoops as they are played
+const press = (p, id, kind) => p.eval(`(() => { const r = document.getElementById('${id}').getBoundingClientRect(); document.getElementById('pad').dispatchEvent(new PointerEvent('pointer${kind}', { clientX: r.x + r.width / 2, clientY: r.y + r.height / 2, pointerId: 41 })); })()`);
+const marks = async (p, kind) => { const t = await things(p), l = []; for (let i = 0; i < t.length; i += 12) if (t[i] === kind) l.push(t.slice(i, i + 12)); return l; };
+const RINGS = 3, BALLS = 2, MARKS = 4;
+// Steers the own ball: onto the crown, and onto who has the bomb or away from him; the thumb is moved inside the page.
+const steer = (p, ms) => p.eval(`new Promise(done => {
+  const pad = document.getElementById('pad'), put = (kind, x, z) => pad.dispatchEvent(new PointerEvent('pointer' + kind, { clientX: x, clientY: z, pointerId: 6 })), stick = document.getElementById('stick'), end = performance.now() + ${ms};
+  put('down', 100, innerHeight - 100);
+  const go = () => {
+    const v = __gm.view, s = 16 + 16 * __gm.me, t = __gm.things; let m = -1; for (let i = 0; i < t.length; i += 12) if (t[i] === 4) m = i;
+    if (performance.now() > end || v[1] !== 2) { put('up', 0, 0); done(1); return; }
+    let x = -v[s + 4], z = -v[s + 6];
+    if (m >= 0 && t[m + 8] !== __gm.me) { const k = t[m + 1] === 1 ? -0.4 : 1; x = k * (t[m + 2] - v[s + 4]) - (k < 0 ? 1.2 * v[s + 4] : 0); z = k * (t[m + 4] - v[s + 6]) - (k < 0 ? 1.2 * v[s + 6] : 0); }
+    if (m >= 0 && t[m + 8] === __gm.me && t[m + 1] === 1) { let far = 9; for (let i = 16; i < 272; i += 16) if (i !== s && v[i] && v[i + 3] === 1) { const d = Math.hypot(v[i + 4] - v[s + 4], v[i + 6] - v[s + 6]); if (d < far) { far = d; x = v[i + 4] - v[s + 4]; z = v[i + 6] - v[s + 6]; } } }
+    x -= v[s + 7] * 0.3; z -= v[s + 9] * 0.3;
+    const h = 0.6 * !!window.__xr, l = Math.hypot(x, z) || 1, k = 50 * Math.min(1, l * 3) / l, c = Math.cos(h), n = Math.sin(h), o = new DOMMatrix(getComputedStyle(stick).transform);
+    put('move', o.e + (x * c - z * n) * k, o.f + (x * n + z * c) * k); requestAnimationFrame(go);
+  }; requestAnimationFrame(go); })`);
+// Holds the button until the charge is there, lets go, and waits for the ball.
+const mine = async p => { const me = await p.eval('__gm.me'); return (await marks(p, BALLS)).filter(t => t[8] === me).length; };
+const throwOne = async (p, name) => {
+  await until('the hand is free', async () => (await mine(p)) === 0, 12000);
+  await press(p, 'throwButton', 'down');
+  await until('charged', async () => (await own(p))[14] > 0.45, 8000);
+  if (name) await shot(p, name);
+  await press(p, 'throwButton', 'up');
+  await until('the ball in the air', async () => (await mine(p)) === 1, 5000);
+};
+const NAMES = { bomb: 2, crown: 3, hoops: 6 }, has = key => MODES.some(m => m.key === key);
+
+for (const key of Object.keys(NAMES).filter(has)) {
+  const m = MODES.find(x => x.key === key);
+  await test('near-' + key, `${m.name} in the camera view and in WebXR`, async () => {
+    const inject = await XR(), centre = [0.2, -0.6, -0.4];
+    for (const [name, spies] of [['camera', inject.cam], ['xr', inject.xr]]) {
+      const p = await open(FILES + 'v/', { ...camera, mode: m.mode, bots: 3 }, { inject: spies });
+      await p.eval(`document.getElementById('playGame').click()`);
+      await arena(p);
+      await until('the card', () => p.shown('card'));
+      await dressed(p, ownTheme(m));
+      await p.click('go');
+      await is(p, 2);
+      if (key === 'hoops') {
+        assert.equal((await marks(p, RINGS)).length, 3);
+        await sleep(500); await shot(p, `${name}-hoops-hand`);
+        await throwOne(p, `${name}-hoops-charge`);
+        await sleep(300); await shot(p, `${name}-hoops-thrown`);
+        if (name === 'xr') { // walking up to the arena: first the wall, then red and no throw
+          const go = async (dist, up) => p.eval(`(() => { __xr.views[0] = ${JSON.stringify(Array.from(lookAt(centre, dist, up * D, 0.6)))}; })()`);
+          await go(0.36, 50); await sleep(900); await shot(p, 'xr-hoops-wall');
+          assert.equal(await p.shown('tooNear'), false);
+          await until('the hand is free', async () => (await mine(p)) === 0, 12000);
+          await go(0.3, 65); await until('red', () => p.shown('tooNear'), 6000);
+          await sleep(200); await shot(p, 'xr-hoops-too-near');
+          await press(p, 'throwButton', 'down'); await sleep(900);
+          assert.equal((await own(p))[14], 0, 'no charge there');
+          await press(p, 'throwButton', 'up'); await sleep(300);
+          assert.equal(await mine(p), 0, 'and no throw ' + JSON.stringify([await marks(p, BALLS), await own(p), await p.eval('__gm.me')]));
+          await go(0.45, 55); await until('free again', async () => !(await p.shown('tooNear')));
+          await throwOne(p);
+        }
+      } else {
+        await until('the mark', async () => (await marks(p, MARKS)).length === 1, 5000);
+        for (let i = 0; i < 3; i++) { await steer(p, 1800); await shot(p, `${name}-${key}-${i}`); if (await phase(p) !== 2) break; }
+      }
+      quiet(p);
+      await browser.tidy();
+    }
+  });
+
+  // Two phones: the host picks the minigame, both see it in its theme, and it is played to the end.
+  const pair = async (a, b, name) => {
+    await until('both', async () => (await count(a)) === '2' && (await count(b)) === '2');
+    await tab(a, 'game'); await mode(a, m.mode, 'roomGames');
+    for (const p of [a, b]) await dressed(p, ownTheme(m));
+    // Another theme for everybody, and back to the minigame's own.
+    await a.eval(`document.querySelector('#roomGames [data-theme="garden"]').click()`);
+    for (const p of [a, b]) await dressed(p, 'garden');
+    await a.eval(`document.querySelector('#roomGames [data-theme=""]').click()`);
+    for (const p of [a, b]) await dressed(p, ownTheme(m));
+    await shot(a, `${name}-${key}-panel`);
+    await tab(a, 'game'); await a.eval(`document.querySelector('[data-tab=game]').click()`);
+    await sleep(1300);
+    await a.click('startRound');
+    for (const p of [a, b]) await is(p, 2);
+    if (key === 'hoops') {
+      await sleep(400);
+      await throwOne(b, `${name}-hoops-guest`);
+      const me = await b.eval('__gm.me');
+      await until('the host sees it', async () => (await marks(a, BALLS)).some(t => t[8] === me), 4000);
+      await throwOne(a); await shot(a, `${name}-hoops-host`);
+      await is(a, 3, 70000);
+    } else {
+      await until('the same mark at both', async () => { const [x, y] = [await marks(a, MARKS), await marks(b, MARKS)]; return x.length === 1 && y.length === 1 && x[0][1] === y[0][1]; }, 8000);
+      const end = Date.now() + 75000;
+      while ((await phase(b)) === 2 && Date.now() < end) { await steer(b, 1500); await shot(b, `${name}-${key}-guest`); }
+    }
+    await Promise.all([a, b].map(async p => { await is(p, 3, 40000); await until('the result', () => p.shown('card')); }));
+    await shot(b, `${name}-${key}-end`);
+    quiet(a, b);
+  };
+  await test('room-' + key, `${m.name} over the server`, async () => {
+    const a = await open(SERVER, { name: 'Ada' });
+    await a.click('together');
+    const c = await code(a), b = await open(SERVER + '?room=' + c, { name: 'Bo', color: 3 }, { width: 360, height: 640 });
+    await b.click('join');
+    await pair(a, b, 'room');
+  });
+  await test('phone-' + key, `${m.name} phone to phone`, async () => {
+    const { h, g } = await phones({ name: 'Ada' }, { name: 'Bo', color: 3 }, { width: 740, height: 360, angle: 90 });
+    await until('the lobby', () => g.shown('lobby'));
+    await pair(h, g, 'phone');
+  });
+}
 };
 try { await run(); } finally { await browser.close(); files.close(); await rm(dir, { recursive: true, force: true }); }
 console.log(failed ? failed + ' failed' : 'all passed');

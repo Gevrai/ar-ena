@@ -52,6 +52,7 @@
 
 <div id="ar" hidden>
   <div id="game" hidden>
+    <div id="tooNear" role="status" hidden><b>Too close to throw. Step back.</b></div>
     <div id="pad" class="off">
       <div id="stick"><i></i></div>
       <div id="dashButton"><span>Dash</span></div>
@@ -86,9 +87,9 @@
         <div data-sheet="skin"><div id="colors" class="cells" role="group" aria-label="Colour"></div><div id="patterns" class="cells" role="group" aria-label="Pattern"></div></div>
         <div data-sheet="game">
           <div id="roomGames"></div>
-          <div class="row"><button id="roomFewer" aria-label="Fewer bots">−</button><span id="roomBots"></span><button id="roomMore" aria-label="More bots">+</button></div>
+          <div class="pairs"><div class="row"><button id="roomFewer" aria-label="Fewer bots">−</button><span id="roomBots"></span><button id="roomMore" aria-label="More bots">+</button></div>
           <div class="row" id="roomLevels" role="group" aria-label="How good the bots are"><button></button><button></button><button></button></div>
-          <div class="row" id="livesRow"><button id="livesFewer" aria-label="Fewer lives">−</button><span id="roomLives"></span><button id="livesMore" aria-label="More lives">+</button></div>
+          <div class="row" id="livesRow"><button id="livesFewer" aria-label="Fewer lives">−</button><span id="roomLives"></span><button id="livesMore" aria-label="More lives">+</button></div></div>
         </div>
         <div data-sheet="arena" id="roomSizes"></div>
       </div>

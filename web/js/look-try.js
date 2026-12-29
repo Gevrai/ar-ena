@@ -65,6 +65,8 @@ const things = t => {
   return wide ? list.length : 0;
 };
 
+const phones = new Float32Array(SLOTS * 6);
+phones.set([0.5, 0.8, -1.6, 0, -0.4, 0.9], 3 * 6);
 const draw = (now, t) => {
   const w = innerWidth, h = innerHeight, dpr = +(args.get('dpr') || Math.min(2, devicePixelRatio || 1));
   if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
@@ -77,7 +79,7 @@ const draw = (now, t) => {
   if (theme) look.theme(theme);
   if (level) { look.level = +level; look.fixed = true; } else if (!args.get('level')) look.fixed = false;
   look.arena(long, value('corner'));
-  look.draw(proj, view, value('strength'), half, g, 0, now, args.has('aim') ? [0.6, -0.8] : null, { things: box, n: things(t), walls: value('walls'), dark: value('dark'), phones: args.has('phones') ? [{ slot: 3, x: 0.5, y: 0.8, z: -1.6, ax: 0, ay: -0.4, az: 0.9 }] : null });
+  look.draw(proj, view, value('strength'), half, g, 0, now, args.has('aim') ? [0.6, -0.8] : null, { things: box, n: things(t), walls: value('walls'), dark: value('dark'), phones: args.has('phones') ? phones : null, hand: args.has('hand') ? { charge: +args.get('hand') } : null });
   document.body.classList.toggle('dark', value('dark') > 0.5); document.body.classList.toggle('white', ['wood', 'garden'].includes(theme));
 };
 

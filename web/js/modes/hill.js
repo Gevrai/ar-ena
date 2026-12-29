@@ -17,7 +17,7 @@ export const hill = {
   marks(scene, mark) {
     for (const t of scene.things) {
       if (t.state !== NEXT || t.owner !== NOBODY) continue;
-      mark(t.x, 0.009, t.z, t.hx * 1.18, [1, 0.85, 0.3], 1, 0.6, 2, 1 - t.progress);
+      mark(t.x, 0.009, t.z, t.hx * 1.18, [1, 0.85, 0.3], 1, 2, 1 - t.progress);
     }
   },
 };

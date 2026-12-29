@@ -63,18 +63,24 @@ vec3 spill(vec2 p) { return vec3(0.); }
 - Balls, names, ring and arrow are drawn the same in all themes; a theme gives only `mirror` and `bounce`.
 
 ## How the game uses it
-`Look` stands in for `Arena` (`arena.js`), with the same `look`, `event`, `clear`, `pictures` and `draw`:
+`web/js/look.js` draws the whole game; `play.js` is the only one to use it, and `web/look.html` for trying:
 
 ```js
 const look = new Look(gl, { theme: 'wood' });   // level: 0 to 2 to begin with; fixed: true keeps it
-look.theme('ice');                              // built beside the running game, shown when it is ready
-look.arena(3, 0.1);                             // the shape at the start of a round; without it, it is read from the view
-look.draw(proj, view, strength, metres, g, me, now, aim, { things, n, walls, dark });
+look.theme('ice', 'wood');                      // the first of these that there is, or neon; built beside, shown when it is ready
+look.look(slot, name, color, pattern); look.event(e, now); look.leave(now, ms, draw); look.clear();
+look.draw(proj, view, strength, metres, g, me, now, aim, { things, n, walls, dark, scores, phones, page, hand, port });
 ```
 
+- The arguments are explained at `draw`, the modules of minigames in `web/js/modes/list.js`, the marks they may draw in
+  `docs/plan.md`, "The drawing". `look.tall` is the platform's height above the table, different in each theme;
+  `look.clearance` how far this phone is outside the throwing line; `look.onshow` hears which theme is seen now.
+- Until `look.ready`, some frames, only balls and marks are drawn.
+- The page's buttons get their colours from `main` and `glow` of the theme (`web/js/dress.js`), made dark or light enough to be
+  read. A theme does nothing for that.
 - `things`: what `gm_things` wrote, `n` of them, 12 values each, up to 48. `walls`: true when the lobby's wall shall stay in a
   round; where the core puts boards (6), these alone are drawn, at any time. `dark`: 0 in a bright room, 1 in a dark one, from the
-  camera's brightness. `phones`: `[{ slot, x, y, z, ax, ay, az }]`, the other players' phones to be shown.
+  camera's brightness. `phones`: as `gm_phones` gives them.
 - It draws into the bound framebuffer and viewport and restores both, so WebXR works as before. `themes()` gives the list
   for a menu.
 - **Kinds** (`KINDS`, `LOOKS` in `look.js`) are the core's: 1 hill, 2 loose ball (its owner's skin, rolls by its movement; ivory
@@ -83,24 +89,8 @@ look.draw(proj, view, strength, metres, g, me, now, aim, { things, n, walls, dar
   A mark's look is its state: 0 a coin, 1 bomb, 2 crown, 3 "it", 4 zombie; on its owner's nearest ball, or lying at its place.
   Unknown kinds get a plain block, unknown looks a coin. In Blood a mark's number is 64 + its state, the hill's next place is 80.
 - **Levels**: 0 without a shadow map, 1 with one, 2 with a larger one and the mirror. It goes down when pictures take over
-  38 ms, and up only in the lobby.
+  38 ms, and up only in the lobby. A change that didn't help is taken back and not tried again.
 - Models and surfaces are made in a worker, the shaders beside the game where the browser can.
-
-## To do for whoever puts it in place of `Arena`
-1. `play.js`: `new Look(gl, { theme })`; `look`, `event`, `clear`, `pictures`, `calls`, `triangles`, `high`, `radius` stay as they are.
-2. The page branch (49272c9) calls `draw(f, metres, scene)`; here it is `draw(f.projection, f.view, f.strength, metres, g, me, now,
-   aim, { things, n, walls, dark, phones })`. Its `g` holds the things behind the balls: pass that part and their number.
-3. `arena.wear(key)` becomes `look.theme(about.theme)`. An unknown key gives the first theme.
-4. That branch changed `Labels` (`begin`, `add`, a shorter `draw`): change the one call at the end of `Look.draw`, and give names
-   and badges there. Names of phones are drawn only by the new `Labels`. Its `event` gets the colours as a third value: here
-   they come from `look()`, so call that for every slot that changes, before the event.
-5. `page.marks(scene, mark)` of a minigame's module: call it at the end of `Look.fill`; `mark` here is
-   `(x, y, z, size, colour, alpha, kind, param)`, without `dim`.
-6. Call `look.arena(long, corner)` when the host changes the shape (or joins during a shrunken round).
-7. `HIGH` (0.1) becomes `look.tall`, different in each theme: the phone's place in the arena, `game.mjs` and `run.mjs` use it.
-8. Until `look.ready`, some frames, only balls and marks are drawn. Tests that count calls or look for cyan at the rim must wait
-   for it, and use `theme: 'neon', level: 1, fixed: true`.
-9. Call `look.close()` when the page is left. The service worker's list is filled when publishing.
 
 ## Between Blood and WebGL
 `lk_build_in(theme, long, corner, detail, room)` and `lk_thing(theme, kind, detail)` give a handle, 0 for junk; `lk_build` is
