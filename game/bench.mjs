@@ -32,11 +32,11 @@ const events = (h) => {
   const v = seen.view
   return Array.from({ length: n }, (_, i) => v.slice(i * 8, i * 8 + 8))
 }
-function open(seed, bots, level = 3) {
+function open(seed, bots, level = 3, start = true) {
   const h = x.gm_open(seed)
   for (const [what, value] of tunes) if (!x.gm_tune(h, what, value)) throw new Error(`tune ${what}`)
   for (let i = 0; i < bots; i++) x.gm_join(h, level)
-  if (bots > 1 && !x.gm_start(h)) throw new Error('no start')
+  if (start && bots > 1 && !x.gm_start(h)) throw new Error('no start')
   return h
 }
 
@@ -62,12 +62,12 @@ function round(seed, bots, each, level = 3) {
 }
 
 function timing() {
-  for (const n of [2, 8, 16]) {
+  for (const [n, lobby] of [[2], [8], [16], [16, true]]) {
     // Long shrinking and many lives keep everybody rolling.
     const ms = []
     let steps = 0
     for (let seed = 1; steps < 60000; seed++) {
-      const h = open(seed, n)
+      const h = open(seed, n, 3, !lobby)
       x.gm_tune(h, 14, 600)
       x.gm_step(h, 200)
       for (let k = 0; k < 20; k++) {
@@ -78,12 +78,12 @@ function timing() {
       }
       x.gm_close(h)
     }
-    const h = open(1, n)
+    const h = open(1, n, 3, !lobby)
     x.gm_step(h, 300)
     const size = x.gm_save(h, saved.at, saved.n)
     x.gm_close(h)
     const us = (q) => (quantile(ms, q) * 1000).toFixed(1)
-    console.log(`${n} balls: ${us(0.5)} µs a step, 95% ${us(0.95)} µs; saved state ${size} bytes`)
+    console.log(`${n} balls${lobby ? ' in the lobby' : ''}: ${us(0.5)} µs a step, 95% ${us(0.95)} µs; saved state ${size} bytes`)
   }
 }
 
@@ -190,11 +190,12 @@ function fuzz(seconds) {
     const what = rnd(100)
     if (what < 8) x.gm_join(h, rnd(9) ? rnd(4) : rnd(2 ** 32))
     else if (what < 11) x.gm_leave(h, rnd(3) ? rnd(16) : rnd(2 ** 32))
-    else if (what < 15) x.gm_start(h)
+    else if (what < 14) x.gm_start(h)
+    else if (what < 15) x.gm_lobby(h)
     else if (what < 45) x.gm_input(h, rnd(20), number(), number(), rnd(4))
     else if (what < 75) x.gm_step(h, rnd(60) ? rnd(200) : rnd(2 ** 32))
     else if (what < 80) x.gm_events(h, seen.at, rnd(2) ? seen.n : rnd(20))
-    else if (what < 83) x.gm_tune(h, rnd(20), rnd(2) ? number() * 5 : number())
+    else if (what < 83) x.gm_tune(h, rnd(25), rnd(2) ? number() * 5 : number())
     else if (what < 98) {
       // A state with a few bytes changed goes into another game.
       const n = x.gm_save(h, saved.at, saved.n)
@@ -212,6 +213,9 @@ function fuzz(seconds) {
         if (v[s] && v[s + 3] === 1 && Math.hypot(v[s + 4], v[s + 6]) < v[4] - 0.01 && v[s + 5] < 0) {
           throw new Error(`slot ${s / 16 - 1} is below the platform`)
         }
+        if (v[1] === 0 && (v[s + 3] === 2 || Math.hypot(v[s + 4], v[s + 6]) > 1.001)) {
+          throw new Error(`slot ${s / 16 - 1} got out of the lobby`)
+        }
       }
     }
   }
@@ -222,13 +226,13 @@ function fuzz(seconds) {
 // The same play as in core/same_tests.blood, whose numbers come from the native build.
 function same() {
   const text = readFileSync(new URL('core/same_tests.blood', here), 'utf8')
-  const want = [...text.matchAll(/Same \{ seed: (\d+), people: (\d+), bots: (\d+), sum: (\d+) \}/g)].map((m) => m.slice(1).map(Number))
+  const want = [...text.matchAll(/Same \{ seed: (\d+), people: (\d+), bots: (\d+), sum: (\d+), round: (\d+) \}/g)].map((m) => m.slice(1).map(Number))
   if (!want.length) throw new Error('no numbers in same_tests.blood')
-  for (const [seed, people, bots, sum] of want) {
+  for (const [seed, people, bots, sum, round] of want) {
     const h = x.gm_open(seed)
     for (let i = 0; i < people + bots; i++) x.gm_join(h, i < people ? 0 : 1 + i % 3)
     x.gm_start(h)
-    let c = seed, hash = 2166136261
+    let c = seed, hash = 2166136261, first = hash, open = true
     for (let k = 0; k < 4000; k++) {
       c = (Math.imul(c, 1664525) + 1013904223) >>> 0
       if (people) x.gm_input(h, k % people, ((c >>> 8) % 255 - 127) / 127, ((c >>> 16) % 255 - 127) / 127, c >>> 30)
@@ -236,11 +240,15 @@ function same() {
       x.gm_step(h, 1)
       const n = x.gm_save(h, saved.at, saved.n)
       const v = saved.view
-      for (let i = 0; i < n; i++) hash = Math.imul(hash ^ v[i], 16777619) >>> 0
+      for (let i = 0; i < n; i++) {
+        hash = Math.imul(hash ^ v[i], 16777619) >>> 0
+        if (open && i) first = Math.imul(first ^ v[i], 16777619) >>> 0
+      }
+      if (v[1] === 3) open = false
     }
     x.gm_close(h)
-    console.log(`native and wasm, seed ${seed}, ${people} people and ${bots} bots: ${hash === sum ? 'same' : `DIFFERENT, wasm ${hash}`}`)
-    if (hash !== sum) process.exitCode = 1
+    console.log(`native and wasm, seed ${seed}, ${people} people and ${bots} bots: ${hash === sum && first === round ? 'same' : `DIFFERENT, wasm ${hash}, round ${first}`}`)
+    if (hash !== sum || first !== round) process.exitCode = 1
   }
 }
 

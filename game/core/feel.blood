@@ -43,10 +43,12 @@ pub const AIR_CONTROL: u64 = 19
 pub const JUMP_REST: u64 = 20
 /// How heavy a protected ball is for a ball that pushes it.
 pub const HEAVY: u64 = 21
+/// Share of the speed that comes back from the wall around the lobby.
+pub const WALL_BOUNCE: u64 = 22
 
-pub const TUNABLES: u64 = 22
+pub const TUNABLES: u64 = 23
 
-pub const TABLE: [Tunable; 22] = [
+pub const TABLE: [Tunable; 23] = [
     Tunable { start: 2.8, least: 0.1, most: 20.0 },
     Tunable { start: 2.4, least: 0.0, most: 20.0 },
     Tunable { start: 2.0, least: 1.0, most: 5.0 },
@@ -69,6 +71,7 @@ pub const TABLE: [Tunable; 22] = [
     Tunable { start: 0.25, least: 0.0, most: 1.0 },
     Tunable { start: 0.15, least: 0.02, most: 1.0 },
     Tunable { start: 6.0, least: 1.0, most: 50.0 },
+    Tunable { start: 0.5, least: 0.0, most: 1.0 },
 ]
 
 pub fn is_allowed(what: u64, value: f32) -> bool {

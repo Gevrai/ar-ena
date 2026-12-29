@@ -41,6 +41,8 @@ pub struct Ball {
     /// In the air after a jump or on the way back; steps until the next jump.
     pub flying: bool = false
     pub tired: u32 = 0
+    /// On the way down from the sky into the lobby: the player can't steer yet.
+    pub dropping: bool = false
     /// Steps left of the dash, and until the next one.
     pub dash: u32 = 0
     pub rest: u32 = 0
@@ -147,6 +149,10 @@ pub fn Ball.move_on(mut b: Ball, feel: [f32], touching: bool, dt: f32, radius: f
         push *= feel[AIR_CONTROL]
         fade *= feel[AIR_CONTROL] * length(b.sx, b.sz)
     }
+    if b.dropping {
+        push = 0.0
+        fade = 0.0
+    }
     if b.dash == 0 && !(b.state is .Falling) {
         let keep = 1.0 / (1.0 + fade)
         b.vx = (b.vx + b.sx * push) * keep
@@ -180,6 +186,22 @@ fn Ball.roll(mut b: Ball, ax: f32, az: f32) {
 
 /// Slower contacts don't bounce, so that balls leaning on each other lie still.
 const SOFT: f32 = 0.12
+
+/// Keeps the ball's centre within `reach` of the middle, at every height. A bounce ends a dash.
+pub fn Ball.fence(mut b: Ball, reach: f32, bounce: f32) {
+    let far = length(b.x, b.z)
+    if far <= reach { return }
+    let ux = b.x / far
+    let uz = b.z / far
+    b.x = ux * reach
+    b.z = uz * reach
+    let out = b.vx * ux + b.vz * uz
+    if out <= 0.0 { return }
+    let back = if out > SOFT { bounce } else { 0.0 }
+    b.vx -= ux * out * (1.0 + back)
+    b.vz -= uz * out * (1.0 + back)
+    if out > SOFT { b.dash = 0 }
+}
 
 /// What a hit did: closing speed, and the share of it that the first ball brought.
 @derive(Copy)

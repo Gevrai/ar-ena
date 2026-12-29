@@ -74,18 +74,22 @@ phone and server run the same code. Built to `web/wasm/game.wasm` (no imports, n
   short wait with brief protection. The last with lives wins; then a new round can start.
 - **Moves**: rolling in the direction of the joystick, a short dash with a cooldown, and a jump over others. The push
   grows with the angle against the present movement: 1 at 0 degrees, 1.5 at 90, 2 at 180.
+- **Lobby**: a wall on the rim, and new balls drop in from the sky. The wall exists in phase 0 only; the page draws it.
 - **Coming back**: protected for a short time, which means solid and heavy: hard to push, pushing others as usual.
 
 ### Exports (`u64` handles; bad input returns 0 and never traps)
 - `gm_open(seed: u32) -> u64`, `gm_close(h)`
 - `gm_join(h, bot: u32) -> u32` (0 person, bots 1 easy, 2 medium, 3 hard): slot + 1, or 0 when full. `gm_leave(h, slot: u32)`.
 - `gm_start(h) -> u32`: countdown, then play. Joining during a round means watching until the next one.
+- `gm_lobby(h) -> u32`: from phase 3 back to the lobby, where everybody drops in again; 1 if done. After 5 s in phase 3
+  it happens by itself.
 - `gm_input(h, slot: u32, x: f32, z: f32, buttons: u32)`: wanted direction in table axes, length up to 1; bit 0 dash,
   bit 1 jump (both act on the press; ignored during the countdown). Kept until the next call.
 - `gm_step(h, steps: u32) -> u32`: moves on and returns the tick.
 - `gm_view(h, mut out: [f32]) -> u32`: what to draw; returns the number of values, 0 when `out` is too small.
   16 for the game: 0 tick, 1 phase (0 lobby, 1 countdown, 2 play, 3 over), 2 seconds left in the phase, 3 winner's
-  slot or -1, 4 arena radius, 5 ball radius, 6 number of slots that follow, 7-15 reserved. Then 16 for each of the 16
+  slot or -1, 4 arena radius, 5 ball radius, 6 number of slots that follow, 7 the slots still dropping into the lobby (bit n for slot n; not
+  steerable yet), 8-15 reserved. Then 16 for each of the 16
   slots: 0 used, 1 bot, 2 lives, 3 state (0 out, 1 playing, 2 falling, 3 waiting, 4 protected), 4-6 position,
   7-9 velocity, 10-13 rotation as a quaternion x y z w, 14 dash ready 0 to 1, 15 seconds left in the state.
 - `gm_events(h, mut out: [f32]) -> u32`: events since the last call, 8 values each: kind (1 hit, 2 dash, 3 fall, 4 back,
@@ -113,7 +117,7 @@ Moto, camera mode, landscape, 640x360, measured from the user's recordings (kept
 One side holds the true game: the dedicated server, or later the host's phone. It runs the core at 60 steps a second.
 Everybody sends inputs and gets states; each phone also runs the core to show its own ball without delay.
 
-**Lobby in the core** (to come): in phase 0 walls stand at the rim, nobody can fall, and a new ball drops in from above.
+**Lobby in the core**: in phase 0 a wall stands at the rim, nobody can fall, and a new ball drops in from above.
 At the start the walls sink and the balls go to their starting places. Names, skins, sizes and host aren't part of the
 core; they are the room's.
 

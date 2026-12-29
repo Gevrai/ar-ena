@@ -1,17 +1,25 @@
 # game
 
 Rules and physics of the ball sumo, in Blood. `core/` is the library (`game.Game`: `new`, `join`, `leave`, `start`,
-`input`, `step`, `view`, `take_events`, `save`, `load`, `tune`); a native program uses it with `Dep { name: "game" }`
+`lobby`, `input`, `step`, `view`, `take_events`, `save`, `load`, `tune`); a native program uses it with `Dep { name: "game" }`
 from the same workspace. `wasm/` holds the exports that `docs/plan.md` describes.
 
 - `./build.sh` writes `web/wasm/game.wasm`; `blood test` runs the tests.
 - `node bench.mjs` measures speed, rounds between bots and a fuzz; `--tune 0=3.5,3=2.6` tries other numbers;
   `--svg file.svg` draws the paths of a round.
 - After a wanted change of the rules or numbers, `core/same_tests.blood` needs new checksums: `bench.mjs` prints them.
+  `round` there covers the first round alone, without the version byte: it stays when only the lobby changes.
 
 ## What the contract leaves open
-- **Lobby**: everybody rolls freely; falling costs no life. Bots stand still. `gm_start` needs two balls.
-- **Countdown**: nobody moves. **Over**: 5 s of free rolling, then the lobby again; `gm_start` works in both.
+- **Lobby**: a wall on the rim, at every height, keeps the balls in; a hard touch ends a dash. It gives no event. States
+  are only playing, or waiting while no place is free. Everybody shows the full number of lives. `gm_start` needs two.
+- **Dropping in**: 2.5 above a free place, 0.8 s to the platform, one small bounce, 1.2 s in all. Both contacts are landing
+  events, the first with strength 1. Until the second the state is playing, the slot's bit in value 7 of `gm_view` is
+  set, and joystick and buttons do nothing. After a round the slots drop one shortly after the other.
+- **Lobby bots** stroll at a fifth of the top speed, jump and dash 2 to 3 times a minute each, and give way to people.
+  Their whims don't use the game's random numbers, so they don't change the next round.
+- **Countdown**: nobody moves. **Over**: 5 s of free rolling without the wall, then the lobby by itself, or at
+  once with `gm_lobby`; `gm_start` goes straight to the next round. All three take in who watched.
 - **Last ones fall in the same step**: nobody wins, winner -1.
 - **Fall and hit events**: `other` of a fall is who hit the ball in the last 1.5 s, or -1. `slot` of a hit brought
   more of the speed. At most 128 events wait; older ones are dropped.
@@ -58,3 +66,4 @@ Lengths in starting radii of the arena, times in seconds.
 | 19 | AIR_CONTROL | 0.25 | 0.0 to 1.0 | share of the joystick's push in the air |
 | 20 | JUMP_REST | 0.15 | 0.02 to 1.0 | from landing to the next jump |
 | 21 | HEAVY | 6.0 | 1.0 to 50.0 | weight of a protected ball for who pushes it |
+| 22 | WALL_BOUNCE | 0.5 | 0.0 to 1.0 | share of the speed that comes back from the lobby's wall |

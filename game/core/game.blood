@@ -140,12 +140,7 @@ pub fn Game.join(mut g: Game, level: u32) -> Option<u32> {
         let b = Ball { used: true, level: if level <= 3 { level } else { 1 }, nature }
         if g.phase is .Lobby {
             g.seats = g.count() + 1
-            let free = g.enter(mut b)
-            if free {
-                b.y = near(g.radius(), PLACE_GRID)
-                b.flying = false
-            }
-            b.state = if free { .Playing } else { .Waiting }
+            g.drop_in(mut b, 0.0)
         }
         g.balls[i] = b
         return .Some(i.to_u32())
@@ -190,12 +185,58 @@ pub fn Game.start(mut g: Game) -> bool {
     true
 }
 
-/// After a round everybody rolls freely; falling costs nothing.
+/// After a round, back to the lobby with everybody present, without waiting for it. False in every other phase.
+pub fn Game.lobby(mut g: Game) -> bool {
+    if !(g.phase is .Over) { return false }
+    g.to_lobby()
+    true
+}
+
+/// Everybody drops in again, one shortly after the other.
 fn Game.to_lobby(mut g: Game) {
     g.phase = .Lobby
     g.left = 0
-    g.line_up()
+    g.seats = g.count()
+    g.played = 0
+    g.winner = NOBODY
+    // Nobody is in the way of the others' places.
+    for i in 0..SLOTS {
+        if g.balls[i].used { g.balls[i].state = .Waiting }
+    }
+    let later: f32 = 0.0
+    for i in 0..SLOTS {
+        let b = g.balls[i]
+        if !b.used { continue }
+        let fresh = Ball { used: true, level: b.level, nature: b.nature }
+        if b.level == 0 {
+            fresh.sx = b.sx
+            fresh.sz = b.sz
+            fresh.held = b.held
+        }
+        g.drop_in(mut fresh, later)
+        g.balls[i] = fresh
+        later += 0.07
+    }
 }
+
+/// A ball in the lobby starts this high above its place in the sky.
+const SKY: f32 = 2.5
+
+/// Puts a ball into the sky over a free place of the lobby, `higher` than usual. Without a free place it waits for one.
+fn Game.drop_in(mut g: Game, mut b: Ball, higher: f32) {
+    b.lives = g.feel[LIVES].to_u32()
+    b.left = 0
+    if g.enter(mut b) {
+        b.state = .Playing
+        b.dropping = true
+        b.y = near(g.radius() + SKY + higher, PLACE_GRID)
+    } else {
+        b.state = .Waiting
+    }
+}
+
+/// How far from the middle a ball's centre gets in the lobby, where a wall stands on the rim.
+fn Game.reach(g: Game) -> f32 { g.arena() - g.radius() - 0.0005 }
 
 /// Everybody on a ring, at even distances, in random order.
 fn Game.line_up(mut g: Game) {
@@ -220,13 +261,15 @@ fn Game.line_up(mut g: Game) {
         if !b.used { continue }
         let angle = (first + order[k].to_f32() / n.to_f32()) * std.f32.TAU
         k += 1
+        // A bot forgets where it rolled in the lobby. A person's button that stays down is no new press.
+        let person = b.level == 0
         g.balls[i] = Ball {
             used: true,
             level: b.level,
             nature: b.nature,
-            sx: b.sx,
-            sz: b.sz,
-            held: b.held,
+            sx: if person { b.sx } else { 0.0 },
+            sz: if person { b.sz } else { 0.0 },
+            held: if person { b.held } else { 0 },
             state: .Playing,
             lives: g.feel[LIVES].to_u32(),
             x: near(std.f32.cos(angle) * ring, PLACE_GRID),
@@ -260,6 +303,12 @@ pub fn Game.input(mut g: Game, slot: u32, x: f32, z: f32, buttons: u32) {
 pub fn Game.tune(mut g: Game, what: u32, value: f32) -> bool {
     if !is_allowed(what.to_u64(), value) { return false }
     g.feel[what.to_u64()] = value
+    if what.to_u64() == LIVES && g.phase is .Lobby {
+        // The labels in the lobby show what everybody will start with.
+        for i in 0..SLOTS {
+            if g.balls[i].used { g.balls[i].lives = value.to_u32() }
+        }
+    }
     true
 }
 
@@ -323,7 +372,9 @@ fn Game.wait(mut g: Game, i: u64) {
             b.left = if b.state is .Waiting { ticks(g.feel[WAIT]) } else { 0 }
         }
         .Waiting => if b.left == 0 {
-            if g.enter(mut b) {
+            if g.phase is .Lobby {
+                g.drop_in(mut b, 0.0)
+            } else if g.enter(mut b) {
                 b.state = .Protected
                 b.left = ticks(g.feel[PROTECT])
                 g.balls[i] = b
@@ -394,6 +445,7 @@ fn Game.enter(mut g: Game, mut b: Ball) -> bool {
         // The middle, then two rings of twelve; one near the edge only when nothing else is free.
         if k == 25 && found { break }
         let ring: f32 = if k == 0 { 0.0 } else if k <= 12 { 0.35 } else if k <= 24 { 0.62 } else { 0.88 }
+        if g.phase is .Lobby { ring = ring.min(g.reach()) }
         let angle = (turn + k.to_f32() / 12.0) * std.f32.TAU
         let x = std.f32.cos(angle) * ring * arena
         let z = std.f32.sin(angle) * ring * arena
@@ -427,6 +479,9 @@ fn Game.enter(mut g: Game, mut b: Ball) -> bool {
 const HIT_LEAST: f32 = 0.2
 const HIT_MOST: f32 = 2.5
 const LAND_MOST: f32 = 3.0
+/// From the sky a ball bounces once: this share of its speed comes back, if it falls faster than this.
+const DROP_BOUNCE: f32 = 0.25
+const DROP_HARD: f32 = 2.0
 /// For this many steps a fall counts as the work of who hit last.
 const BLAME: u32 = 90
 
@@ -450,14 +505,23 @@ fn Game.travel(mut g: Game, radius: f32, arena: f32) {
                 }
             }
         }
+        // Last, so that no crowd pushes anybody through the wall.
+        if g.phase is .Lobby {
+            for i in 0..SLOTS {
+                if g.balls[i].is_solid() { g.balls[i].fence(g.reach(), g.feel[WALL_BOUNCE]) }
+            }
+        }
     }
     for i in 0..SLOTS {
         let b = g.balls[i]
         if b.used && !(b.state is .Out | .Waiting) {
             let fall = -b.vy
             let lands = b.stand(radius, arena) && b.flying && fall >= 0.0 && !(b.state is .Falling)
-            if lands {
+            if lands && b.dropping && fall > DROP_HARD {
+                b.vy = fall * DROP_BOUNCE
+            } else if lands {
                 b.flying = false
+                b.dropping = false
                 b.tired = ticks(g.feel[JUMP_REST])
             }
             g.balls[i] = b
