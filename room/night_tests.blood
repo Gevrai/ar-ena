@@ -1,0 +1,288 @@
+namespace room
+
+// Game night and teams, through the same messages the phones send.
+
+priv fn no_table() -> NightList { NightList { on: false, stage: "none", at: 99, wait: 99, random: false, list: [], table: [] } }
+
+/// What `peer` was last told about the night.
+priv fn night_of(t: Table, peer: u32) -> NightList { std.json.decode<NightList>(told(t, peer, NIGHT)) ?? no_table() }
+
+priv fn wish(mut t: Table, text: str, peer: u32 = 1) {
+    say(mut t, peer, WISH, text)
+    run(mut t, 3)
+}
+
+/// Lets time go by until the night is at a stage, and fails when it takes more than `most` steps. Returns how many.
+priv fn until(mut t: Table, stage: Stage, most: u32 = 40000) -> u32 {
+    let steps: u32 = 0
+    while t.hub.rooms[0].night.stage != stage {
+        assert steps < most
+        assert t.hub.step(STEP_MS) == 1
+        collect(mut t)
+        t.sent.retain { o => o.data.len() > 0 && o.data[0] != STATE && o.data[0] != EVENTS }
+        steps += 1
+    }
+    run(mut t, 3)
+    steps
+}
+
+priv fn mode_now(t: Table) -> u32 { mode_of(t.hub.rooms[0].game) }
+
+priv fn team_at(t: Table, slot: u64) -> u32 { team_of(t.hub.rooms[0].game, slot) }
+
+priv fn sum_of(table: Vec<Row>) -> u32 {
+    let n: u32 = 0
+    for r in table {
+        n += r.points
+    }
+    n
+}
+
+priv fn row_of(n: NightList, name: str) -> Row {
+    for r in n.table {
+        if r.name == name { return Row { slot: r.slot, name: r.name.clone(), color: r.color, bot: r.bot, points: r.points, wins: r.wins, last: r.last, place: r.place, here: r.here } }
+    }
+    Row { slot: -2, name: "", color: 0, bot: 0, points: 0, wins: 0, last: 0, place: 0, here: false }
+}
+
+/// A room with `n` people in the slots 0 to n - 1, a list of two, started, and its game already over in the
+/// room's eyes: the test sets the scores and lets the room count them.
+priv fn counted(n: u32, mode: u32, winner: u32, scores: Vec<u32>, out_at: Vec<u32>, teams: Vec<u32>) -> Vec<u32> {
+    let (t, _) = full_table(n)
+    wish(mut t, "{\"night\":[{\"mode\":${mode}},{\"mode\":0}]}")
+    for i in 0..teams.len() {
+        put_in_team(mut t.hub.rooms[0].game, i.to_u32(), teams[i])
+    }
+    wish(mut t, "{\"start\":true}")
+    assert t.hub.rooms[0].night.stage is .Playing && t.hub.rooms[0].night.began == n
+    for i in 0..scores.len() {
+        t.hub.rooms[0].game.balls[i].score = scores[i]
+    }
+    for i in 0..out_at.len() {
+        t.hub.rooms[0].night.out_at[i] = out_at[i]
+        t.hub.rooms[0].game.balls[i].lives = if out_at[i] == 0 { 1 } else { 0 }
+    }
+    t.hub.rooms[0].game.winner = winner
+    score_game(mut t.hub.rooms[0])
+    run(mut t, 3)
+    let list = night_of(t, 1)
+    let points: Vec<u32> = []
+    for i in 0..n {
+        points.push(row_of(list, if i == 0 { "Ann" } else { "P${i + 1}" }).last)
+    }
+    points
+}
+
+test "points by place: n for the first, one less for each who did better, equal places the same" {
+    // Hill: by score.
+    assert counted(4, 1, 0, [50, 30, 30, 0], [], []) == [4, 3, 3, 1]
+    // Nobody won: the first place stays empty.
+    assert counted(4, 1, 16, [30, 30, 10, 0], [], []) == [3, 3, 1, 0]
+    // The winner is first whatever the numbers say.
+    assert counted(3, 1, 2, [9, 5, 1], [], []) == [2, 1, 3]
+    // Sumo: by who went out later; who is still in when time is up is level with the others who are.
+    assert counted(4, 0, 2, [], [100, 300, 0, 300], []) == [1, 3, 4, 3]
+    assert counted(4, 0, 16, [], [0, 0, 50, 20], []) == [3, 3, 1, 0]
+    assert counted(2, 0, 16, [], [70, 70], []) == [1, 1]
+    // Petanque with two teams: all of a side get the side's points.
+    assert counted(4, 7, 0, [5, 0, 1, 1], [], [1, 2, 1, 2]) == [4, 2, 4, 2]
+}
+
+test "a night over all nine minigames with bots ends with a standing and a winner" {
+    let (t, _) = full_table(1)
+    wish(mut t, "{\"bots\":3,\"bot_level\":3,\"lives\":1}")
+    let list = "{\"night\":[{\"mode\":0},{\"mode\":1,\"option\":1},{\"mode\":2},{\"mode\":3},{\"mode\":4},{\"mode\":5},{\"mode\":6},{\"mode\":7},{\"mode\":8}]}"
+    wish(mut t, list)
+    let ready = night_of(t, 1)
+    assert ready.on && ready.stage == "ready" && ready.at == 0 && ready.list.len() == 9 && ready.table.is_empty()
+    wish(mut t, "{\"start\":true}")
+    let width = t.hub.rooms[0].width_cm
+    for at in 0u32..9 {
+        let now = night_of(t, 1)
+        assert now.stage == "play" && now.at == at && mode_now(t) == at
+        assert t.hub.rooms[0].length_cm == (width * about(at).long).round()
+        let before = sum_of(now.table)
+        // Two minigames are for two only: the host takes bots out before it and puts them back after.
+        if at == 7 { wish(mut t, "{\"bots\":1}") }
+        let _ = until(mut t, if at == 8 { Stage.Over } else { Stage.Pause })
+        let after = night_of(t, 1)
+        assert after.list[at.to_u64()].done == PLAYED
+        assert sum_of(after.table) > before
+        if at == 8 { break }
+        assert after.stage == "pause" && after.at == at + 1 && after.wait == 8
+        if at == 7 {
+            // The result is seen out, then the lobby shows the next minigame.
+            run(mut t, 320)
+            assert mode_now(t) == 8 && is_lobby(t.hub.rooms[0].game) && night_of(t, 1).wait == 3
+        }
+        let _ = until(mut t, .Playing, 500)
+    }
+    let end = night_of(t, 1)
+    assert end.stage == "over" && end.table.len() == 4 && end.table[0].place == 1
+    for k in 1u64..4 {
+        assert end.table[k - 1].points >= end.table[k].points
+    }
+    // The standing stays until the host does something, and a single game is then as ever.
+    run(mut t, 900)
+    assert night_of(t, 1).stage == "over"
+    wish(mut t, "{\"mode\":0,\"start\":true}")
+    assert !night_of(t, 1).on && is_playing(t.hub.rooms[0].game)
+}
+
+test "the next one starts by itself after 8 s, the host can start at once, skip and end" {
+    let (t, _) = full_table(2)
+    wish(mut t, "{\"night\":[{\"mode\":0},{\"mode\":1},{\"mode\":0},{\"mode\":2}],\"start\":true}")
+    assert night_of(t, 2).stage == "play"
+    // Who isn't the host has no say, and while it runs the list says what is played.
+    wish(mut t, "{\"skip\":0,\"night_end\":true,\"night_random\":3,\"start\":true}", 2)
+    wish(mut t, "{\"mode\":3,\"night_random\":3,\"night\":[{\"mode\":0},{\"mode\":0}],\"skip\":2}")
+    assert night_of(t, 2).at == 0 && night_of(t, 2).list.len() == 4 && mode_now(t) == 0
+    wish(mut t, "{\"skip\":0}")
+    wish(mut t, "{\"skip\":0}")
+    let skipped = night_of(t, 2)
+    assert skipped.stage == "pause" && skipped.at == 1 && skipped.list[0].done == SKIPPED && skipped.list[1].done == 0
+    assert until(mut t, .Playing, 200) <= 180 && mode_now(t) == 1 && sum_of(night_of(t, 2).table) == 0
+    wish(mut t, "{\"skip\":1}")
+    wish(mut t, "{\"start\":true}")
+    assert night_of(t, 2).stage == "play" && night_of(t, 2).at == 2 && mode_now(t) == 0
+    // Nothing was played yet, so ending leaves no standing.
+    wish(mut t, "{\"night_end\":true}")
+    assert !night_of(t, 2).on && is_lobby(t.hub.rooms[0].game)
+    wish(mut t, "{\"night\":[{\"mode\":0},{\"mode\":0},{\"mode\":0}],\"lives\":1,\"start\":true}")
+    let _ = until(mut t, .Pause)
+    wish(mut t, "{\"night_end\":true}")
+    let over = night_of(t, 2)
+    assert over.stage == "over" && over.table.len() == 2 && sum_of(over.table) > 0
+    wish(mut t, "{\"night_end\":true}")
+    assert !night_of(t, 2).on
+}
+
+test "late comers get nothing for what is over; who loses the connection keeps the points and the place" {
+    let (t, code) = full_table(2)
+    wish(mut t, "{\"night\":[{\"mode\":0},{\"mode\":0},{\"mode\":0}],\"lives\":1,\"start\":true}")
+    let mine = welcome_of(t, 2)
+    let _ = until(mut t, .Pause)
+    let had = row_of(night_of(t, 1), "P2")
+    assert had.points > 0 && had.here
+    join(mut t, 3, code, "Late")
+    run(mut t, 3)
+    assert night_of(t, 3).on && night_of(t, 3).table.len() == 2
+    t.hub.gone(2)
+    // Longer than a place is kept.
+    let _ = until(mut t, .Playing, 600)
+    run(mut t, 900)
+    let away = row_of(night_of(t, 1), "P2")
+    assert away.points >= had.points && away.slot == -1 && !away.here
+    assert t.hub.people() == 2
+    join(mut t, 4, code, "P2", 2, mine.token)
+    run(mut t, 3)
+    assert welcome_of(t, 4).token == mine.token
+    let back = row_of(night_of(t, 4), "P2")
+    assert back.points == away.points && back.here && back.slot >= 0
+    assert row_of(night_of(t, 4), "Late").points <= 2
+    assert night_of(t, 4).table.len() == 3
+    // Without a night an old token is no more worth than before.
+    wish(mut t, "{\"night_end\":true}")
+}
+
+test "chance draws minigames that fit, none twice while others are left" {
+    let (t, _) = full_table(2)
+    wish(mut t, "{\"night_random\":10}")
+    let l = night_of(t, 1)
+    assert l.random && l.list.len() == 10
+    // For two: all but zombies, which needs three.
+    let seen: Vec<u32> = []
+    for k in 0u64..8 {
+        assert !seen.contains(l.list[k].mode) && l.list[k].mode != 5
+        seen.push(l.list[k].mode)
+    }
+    assert l.list[8].mode != l.list[7].mode && l.list[9].mode != l.list[8].mode
+    // With more players goals doesn't fit any more: its place is drawn again.
+    wish(mut t, "{\"bots\":6,\"night_random\":9,\"start\":true}")
+    for _ in 0u32..9 {
+        let now = night_of(t, 1)
+        assert now.stage == "play" && mode_now(t) != 8
+        if now.at == 8 { break }
+        wish(mut t, "{\"skip\":${now.at}}")
+        wish(mut t, "{\"start\":true}")
+    }
+    wish(mut t, "{\"night_end\":true,\"bots\":0}")
+    // A list's minigame that doesn't fit is passed over; with none that fits nothing starts.
+    wish(mut t, "{\"night\":[{\"mode\":5},{\"mode\":5}],\"start\":true}")
+    assert night_of(t, 2).stage == "ready"
+    wish(mut t, "{\"night\":[{\"mode\":5},{\"mode\":0}],\"start\":true}")
+    let started = night_of(t, 2)
+    assert started.stage == "play" && started.at == 1 && started.list[0].done == SKIPPED
+}
+
+test "teams: picked, moved by the host, mixed; bots fill the smaller side; they last past other minigames" {
+    let (t, code) = full_table(4)
+    // Sumo has none.
+    wish(mut t, "{\"team\":1}", 2)
+    wish(mut t, "{\"mix\":true}")
+    assert team_at(t, 1) == 0 && team_at(t, 0) == 0
+    wish(mut t, "{\"mode\":7}")
+    wish(mut t, "{\"team\":1}", 2)
+    wish(mut t, "{\"team\":2,\"slot\":2}")
+    assert team_at(t, 1) == 1 && team_at(t, 2) == 2
+    // Only the host moves others, and only people.
+    wish(mut t, "{\"team\":2,\"slot\":1}", 3)
+    wish(mut t, "{\"team\":2,\"slot\":15}")
+    wish(mut t, "{\"team\":2,\"slot\":99}")
+    wish(mut t, "{\"team\":7}")
+    assert team_at(t, 1) == 1 && team_at(t, 15) == 0 && team_at(t, 0) == 0
+    wish(mut t, "{\"mix\":true}")
+    let ones = [i for i in 0u64..4 if team_at(t, i) == 1]
+    assert ones.len() == 2 && [i for i in 0u64..4 if team_at(t, i) == 2].len() == 2
+    // Somebody leaves; a bot takes the smaller side.
+    t.hub.gone(4)
+    run(mut t, 1210)
+    wish(mut t, "{\"bots\":1}")
+    run(mut t, 3)
+    let l = list_of(mut t, 1)
+    assert l.players.len() == 4
+    let count = [0u32, 0, 0]
+    for p in l.players {
+        count[p.team.to_u64()] += 1
+    }
+    assert count[1] == 2 && count[2] == 2
+    // A newcomer takes a bot's room and a side.
+    join(mut t, 5, code, "New")
+    run(mut t, 6)
+    for p in list_of(mut t, 1).players {
+        assert p.team == 1 || p.team == 2
+    }
+    // Another minigame leaves them lying, and coming back finds them.
+    let before = [team_at(t, 0), team_at(t, 1), team_at(t, 2)]
+    wish(mut t, "{\"mode\":0}")
+    wish(mut t, "{\"mode\":7}")
+    assert [team_at(t, 0), team_at(t, 1), team_at(t, 2)] == before
+}
+
+test "a night starts a team minigame even when everybody chose the same side" {
+    let (t, _) = full_table(2)
+    wish(mut t, "{\"mode\":7}")
+    wish(mut t, "{\"team\":1}")
+    wish(mut t, "{\"team\":1}", 2)
+    wish(mut t, "{\"night\":[{\"mode\":7},{\"mode\":0}],\"start\":true}")
+    assert night_of(t, 1).stage == "play" && night_of(t, 1).at == 0
+    assert team_at(t, 0) + team_at(t, 1) == 3
+}
+
+test "nonsense about nights and teams changes nothing and stops nothing" {
+    let (t, _) = full_table(2)
+    let many = "{\"mode\":0},{\"mode\":0},{\"mode\":0},{\"mode\":0},"
+    for junk in [
+        "{\"night\":[]}", "{\"night\":[{\"mode\":0}]}", "{\"night\":[${many}${many}${many}{\"mode\":0}]}", "{\"night\":5}", "{\"night\":[1,2]}",
+        "{\"night\":[{\"mode\":0},{\"mode\":99}]}", "{\"night\":[{\"mode\":0},{\"mode\":1,\"option\":2}]}",
+        "{\"night\":[{\"mode\":-1},{\"mode\":0}]}", "{\"night\":[{\"mode\":1e300},{\"mode\":0}]}", "{\"night\":[{},{}]}",
+        "{\"night_random\":1}", "{\"night_random\":11}", "{\"night_random\":-3}", "{\"night_random\":1e99}",
+        "{\"skip\":0}", "{\"night_end\":true}", "{\"mix\":true}", "{\"team\":1,\"slot\":-1}", "{\"night_end\":\"yes\"}",
+    ] {
+        wish(mut t, junk)
+        assert t.hub.rooms[0].night.stage is .Off
+    }
+    assert t.hub.rooms.len() == 1 && t.hub.people() == 2 && mode_now(t) == 0
+    wish(mut t, "{\"night\":[{\"mode\":0},{\"mode\":1,\"option\":1}]}")
+    assert night_of(t, 2).stage == "ready"
+}
