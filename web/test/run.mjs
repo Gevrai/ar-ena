@@ -15,7 +15,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const option = n => (process.argv.includes(n) ? process.argv[process.argv.indexOf(n) + 1] : null), real = option('--real'), shotDir = option('--shots');
 const PORT = +process.env.TEST_PORT || (real ? 20036 : 20035), BASE = `http://localhost:${PORT}/`;
 // Pure modules, loaded without a browser; net.js is the only one that touches the page while loading.
-const M = await import('../js/mat.js'), { toCamera } = await import('../js/motion.js'), { shape } = await import('../js/scene.js');
+const M = await import('../js/mat.js'), { toCamera, angleFrom, uprightNet, turnedOver } = await import('../js/motion.js'), { shape } = await import('../js/scene.js');
 const { jitter, Recorder } = await import('../js/stats.js'), { TableFinder, Direction } = await import('../js/xr.js'), { Sizer } = await import('../js/sizer.js'), { greySize } = await import('../js/gpu.js');
 
 const near = (a, b, e, what) => { assert.equal(a.length, b.length); a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) <= e, `${what}: [${Array.from(a, n => n.toFixed(3))}] instead of [${Array.from(b, n => n.toFixed(3))}]`)); };
@@ -47,6 +47,45 @@ const numbers = async () => {
       near(axis(0, 1, 0, angle), Y, 1e-9, `device y at ${angle}`);
       near(axis(0, 0, 1, angle), [0, 0, r], 1e-9, `device z at ${angle}`);
     }
+  });
+
+  await test('screen angle: iOS by window.orientation in all four positions, Android unchanged', () => {
+    // window.orientation and screen.orientation.angle as iOS 16 Safari says them: upright, top left, upside down, top right.
+    assert.deepEqual([[0, 0], [90, 270], [180, 180], [-90, 90]].map(([w, a]) => angleFrom(true, w, a)), [0, 90, 180, 270], 'iOS 16');
+    assert.deepEqual([[90, 90], [-90, 270]].map(([w, a]) => angleFrom(true, w, a)), [90, 270], 'newer iOS');
+    assert.deepEqual([angleFrom(true, -90, undefined), angleFrom(true, undefined, 90), angleFrom(true, undefined, undefined)], [270, 90, 0], 'only one of the two');
+    assert.deepEqual([0, 90, 180, 270].map(a => angleFrom(false, -90, a)), [0, 90, 180, 270], 'Android');
+    assert.deepEqual([angleFrom(false, -90, undefined), angleFrom(false, undefined, undefined)], [270, 0]);
+  });
+
+  await test('gravity safety net: a wrong angle is turned back; flat, shaken, locked and turning phones are left alone', () => {
+    const G = 9.81, up = [0, G, 0], down = [0, -G, 0];
+    let t = 0;
+    // Feeds "up" (screen axes) for ms at 60 Hz; returns whether the last sample was turned.
+    const feed = (net, acc, angle, ms) => { let r; for (const end = t + ms; t < end; t += 1000 / 60) r = net(t, [0, 0, 0, ...(typeof acc === 'function' ? acc() : acc)], angle); return r; };
+    let n = uprightNet();
+    assert.equal(feed(n, down, 270, 400), false, 'not at once');
+    assert.equal(feed(n, down, 270, 200), true, 'upside down for half a second');
+    for (const [name, acc] of [['flat', [0, 0, G]], ['nearly flat', [0, 3, 9.3]], ['nearly flat, the other way', [0, -3, 9.3]], ['on its side', [G, 0, 0]]]) assert.equal(feed(n, acc, 270, 3000), true, 'stays turned: ' + name);
+    assert.equal(feed(n, up, 270, 400), true);
+    assert.equal(feed(n, up, 270, 200), false, 'clearly the other way');
+    assert.equal(feed(n, down, 270, 600), true);
+    assert.equal(feed(n, down, 0, 20), false, 'a new angle starts afresh');
+    assert.equal(feed(n, down, 90, 400), false);
+    for (const angle of [0, 180]) assert.equal(feed(uprightNet(), down, angle, 5000), false, `rotation lock, upside down at ${angle}`);
+    for (const acc of [[0, -3, 9.3], [-9, -4, 0], [0, -17, 0], [0, -4, 0]]) assert.equal(feed(uprightNet(), acc, 90, 5000), false, 'not clear: ' + acc);
+    let i = 0;
+    assert.equal(feed(uprightNet(), () => (i++ % 20 < 10 ? down : [0, -15, 0]), 90, 5000), false, 'shaken');
+    n = uprightNet();
+    assert.equal(feed(n, up, 90, 2500), false);
+    assert.equal(feed(n, down, 90, 5000), false, 'locked sideways, then turned right round: that angle was right');
+    assert.equal(feed(n, down, 270, 700), true, 'the other angle is not trusted yet');
+    // A correct browser that is a moment late while the phone turns from one side to the other.
+    n = uprightNet();
+    feed(n, up, 90, 1000);
+    assert.equal(feed(n, down, 90, 300), false);
+    assert.equal(feed(n, up, 270, 1000), false);
+    assert.deepEqual(turnedOver([1, 2, 3, 4, 5, 6]), [-1, -2, 3, -4, -5, 6]);
   });
 
   await test('projection, its inverse and the crop agree with the pixel formula', () => {
