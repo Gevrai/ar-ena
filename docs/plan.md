@@ -88,9 +88,9 @@ phone and server run the same code. Built to `web/wasm/game.wasm` (no imports, n
 - `gm_step(h, steps: u32) -> u32`: moves on and returns the tick.
 - `gm_view(h, mut out: [f32]) -> u32`: what to draw; returns the number of values, 0 when `out` is too small.
   16 for the game: 0 tick, 1 phase (0 lobby, 1 countdown, 2 play, 3 over), 2 seconds left in the phase, 3 winner's
-  slot or -1, 4 half the platform's width now, 5 ball radius, 6 number of slots that follow, 7 the slots still dropping into the lobby (bit n for slot n; not
-  steerable yet), 8 half its length now, 9 radius of its corners now, 10 mode, 11 option, 12 seconds until time is up
-  (0 in a mode without), 13-15 reserved. Then 16 for each of the 16
+  slot or -1, 4 half the platform's width now, 5 ball radius, 6 number of slots that follow, 7 the slots still dropping
+  into the lobby (bit n for slot n; not steerable yet), 8 half its length now, 9 radius of its corners now,
+  10 mode, 11 option, 12 seconds until time is up (0 in a mode without), 13-15 reserved. Then 16 for each of the 16
   slots: 0 used, 1 bot, 2 lives, 3 state (0 out, 1 playing, 2 falling, 3 waiting, 4 protected), 4-6 position,
   7-9 velocity, 10-13 rotation as a quaternion x y z w, 14 dash ready 0 to 1, 15 seconds left in the state.
 - `gm_events(h, mut out: [f32]) -> u32`: events since the last call, 8 values each: kind (1 hit, 2 dash, 3 fall, 4 back,

@@ -39,7 +39,7 @@ pub fn disc(radius: f32) -> Shape { Shape { hx: radius, hz: radius, corner: radi
 
 pub fn Shape.is_disc(s: Shape) -> bool { s.hx == s.corner && s.hz == s.corner }
 
-/// The one measure of near and far from an edge, for falling, walls, places and bots.
+/// The one measure of near and far from an edge, for falling, walls and places.
 pub fn Shape.edge(s: Shape, x: f32, z: f32) -> Edge {
     let ix = s.hx - s.corner
     let iz = s.hz - s.corner

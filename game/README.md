@@ -56,7 +56,7 @@ pass; an empty third mode: 1 line and a file of 4.
 - **Jump**: only with the platform right under the ball and not during a dash; no dash in the air. In the air speed
   stays. A ball that lands on another stops falling and both slide apart. Coming back ends with a landing event too.
 - **State size**: 26 bytes, 32 for each person, 37 for each bot, 5 for each changed number. King of the hill adds 17, and 2
-  for each ball: 667 bytes with 16 bots. The most possible is 868 (`MAX_STATE`).
+  for each ball: 667 bytes with 16 bots. The most possible is 854 (`MAX_STATE`).
 - **Changed numbers of a mode** are saved only while that mode is chosen.
 - **A long platform** shrinks faster, by (1 + long) / 2, and in length further when its width has reached the least.
 - **Starting places off the disc** lie on a line 0.38 from the edge, in even steps, turned so that everybody's nearest
