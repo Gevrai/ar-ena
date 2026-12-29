@@ -107,6 +107,22 @@ priv fn token_of(chance: [u8]) -> str {
     out.to_str() ?? ""
 }
 
+/// Room for one more game. When all are taken, the one left alone for the longest time has to go, or connections that
+/// come and go could keep everybody else out for a minute.
+priv fn make_space(mut h: Hub) -> bool {
+    if h.rooms.len() < h.max_rooms { return true }
+    let longest: u64 = 0
+    let code = ""
+    for r in h.rooms {
+        if alone_for(r) > longest {
+            longest = alone_for(r)
+            code = r.code.clone()
+        }
+    }
+    h.rooms.retain { r => r.code != code }
+    longest > 0
+}
+
 priv fn hear_hello(mut h: Hub, i: u64, m: [u8]) -> bool {
     let hello = std.json.decode_bytes<Hello>(m[1..]) catch { std.json.Bad { .. } => return false }
     let id = h.peers[i].id
@@ -117,7 +133,7 @@ priv fn hear_hello(mut h: Hub, i: u64, m: [u8]) -> bool {
     let code = h.peers[i].code.clone()
     let place: u64 = 0
     if code.is_empty() {
-        if h.rooms.len() >= h.max_rooms {
+        if !make_space(mut h) {
             dismiss(mut h, id, "busy", "Too many games at once. Try again later.")
             return true
         }

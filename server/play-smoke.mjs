@@ -3,9 +3,11 @@
 // Parts, all by default: full (16 phones in a room), rooms (8 rooms with 4), trouble (4 phones play while others stall,
 // break off, load up and send garbage), garbage (15 s of it), chromium. Needs Node 22, and $CHROMIUM for the last one.
 // It leaves some telemetry in today's log and removes the recordings it makes.
+import { execFile } from 'node:child_process';
 import { randomBytes, randomInt } from 'node:crypto';
 import { readFileSync, readdirSync, unlinkSync } from 'node:fs';
 import https from 'node:https';
+import { connect } from 'node:net';
 import { loadavg } from 'node:os';
 import { dirname, join } from 'node:path';
 import tls from 'node:tls';
@@ -190,12 +192,15 @@ async function play(title, rooms, size, meanwhile) {
 
 // A WebSocket by hand, for all that a browser wouldn't do.
 const raw = (query = '') => new Promise((done, fail) => {
-  const s = tls.connect({ host: 'localhost', port, servername: 'localhost' }, () => s.write(
+  const tcp = connect(port, '127.0.0.1');
+  const s = tls.connect({ socket: tcp, servername: 'localhost' }, () => s.write(
     `GET /api/play${query} HTTP/1.1\r\nHost: localhost:${port}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n`
     + `Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ${randomBytes(16).toString('base64')}\r\n\r\n`));
+  s.reset = () => tcp.resetAndDestroy();
+  tcp.on('error', fail);
   s.on('error', fail);
   s.on('close', () => { s.gone = true; });
-  s.once('data', () => { s.removeListener('error', fail); s.on('error', () => {}); s.resume(); done(s); });
+  s.once('data', () => { s.removeListener('error', fail); tcp.removeListener('error', fail); tcp.on('error', () => {}); s.on('error', () => {}); s.resume(); done(s); });
 });
 const frame = (payload, { op = 2, fin = true, mask = true, length = payload.length } = {}) => {
   const head = length < 126 ? Buffer.from([0, length]) : length < 65536 ? Buffer.from([0, 126, length >> 8, length & 255])
@@ -243,26 +248,20 @@ async function sendGarbage(seconds) {
         sent += 1;
         if (randomInt(4) === 0) await sleep(randomInt(12));
       }
-      randomInt(2) ? s.destroy() : s.end();
+      [() => s.destroy(), () => s.end(), s.reset][randomInt(3)]();
     }
   }));
   return `${sent} broken messages over ${connections} connections`;
 }
 
-const upload = () => new Promise((done, fail) => {
-  const body = Buffer.alloc(64 * 1024 * 1024, 7), start = now();
-  const req = https.request({ host: 'localhost', port, method: 'POST', path: '/api/recording?device=play-smoke&name=big', agent: false,
-    headers: { 'content-length': body.length } }, res => {
-    let name = '';
-    res.on('data', d => { name += d; });
-    res.on('end', () => {
-      check(res.statusCode === 200, `upload: ${res.statusCode}`);
-      if (res.statusCode === 200) unlinkSync(join(root, '.data/recordings', name.trim()));
-      done(now() - start);
-    });
+// In a process of its own, so that sending doesn't hold up the phones here.
+const upload = () => new Promise(done => {
+  const start = now(), url = `https://localhost:${port}/api/recording?device=play-smoke&name=big`;
+  execFile('bash', ['-c', `head -c 64M /dev/zero | curl -sfk --data-binary @- '${url}'`], (error, name) => {
+    check(!error, `upload: ${error?.message}`);
+    if (!error) unlinkSync(join(root, '.data/recordings', name.trim()));
+    done(now() - start);
   });
-  req.on('error', fail);
-  req.end(body);
 });
 
 if (wanted('full')) {
@@ -298,7 +297,7 @@ if (wanted('trouble')) {
         s.write(frame(json(1, { v: 1, name: `Gone ${i}`, token: again.welcome.token })));
         s.write(frame(randomBytes(30)).subarray(0, 9));
         await sleep(randomInt(100));
-        randomInt(2) ? s.destroy() : s.resetAndDestroy();
+        randomInt(2) ? s.destroy() : s.reset();
       }
     })();
     console.log(`  64 MB uploaded in ${(await upload()).toFixed(0)} ms, then in ${(await upload()).toFixed(0)} ms`);
@@ -317,6 +316,7 @@ if (wanted('trouble')) {
 
 if (wanted('garbage')) {
   const witness = await new Phone('Witness').join();
+  check(witness.welcome, `the witness got no room: ${witness.refused?.code}`);
   witness.play();
   console.log(`garbage: ${await sendGarbage(15)}; a phone meanwhile, between states: ${spread(witness.gaps)}; server ${memory().toFixed(1)} MB`);
   check(!witness.closed && at(witness.gaps, 0.95) < 50, 'garbage disturbs others');
@@ -327,7 +327,7 @@ if (wanted('chromium')) {
   const { Browser } = await import('../web/test/tools.mjs');
   const browser = await Browser.open(['--ignore-certificate-errors']);
   // Any page of the server will do: the game's own page doesn't play together yet.
-  const page = await browser.page(`https://localhost:${port}/manifest.webmanifest`);
+  const page = await browser.page(`https://localhost:${port}/style.css`);
   const seen = await page.eval(`new Promise(done => {
     const seen = { states: 0, kinds: {}, gaps: [] }, ws = new WebSocket('wss://' + location.host + '/api/play');
     ws.binaryType = 'arraybuffer';

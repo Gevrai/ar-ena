@@ -112,6 +112,17 @@ pub fn Room.people(r: Room) -> u32 {
     n
 }
 
+/// For how many steps nobody has been connected, 0 when somebody is.
+priv fn alone_for(r: Room) -> u64 {
+    let since = r.empty_since
+    for s in r.seats {
+        if !(s.sitter is .Person) { continue }
+        if s.peer != NO_PEER { return 0 }
+        since = std.num.max(since, s.lost_at)
+    }
+    r.now - since
+}
+
 pub fn Room.is_over(r: Room) -> bool { r.people() == 0 && r.now - r.empty_since >= LINGER }
 
 priv fn slot_of(r: Room, peer: u32) -> Option<u64> {

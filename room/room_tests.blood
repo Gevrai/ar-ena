@@ -150,6 +150,26 @@ test "refusals: unknown code, other version, full, too many rooms" {
     assert welcome_of(small, 1).room != welcome_of(small, 2).room
 }
 
+test "when all rooms are taken, the one left alone longest makes way" {
+    let t = table(3)
+    for p in 1u32..4 {
+        join(mut t, p, "")
+    }
+    t.hub.gone(2)
+    run(mut t, 10)
+    t.hub.gone(1)
+    run(mut t, 10)
+    join(mut t, 4, "")
+    assert welcome_of(t, 4).v == 1
+    join(mut t, 5, welcome_of(t, 2).room)
+    assert refused_of(t, 5) == "room"
+    join(mut t, 6, welcome_of(t, 1).room, "Ann", 0, welcome_of(t, 1).token)
+    assert welcome_of(t, 6).slot == welcome_of(t, 1).slot
+    // Now somebody is in every room.
+    join(mut t, 7, "")
+    assert refused_of(t, 7) == "busy"
+}
+
 test "two rooms with the same luck get different codes" {
     let t = table()
     for p in 1u32..4 {
