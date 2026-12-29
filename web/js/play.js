@@ -69,15 +69,17 @@ export class GameScreen {
   }
 
   // goOn: the AR view was closed in between; the round waits where it was, or went on with the others.
-  // seat: to play with others, {url, code: '' for a new game, token, name, first: what a new game starts with}.
+  // seat: to play with others, {way (link.js), phone: is it to a phone?, code: '' for a new game, token, name, first: what a new game starts with}.
   async open(goOn, seat) {
     this.seen = this.lastFrame = 0;
     this.shown = '';
     $('game').hidden = false;
     $('tune').hidden = true;
-    if (goOn && this.source) return;
+    // The way to a phone can't be found again by itself, so it also stays when only the AR view didn't start.
+    if (this.source && (goOn || seat && seat.phone && this.remote && this.remote.way === seat.way)) return;
     this.leaveRoom();
     this.root.classList.toggle('together', !!seat);
+    this.root.classList.toggle('phone', !!seat && !!seat.phone);
     if (seat) {
       this.lobby.fresh(seat.code);
       const r = await RemoteGame.load();
@@ -93,7 +95,7 @@ export class GameScreen {
       r.onSeat = (room, token) => this.on.seat(room, token);
       r.onRefused = code => this.on.refused(code);
       r.onStatus = s => { this.shown = ''; if (s === 'gone') this.on.gone(r.sat); if (s === 'on') this.lobby.show(r); };
-      r.open(seat.url, seat.code, { name: seat.name, ...this.skin }, seat.token);
+      r.open(seat.way, seat.code, { name: seat.name, ...this.skin }, seat.token);
       return;
     }
     if (!this.local) { const s = await LocalGame.load(); this.local = s; this.tuning.apply((what, v) => s.knows(what, v)); }
@@ -119,7 +121,7 @@ export class GameScreen {
     if (!this.remote) return;
     this.remote.end();
     this.remote = this.source = null;
-    this.root.classList.remove('together', 'lobby');
+    this.root.classList.remove('together', 'phone', 'hosting', 'lobby');
   }
 
   // ---- Names and skins
@@ -140,6 +142,7 @@ export class GameScreen {
   dressed() {
     const { remote } = this, { players } = remote.room;
     for (const p of players) this.look(p.slot, p.name, p.color & 15, p.pattern & 15);
+    this.root.classList.toggle('hosting', remote.isHost);
     this.lobby.show(remote);
     this.shown = '';
     this.on.room();
@@ -320,7 +323,8 @@ export class GameScreen {
     if (this.paused) {
       big = this.until ? String(Math.ceil((this.until - now) / RETURN * 3)) : 'Paused';
       small = this.until ? '' : WHY[this.why];
-    } else if (this.remote && this.remote.status !== 'on') small = this.remote.status === 'joining' ? 'Joining…' : 'Connection lost. Trying again…';
+    } else if (this.remote && this.remote.status !== 'on') small = this.remote.way.away ? 'The host is away. The game goes on when they are back.' : this.remote.status === 'joining' ? 'Joining…' : 'Connection lost. Trying again…';
+    else if (this.remote && this.remote.way.away && phase === LOBBY) small = 'The host is away.';
     else if (this.watching && round && phase !== OVER) small = 'You watch this round and play in the next one.';
     else if (this.remote && this.result && phase === PLAY && now >= this.wordUntil) small = `You are out: place ${this.result.place} of ${this.playing + 1}`;
     if (this.paused) { /* said above */ } else if (phase === COUNTDOWN) big = String(Math.ceil(g[2])); else if (now < this.wordUntil) big = this.word;
@@ -364,5 +368,5 @@ export class GameScreen {
   get running() { return !!this.source && !this.result && (this.phase === COUNTDOWN || this.phase === PLAY); }
 
   // For the telemetry, once a second.
-  metrics() { return { game_phase: this.paused ? PAUSED : this.phase, game_ms_p95: p95(this.steps), draw_ms_p95: p95(this.draws), balls: this.balls, lives: this.lives, ...(this.remote ? this.remote.metrics() : {}) }; }
+  metrics() { return { game_phase: this.paused ? PAUSED : this.phase, game_ms_p95: p95(this.steps), draw_ms_p95: p95(this.draws), balls: this.balls, lives: this.lives, ...(this.remote ? this.remote.metrics() : {}), ...(this.remote && this.remote.way.metrics ? this.remote.way.metrics() : {}) }; }
 }

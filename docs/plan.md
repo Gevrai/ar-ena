@@ -241,3 +241,34 @@ Built. How it is laid out and how to add a minigame: `game/README.md`.
 
 The scripted player (0.25 s to react) wins 85, 43 and 26% one-on-one against easy, medium and hard, and 27, 5 and 3%
 against three of them. With 16 the hill is contested 91% of the time.
+
+### Phone to phone, part 1: done, 2026-12-29
+Behind `?p2p`: "Host on this phone", "Join another phone", texts of about 100 signs copied by hand. Modules: `link.js`
+(what a link is), `rtc.js` (WebRTC), `invite.js` (the texts), `guest.js`, `host.js` (room and its clock), `meet.js`.
+Tests: `web/test/p2p.mjs`, `invite.mjs`, `p2p-lag.mjs`. `rm_take` returns the needed length when the space is too small;
+the seed of `rm_open` is ignored.
+- Hosting costs 5.6 ms a second with 8 balls and 7.3 ms with 16, here. About 14 kB/s for each guest.
+- A hidden host's room goes on as long as the browser doesn't freeze the page; then guests read "The host is away" and
+  wait up to 60 s. Chrome on Android may freeze after a minute.
+- Browsers give true local addresses only with camera permission, otherwise `.local` names.
+- Chrome plans a permission of its own for WebRTC in the local network, which can matter on GitHub Pages.
+- PeerJS: its library isn't needed, its small WebSocket protocol is enough (type, src, dst, payload; a heartbeat).
+- Open: a lost wire needs new texts, no inviting during a round, no moving of the host to another phone. Only real
+  phones can show: screen lock, hotspot, iPhone, battery.
+
+## iPhone 8 (iOS 16.7) in camera mode, first look, 2026-12-29
+From the telemetry of about 100 s in the lobby, alone; no recording yet.
+- **The game connection works** in Safari with our own certificate: ping 64 ms (median), no reconnects.
+- 21 to 23 pictures a second, sensors 60 Hz, reading 8.5 ms, finding 4.5 ms (medians), drawing about 1 ms.
+- **Upright**: tracker found in nearly every picture, lens 0.89 to 0.90 and steady, delay 0 to 12 ms.
+- **Held sideways the sensors were upside down**: this Safari's `screen.orientation.angle` says 270 where Android says
+  90, so all sensor axes were turned by 180 degrees; lens and delay ran away in the attempt to fit. Proven by replaying
+  the user's recordings with the axes turned back:
+
+| Prediction off, median / 95% (at 640 px) | As sent | Turned back |
+|---|---|---|
+| Sideways, 10 s | 230 / 1356 px, lens 0.75 | 2.7 / 20 px, lens 0.90 |
+| Switching between both, 10 s | 33 / 566 px | 5.4 / 46 px |
+| Upright, 10 s | 3.4 / 16 px, lens 0.90 | the same |
+
+The user: "it actually felt pretty good" upright. It is our own tracking; Safari gives pages no ARKit.

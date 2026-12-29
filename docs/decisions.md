@@ -158,3 +158,24 @@ decided. Never delete an entry; write a new one that replaces it.
 ## 2026-12-29 — Minigames are separate (user)
 - **"have the minigames separate in this project too, i expect to add more , delete some, change some in fast
   iterations"**. The rules for it: `docs/architecture.md`, "Minigames are separate from each other".
+
+## 2026-12-29 — Looks and themes (user)
+- **A pass on the visuals comes now**: "if we can build skins/themes and incorporate it, even better! not all game have
+  to have the same base skin". The neon look is one theme among others from here on.
+- Details (orchestrator): a theme is chosen per minigame, with a default of its own, and the host can change it. A
+  player's colour and pattern stay the same in every theme, since they tell the balls apart. A theme is a folder of its
+  own like a minigame: colours, materials, light, small effects, letters, later sounds. Which themes: after the user has
+  seen pictures.
+
+## 2026-12-29 — Around the minigames (user: "all good!")
+- **Game night**: several minigames in a row, points from each, a winner at the end. The host picks the next one or
+  leaves it to chance. A single game stays possible.
+- **Teams** are built once in the shared part; any minigame can use them.
+- **Sound**: every theme brings its own, played on every phone, with a mute button.
+- Each minigame says which controls it needs; a picture and a sentence explain it before it starts; phones share their
+  places around the table; bots wherever they make sense, so that one can play alone.
+
+## 2026-12-29 — Whole screen (user)
+- "i wasnt able to go into fullscreen in safari. and the top bar ui in android clashes with the phone top bar (is it
+  possible to remove the elements, i still see the time, the batterry, notifs, etc)". Wanted: nothing but the game on the
+  screen where the phone allows it, and never an own button under the phone's bar.

@@ -12,9 +12,9 @@ libraries, what had to be written in another language and why.
 ## Totals
 | Measure | Value |
 |---|---|
-| Lines of Blood in the project (code / tests) | 6,719 / 3,438 (tests include a 404-line picture renderer) |
+| Lines of Blood in the project (code / tests) | 6,814 / 3,624 (tests include a 404-line picture renderer) |
 | Lines of other code (shell, HTML, JavaScript) | about 4,000, of which about 2,000 tests and measuring |
-| Compiler or library bugs met | 0 (13 small gaps, below) |
+| Compiler or library bugs met | 0 (16 small gaps, below) |
 
 ## 2026-12-28: setup and feasibility test (Opus 5.6)
 Throwaway test: a 40-line ball collision step with one test, compiled to WebAssembly and called from Node.
@@ -191,3 +191,17 @@ Painful: passing owned connections through state machines, and finding library n
 
 No new gaps. The same core now runs in the page and in the server, so the page can forecast what the server will say:
 95% of its corrections of the own ball are under 0.1 mm.
+
+## 2026-12-29: the room in the host's phone (Opus 5.6)
+
+| Measure | Value |
+|---|---|
+| Blood for it, code / tests | 101 / 186 lines: `room/` itself runs in the browser unchanged |
+| Worker's time and tokens, JavaScript included | 36 min, 283,000 tokens |
+| Failed runs before green | 5 (workspace, exports in helpers, wrong guesses, a placeholder) |
+| `room.wasm`, as built / gzip | 381,970 / 132,753 bytes; with `--opt z` 273,205 / 104,834, about 19% slower |
+| Same bytes as the native room | over 3,000 turns with junk and a lost phone |
+
+Writing the room without sockets and clocks paid off: server and phone run the same Blood code.
+Gaps: `Workspace { members: [".."] }` is refused; an `@export fn` can be called only in a test's own body, not in a
+helper; `blood build wasm` says "not found: definition" where `./wasm` works.

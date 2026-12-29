@@ -4,6 +4,22 @@ namespace room
 
 priv const LIVES: u32 = 10
 
+priv fn new_game(seed: u32) -> game.Game { game.Game.new(seed) }
+
+priv fn tick_of(g: game.Game) -> u32 { g.tick }
+
+priv fn step_game(mut g: game.Game) { g.step() }
+
+/// What the player in `slot` holds during the coming steps.
+priv fn steer(mut g: game.Game, slot: u32, x: f32, z: f32, buttons: u32) { g.input(slot, x, z, buttons) }
+
+priv fn free_ball(mut g: game.Game, slot: u32) { g.leave(slot) }
+
+/// Nothing when it can't start now.
+priv fn start_round(mut g: game.Game) {
+    let _ = g.start()
+}
+
 /// Takes a free slot for a person (0) or a bot (its level, 1 to 3).
 priv fn seat_ball(mut g: game.Game, bot: u32) -> Option<u32> { g.join(bot) }
 

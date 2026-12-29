@@ -3,6 +3,7 @@
 // Three phones in one room roll about, turn, dash, jump and hit each other; a bot plays along.
 import { readFile } from 'node:fs/promises';
 import { line, sleep, until } from './tools.mjs';
+import { server as over } from '../js/link.js';
 import { RemoteGame } from '../js/remote.js';
 import { HEAD, EACH, HIT, PLAY } from '../js/game.js';
 
@@ -20,7 +21,7 @@ export const measure = async (delay, late) => {
   for (let i = 0; i < 3; i++) {
     const g = await game();
     let code = i ? phones[0].g.code : '';
-    g.open(url, code, { name: 'Phone ' + i, color: i, pattern: i });
+    g.open(over(url), code, { name: 'Phone ' + i, color: i, pattern: i });
     await until('welcome', () => g.status === 'on' && g.room);
     phones.push({ g, wrong: [], own: [], first: [], old: [], steps: [], ms: [], x: 0, z: 0, jumps: [], hits: 0, late: 0, sent: 0 });
   }
@@ -52,7 +53,7 @@ export const measure = async (delay, late) => {
   await sleep(1500);
   phones[0].g.wish({ start: true });
   await until('play', () => phones.every(p => p.g.truth[1] === PLAY), 10000);
-  phones.forEach(p => { p.hits = p.told = 0; const h = p.g.hear; p.g.hear = b => { h.call(p.g, b); if (new Uint8Array(b)[0] === 20) { const v = new Float32Array(b.slice(1)); for (let i = 0; i < v.length; i += 8) if (v[i] === HIT) p.told++; } }; });
+  phones.forEach(p => { p.hits = p.told = 0; const h = p.g.hear; p.g.hear = (b, kind) => { h.call(p.g, b, kind); if (kind === 20) { const v = new Float32Array(b.slice(1)); for (let i = 0; i < v.length; i += 8) if (v[i] === HIT) p.told++; } }; });
   phones.forEach(p => { p.g.wrong = []; p.g.wrongOwn = []; p.g.trips = []; p.steps = []; p.lates = []; const m = p.g.measure; p.g.measure = b => { m.call(p.g, b); const d = new DataView(b), n = d.getUint32(1, true); p.lates.push(d.getUint32(9, true) - p.g.at[n & 255]); }; });
   const all = [], own = [];
   for (let i = 0; i < seconds * 2; i++) { await sleep(500); for (const p of phones) { all.push(...p.g.wrong.splice(0)); own.push(...p.g.wrongOwn.splice(0)); } }
