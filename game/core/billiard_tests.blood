@@ -48,11 +48,10 @@ fn billiard_wait(mut g: Game) -> u32 {
 
 /// Nothing is outside the cushions, but for what falls into a pocket.
 fn billiard_inside(g: Game) needs { std.test.Asserts } {
-    let line = g.platform().inset(g.radius() - 0.002)
     for k in 0..g.loose.len() {
         let o = g.bodies[SLOTS + k]
         assert o.x.is_finite() && o.z.is_finite()
-        if !g.loose[k].sunk && !line.holds(o.x, o.z) { std.test.fail_msg("${o.x} ${o.z} is beyond the cushion, ${g.wide} x ${g.long}") }
+        if !g.loose[k].sunk && sim.dent(g.field(), g.pockets, g.radius(), o.x, o.z) is .Some(d) && d.deep > 0.004 { std.test.fail_msg("${o.x} ${o.z} is in the cushion, ${g.wide} x ${g.long}") }
         if g.loose[k].sunk { assert g.platform().holds(o.x, o.z) && o.vx == 0.0 }
     }
 }
@@ -69,21 +68,24 @@ test "eleven marbles inside and apart, beside six pockets inside, on every size,
         run(mut g, 200)
         assert g.loose.len() == 11 && billiard_left_over(g) == BILLIARD_POINTS && billiard_rests(g)
         let r = g.radius()
-        let hole = billiard_hole(g)
         for i in 0u64..11 {
             let a = g.bodies[SLOTS + i]
-            assert g.platform().inset(r).holds(a.x, a.z)
+            assert g.field().inset(r).holds(a.x, a.z)
             for j in 0..i {
                 let b = g.bodies[SLOTS + j]
                 assert sim.length(a.x - b.x, a.z - b.z) > r * 2.0
             }
         }
-        for p in 0u32..6 {
-            let (px, pz) = billiard_pocket(g, p)
-            assert hole > r * 1.15 && g.platform().inset(hole - 0.001).holds(px, pz)
+        assert g.pockets.len() == 6 && [t.kind for t in g.things if t.kind == POCKET].len() == 6
+        for p in 0u64..6 {
+            let hole = g.pockets[p]
+            // In the rail, whole and inside the table; the mouth lets a marble through.
+            assert !g.field().holds(hole.x, hole.z) && hole.mouth > r * 1.5 && hole.hole > r * 1.2
+            if !g.platform().inset(hole.hole - RAIL_OUT).holds(hole.x, hole.z) { std.test.fail_msg("pocket $p isn't in the rail on $x $y $scale $corner") }
+            let (px, pz) = hole.middle()
             for q in 0..p {
-                let (qx, qz) = billiard_pocket(g, q)
-                if sim.length(px - qx, pz - qz) < hole * 2.0 { std.test.fail_msg("pockets $p and $q meet on $x $y $scale $corner") }
+                let (qx, qz) = g.pockets[q].middle()
+                if sim.length(px - qx, pz - qz) < hole.mouth + g.pockets[q].mouth { std.test.fail_msg("pockets $p and $q meet on $x $y $scale $corner") }
             }
         }
     }
@@ -161,13 +163,14 @@ test "the white marble in a pocket costs a point and the turn, never below 0, an
         g.memo[BILLIARD_WHO] = i + 1
         g.balls[i.to_u64()].score = score
         // Something lies on its place.
-        billiard_only(mut g, [(0, 0.5, 0.0), (1, 0.0, 1.0), (2, 0.0, -1.0)])
+        billiard_only(mut g, [(0, 0.5, 0.0), (1, 0.0, g.field().hz * 0.5), (2, 0.0, -1.0)])
         billiard_hit(mut g, 1.0, 0.0, 0.3)
         let _ = billiard_wait(mut g)
         assert how_many(events_of(mut g), BILLIARD_WHITE_IN) == 1
         assert g.balls[i.to_u64()].score == score.saturating_sub(1) && g.turn == 1 - i && g.loose.len() == 3
         let o = g.bodies[SLOTS + (billiard_white(g) ?? 0)]
-        assert sim.length(o.x, o.z - 1.0) < 0.3 && sim.length(o.x, o.z - 1.0) > g.radius() * 2.0 && billiard_rests(g)
+        let home = g.field().hz * 0.5
+        assert sim.length(o.x, o.z - home) < 0.3 && sim.length(o.x, o.z - home) > g.radius() * 2.0 && billiard_rests(g)
     }
 }
 
@@ -193,7 +196,7 @@ test "it goes from the phone over the white marble, to every side, and the cue l
         let ux = std.f32.cos(angle)
         let uz = std.f32.sin(angle)
         let g = billiard_round(2)
-        billiard_only(mut g, [(0, 0.1, -0.2), (1, 0.8, 1.7)])
+        billiard_only(mut g, [(0, 0.1, -0.2), (1, 0.7, 1.6)])
         let i = g.turn
         assert g.phone(i, 0.1 - ux * 3.0, 2.0, -0.2 - uz * 3.0, 0.3, -1.0, 0.1)
         run(mut g, 90)
@@ -217,7 +220,7 @@ test "it goes from the phone over the white marble, to every side, and the cue l
 
 test "a trembling hand hardly moves the aim, a step to the side does at once" {
     let g = billiard_round(2)
-    billiard_only(mut g, [(0, 0.0, 0.0), (1, 0.8, 1.7)])
+    billiard_only(mut g, [(0, 0.0, 0.0), (1, 0.7, 1.6)])
     let i = g.turn
     assert g.phone(i, 3.0, 2.5, 0.0, -1.0, -1.0, 0.0)
     run(mut g, 90)
@@ -246,7 +249,7 @@ test "a cut goes where the marbles touch, however fast" {
         for off in [0.25f32, 0.5, 0.75] {
             let g = billiard_round(2)
             let r = g.radius()
-            billiard_only(mut g, [(0, r * 2.0 * off, 1.2), (1, 0.0, 0.9), (2, 0.9, 1.9), (10, -0.9, 1.9)])
+            billiard_only(mut g, [(0, r * 2.0 * off, 1.2), (1, 0.0, 0.9), (2, 0.7, 1.6), (10, -0.7, 1.6)])
             billiard_hit(mut g, 0.0, -1.0, power)
             let turned: f32 = 0.0
             for _ in 0u32..60 {
@@ -272,7 +275,7 @@ test "the dotted line only when the host wants it, and it ends where the white m
         let _ = g.join(0)
         assert g.start()
         run(mut g, 181)
-        billiard_only(mut g, [(0, 0.0, 1.0), (1, 0.0, 0.0), (2, 0.8, 1.7)])
+        billiard_only(mut g, [(0, 0.0, 1.0), (1, 0.0, 0.0), (2, 0.7, 1.6)])
         assert g.phone(g.turn, 0.0, 2.0, 3.0, 0.0, -0.6, -1.0)
         run(mut g, 60)
         let copy = Game.new(1)
@@ -286,7 +289,35 @@ test "the dotted line only when the host wants it, and it ends where the white m
         assert g.phone(g.turn, -3.0, 2.0, 1.0, 1.0, -0.6, 0.0)
         run(mut g, 90)
         n = g.hand_of(g.turn, spot[..], mut out[..]).to_u64()
-        assert (out[n - 3] - (1.0 - g.radius())).abs() < 0.01 && n > HAND_SIZE + 12
+        assert (out[n - 3] - (g.field().hx - g.radius())).abs() < 0.003 && n > HAND_SIZE + 12
+    }
+}
+
+test "the dotted line goes into a pocket to where the marble falls, and shows a jaw in its way" {
+    let g = billiard_round(2)
+    let k = SLOTS + (billiard_white(g) ?? 0)
+    let side = g.pockets[4]
+    billiard_only(mut g, [(0, 0.0, 0.0)])
+    k = SLOTS
+    let far = billiard_way(g, 0, 1.0, 0.0)
+    assert (far - side.x + side.hole).abs() < 0.002
+    // Just into a nose's end: it stops before it, and the marble turns away there.
+    g.bodies[k].z = side.mouth - g.radius() * 0.5
+    let short = billiard_way(g, 0, 1.0, 0.0)
+    assert short < g.field().hx - g.radius() * 0.5 && short > g.field().hx - g.radius()
+}
+
+test "a pocket's opening is found from everywhere it can be seen from" {
+    let g = billiard_round(2)
+    for (x, z) in [(0.0f32, 0.0f32), (0.5, 1.0), (-0.6, 1.6), (0.3, -0.9)] {
+        for p in g.pockets {
+            let (mx, mz) = p.middle()
+            let far = sim.length(mx - x, mz - z)
+            let straight = ((mx - x) * p.ux + (mz - z) * p.uz) / far
+            let open = billiard_opening(g, p, x, z)
+            if straight > 0.75 && open is .None { std.test.fail_msg("no way from $x $z to ${p.x} ${p.z}") }
+            if straight < 0.2 && open is .Some(_) { std.test.fail_msg("a way from $x $z to ${p.x} ${p.z}") }
+        }
     }
 }
 
@@ -393,7 +424,7 @@ test "billiard bots play rounds to the end, are never late, and the better ones 
 }
 
 test "native play of billiard gives the recorded numbers" {
-    check_long_play(LongPlay { mode: 10, option: 0, long: 2.0, corner: 0.1, people: 1, bots: 3, sum: 2240600269 })
-    check_long_play(LongPlay { mode: 10, option: 0, long: 1.0, corner: 1.0, people: 2, bots: 4, sum: 2841969135 })
-    check_size_play(SizePlay { mode: 10, option: 0, x: 90.0, y: 40.0, scale: 0.7, corner: 0.5, people: 1, bots: 4, sum: 1888220033 })
+    check_long_play(LongPlay { mode: 10, option: 0, long: 2.0, corner: 0.1, people: 1, bots: 3, sum: 1497764166 })
+    check_long_play(LongPlay { mode: 10, option: 0, long: 1.0, corner: 1.0, people: 2, bots: 4, sum: 1586042276 })
+    check_size_play(SizePlay { mode: 10, option: 0, x: 90.0, y: 40.0, scale: 0.7, corner: 0.5, people: 1, bots: 4, sum: 2599741273 })
 }

@@ -213,10 +213,15 @@ look.draw(proj, view, strength, metres, g, me, now, aim, { things, n, walls, dar
   it. Colours 0 to 15 are the players' (`COLORS` in `skins.js`), 16 white, 17 black, and 18 to 26 nine that can be told apart on green cloth:
   yellow, blue, red, purple, orange, green, brown, light blue, pink. An unknown colour is no paint. The kinds are the 16 of `marbles/`. Marks lying
   on the ground (a bomb) are kind 4 and have no paint.
-- **A pocket** (13), all twelve values: 13, 0, x, 0, z, r, 0, r, -1, 0, r, turn. `r` is the radius of the opening; the turn isn't needed for
-  the drawing. At most 8 are used. It lies on the edge or near it: the boards (6) and what stands on the arena's edge get a gap
-  there, and beyond the arena's edge a cup as high as the boards closes it. A loose ball whose middle is lower than 0.9 of its radius, within `r` + 0.3 of
-  its radius from the pocket's middle, is drawn as falling in: its y goes below 0, it is seen through the opening and gets darker, at -0.6
+- **Boards of state 1** (6) are the rail of a billiard table (`RAIL`, 87): the box is the playing field, whose edge is the cushions' nose, and
+  value 9 is how wide cushion and wood are together, outwards from there. Offsets in its mesh are for a width of 0.25. The shaders get
+  `nose`, how far the field ends inside the arena's edge (0 without a rail), and `rail`, that width. Other boards stay closed.
+- **A pocket** (13), all twelve values: 13, 0, x, 0, z, from the line between the noses to the hole's farther side, 0, half the mouth
+  between the noses, -1, 0, the hole's radius, its turn: (cos, sin) in x and z points into the field. x and z are the hole's middle, which lies
+  in the rail; the jaws run from the noses straight to the hole's sides beside its middle. At most 8 are used. The rail and what stands on the arena's
+  edge get a gap of that shape (`CUT`), the thing itself brings the shaft, the cushions' ends and the metal behind (`pocket` and `rail` in
+  `plain.blood`; a theme gives its colours as a `Rail`). A loose ball whose middle is lower than 0.9 of its radius, within the hole's radius
+  + 0.3 of its own from its middle, is drawn as falling in: its y goes below 0, it is seen through the opening and gets darker, at -0.6
   hardly to be seen. The drawing keeps it inside the shaft. Not on a curved floor.
 - **A cue** (14): 14, 0, x, y, z of the **tip**, half its length, its radius, its radius, owner, 0, 0, turn. It strikes along
   (cos turn, sin turn) in x and z, so `turn = atan2(dz, dx)` from the tip towards the ball, as `game/README.md` has the x side of a thing. A ring on

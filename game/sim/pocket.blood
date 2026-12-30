@@ -1,0 +1,195 @@
+namespace sim
+
+// A table with cushions: a playing field whose edge, the cushions' nose, stops at each pocket. There the cushions' ends, the
+// jaws, run outwards to a hole that lies beyond the nose. Everything follows from the numbers of a `Pocket`: no ball set and
+// no ball size is known here.
+
+@derive(Copy)
+pub struct Pocket {
+    /// The hole's middle and its radius.
+    pub x: f32
+    pub z: f32
+    pub hole: f32
+    /// The way out of the field, a unit direction.
+    pub ux: f32
+    pub uz: f32
+    /// Half the opening between the two noses, and how far beyond the line between them the hole's middle is. From there the
+    /// jaws run straight to the hole's sides.
+    pub mouth: f32
+    pub deep: f32
+}
+
+/// Something solid that a ball is in: how deep, and the direction into it.
+@derive(Copy)
+pub struct Dent {
+    pub deep: f32
+    pub ux: f32
+    pub uz: f32
+    /// The back of a pocket: nothing comes back from there.
+    pub dead: bool = false
+}
+
+/// A share of a mouth's half width: how much wider a pocket is where the edge runs straight past it, how deep the cloth
+/// goes there and in a corner before the hole begins, and the hole's radius.
+const FLAT_WIDER: f32 = 1.1
+const FLAT_SHELF: f32 = 0.025
+const CORNER_SHELF: f32 = 0.465
+const HOLE: f32 = 0.814
+
+/// A pocket whose mouth of a corner's kind has half the width `mouth`: `sz` 0 in the middle of a long side, else in a corner.
+/// Where the field's corner is so round that its edge runs past the pocket, it is one like those of the sides.
+pub fn Shape.pocket(s: Shape, sx: f32, sz: f32, mouth: f32) -> Pocket {
+    let c = s.corner
+    let ix = s.hx - c
+    let iz = s.hz - c
+    let diagonal = std.f32.sqrt(0.5)
+    if sz == 0.0 {
+        let half = mouth * FLAT_WIDER
+        // On a disc also the sides are round.
+        let bend = if half > iz { c - std.f32.sqrt((c * c - (half - iz) * (half - iz)).max(0.0)) } else { 0.0 }
+        let hole = mouth * HOLE
+        let deep = bend + mouth * FLAT_SHELF + hole
+        return Pocket { x: sx * (s.hx - bend + deep), z: 0.0, hole, ux: sx, uz: 0.0, mouth: half, deep }
+    }
+    // 1 in a sharp corner, 0 in a round one.
+    let sharp = (1.0 - c * diagonal / mouth).max(0.0)
+    let half = mouth * (FLAT_WIDER + (1.0 - FLAT_WIDER) * sharp)
+    // From the middle of the corner's bend to the line between the noses.
+    let line = if half <= c * diagonal { std.f32.sqrt(c * c - half * half) } else { c / diagonal - half }
+    let hole = mouth * HOLE
+    let flat = (c - line).max(0.0) + mouth * FLAT_SHELF
+    let deep = flat + (mouth * CORNER_SHELF - flat) * sharp + hole
+    let far = (line + deep) * diagonal
+    Pocket { x: sx * (ix + far), z: sz * (iz + far), hole, ux: sx * diagonal, uz: sz * diagonal, mouth: half, deep }
+}
+
+/// From the line between the noses outwards, and to the side.
+fn Pocket.seen(p: Pocket, x: f32, z: f32) -> (f32, f32) {
+    let dx = x - p.x
+    let dz = z - p.z
+    (p.deep + dx * p.ux + dz * p.uz, dz * p.ux - dx * p.uz)
+}
+
+/// A direction, outwards and to the side, as one of the field.
+fn Pocket.back(p: Pocket, out: f32, side: f32) -> (f32, f32) { (p.ux * out - p.uz * side, p.uz * out + p.ux * side) }
+
+/// The middle of the opening between the noses.
+pub fn Pocket.middle(p: Pocket) -> (f32, f32) { (p.x - p.ux * p.deep, p.z - p.uz * p.deep) }
+
+/// Is a ball with its centre there over the hole, so that it falls?
+pub fn Pocket.takes(p: Pocket, x: f32, z: f32) -> bool { length(x - p.x, z - p.z) < p.hole }
+
+/// The pocket's opening for a ball of such a radius.
+fn Pocket.dent(p: Pocket, radius: f32, s: f32, side: f32) -> Option<Dent> {
+    let turn: f32 = if side < 0.0 { -1.0 } else { 1.0 }
+    let t = side.abs()
+    if s > p.deep { return .Some(Dent { deep: s - p.deep, ux: p.ux, uz: p.uz, dead: true }) }
+    let jaw = length(p.deep, p.mouth - p.hole)
+    let ja = p.deep / jaw
+    let jb = (p.hole - p.mouth) / jaw
+    if s * ja + (t - p.mouth) * jb > 0.0 {
+        let deep = radius + (t - p.mouth) * ja - s * jb
+        if deep <= NEAR { return .None }
+        let (ux, uz) = p.back(-jb, ja * turn)
+        return .Some(Dent { deep, ux, uz })
+    }
+    // The nose's end.
+    let far = length(s, t - p.mouth)
+    if far >= radius - NEAR || far == 0.0 { return .None }
+    let (ux, uz) = p.back(-s / far, (p.mouth - t) / far * turn)
+    .Some(Dent { deep: radius - far, ux, uz })
+}
+
+/// Less than this inside something is only touching it.
+const NEAR: f32 = 0.0003
+
+/// What of the cushions a ball of this radius with its centre there is in. The pockets are few and far apart.
+pub fn dent(field: Shape, pockets: Vec<Pocket>, radius: f32, x: f32, z: f32) -> Option<Dent> {
+    let edge = field.edge(x, z)
+    let deep = radius - (field.hx - edge.out)
+    // The noses' ends lie on this line, too.
+    if deep <= NEAR { return .None }
+    let ex = edge.from_x + edge.ux * field.corner
+    let ez = edge.from_z + edge.uz * field.corner
+    for p in pockets {
+        let (es, et) = p.seen(ex, ez)
+        if es < -0.001 || et.abs() >= p.mouth { continue }
+        let (s, t) = p.seen(x, z)
+        return p.dent(radius, s, t)
+    }
+    .Some(Dent { deep, ux: edge.ux, uz: edge.uz })
+}
+
+/// Bounces off what it is in, if it goes into it.
+fn Body.strikes(mut b: Body, d: Dent, bounce: f32) {
+    let out = b.vx * d.ux + b.vz * d.uz
+    if out <= 0.0 { return }
+    let back = if out > SOFT && !d.dead { bounce } else { 0.0 }
+    b.vx -= d.ux * out * (1.0 + back)
+    b.vz -= d.uz * out * (1.0 + back)
+}
+
+/// Out of the cushions, wherever it was pushed to.
+fn Body.leave_cushion(mut b: Body, field: Shape, pockets: Vec<Pocket>, radius: f32, bounce: f32) {
+    let .Some(d) = dent(field, pockets, radius, b.x, b.z) else { return }
+    b.x -= d.ux * d.deep
+    b.z -= d.uz * d.deep
+    b.strikes(d, bounce)
+}
+
+/// Its move of `time` seconds again, from where it was, in steps so short that it can't jump over anything, and turning around
+/// where it touches.
+fn Body.along_cushion(mut b: Body, x: f32, z: f32, time: f32, field: Shape, pockets: Vec<Pocket>, radius: f32, bounce: f32) {
+    b.x = x
+    b.z = z
+    let left = time
+    for _ in 0u32..24 {
+        let speed = length(b.vx, b.vz)
+        if left <= 0.0 || speed == 0.0 { return }
+        let part = left.min(radius * 0.5 / speed)
+        b.go(part)
+        left -= part
+        let .Some(d) = dent(field, pockets, radius, b.x, b.z) else { continue }
+        let into = b.vx * d.ux + b.vz * d.uz
+        if into > 0.0 {
+            // To where it touched, and from there on with what is left.
+            let back = (d.deep / into).min(part)
+            b.go(-back)
+            left += back
+            b.strikes(d, bounce)
+        }
+        b.leave_cushion(field, pockets, radius, 0.0)
+    }
+}
+
+/// How far a ball rolls straight on until it touches a cushion or is over a hole, and which hole: `pockets.len()` for none.
+pub fn rolls(field: Shape, pockets: Vec<Pocket>, radius: f32, x: f32, z: f32, ux: f32, uz: f32, most: f32) -> (f32, u64) {
+    let step = radius * 0.4
+    let from: f32 = 0.0
+    while from < most {
+        let to = from + step
+        if !meets(field, pockets, radius, x + ux * to, z + uz * to, ux, uz) {
+            from = to
+            continue
+        }
+        for _ in 0u32..9 {
+            let half = (from + to) * 0.5
+            if meets(field, pockets, radius, x + ux * half, z + uz * half, ux, uz) { to = half } else { from = half }
+        }
+        for k in 0..pockets.len() {
+            if pockets[k].takes(x + ux * to, z + uz * to) { return (to, k) }
+        }
+        return (from, pockets.len())
+    }
+    (most, pockets.len())
+}
+
+fn meets(field: Shape, pockets: Vec<Pocket>, radius: f32, x: f32, z: f32, ux: f32, uz: f32) -> bool {
+    let edge = field.edge(x, z)
+    if field.hx - edge.out >= radius { return false }
+    for p in pockets {
+        if p.takes(x, z) { return true }
+    }
+    // What it only leaves isn't in its way.
+    if dent(field, pockets, radius, x, z) is .Some(d) { d.ux * ux + d.uz * uz > 0.001 } else { false }
+}

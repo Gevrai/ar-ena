@@ -167,6 +167,8 @@ pub struct Game {
     pub things: Vec<Thing>
     pub blocks: Vec<sim.Block>
     pub rings: Vec<sim.Ring>
+    /// The pockets in the cushions, see `Mode.pockets`. They follow from the rest, too.
+    pub pockets: Vec<sim.Pocket>
     /// What happened in this step, for the mode's `play`.
     pub touches: Vec<Touch>
     pub passes: Vec<Pass>
@@ -211,6 +213,7 @@ pub fn Game.new(seed: u32) -> Game {
         things: Vec.with_capacity<Thing>(MOST_THINGS),
         blocks: Vec.with_capacity<sim.Block>(MOST_THINGS + 1),
         rings: Vec.with_capacity<sim.Ring>(MOST_THINGS),
+        pockets: Vec.with_capacity<sim.Pocket>(MOST_POCKETS),
         touches: Vec.with_capacity<Touch>(MOST_TOUCHES),
         passes: Vec.with_capacity<Pass>(MOST_TOUCHES),
         rims: Vec.with_capacity<Pass>(MOST_TOUCHES),
@@ -239,6 +242,11 @@ fn Game.measure(mut g: Game) {
     g.controls = rules.controls
     let shrink = rules.shrink
     g.shrunk = shrink(g)
+    let pockets = std.mem.take(mut g.pockets)
+    pockets.clear()
+    let lay = rules.pockets
+    lay(g, mut pockets)
+    g.pockets = pockets
 }
 
 /// Half the platform's width. In the end only one ball finds room, so every round ends that lets it shrink.
@@ -258,6 +266,16 @@ pub fn Game.platform(g: Game) -> sim.Shape {
     shape.hz = (g.long - g.shrunk).max(g.radius() * 0.5)
     shape
 }
+
+/// What is left of the platform between the cushions: all of it, but where a mode has a wide rail (`Mode.rail`).
+pub fn Game.field(g: Game) -> sim.Shape {
+    let rail = g.rules().rail
+    let wide = rail(g)
+    if wide > 0.0 { g.platform().inset(wide - RAIL_OUT.min(wide * 0.35)) } else { g.platform() }
+}
+
+/// A wide rail stands out so far beyond the platform, or a share of its width when it is slim: as the boards of other modes do.
+const RAIL_OUT: f32 = 0.092
 
 /// Another arena of the usual size, in the lobby only: half its length (1 to 3) when half its width is 1, and the radius
 /// of its corners (0.1 to 1). The balls move along.
@@ -415,7 +433,11 @@ fn Game.set_scene(mut g: Game) {
         let p = g.pieces[k]
         things.push(Thing { kind: PIECE, state: (k % 3).to_u32(), shape: p.shape(), x: p.x, z: p.z, high: p.high, bounce: 0.3 })
     }
-    if g.has_walls() { things.push(Thing { kind: BOARDS, state: 0, shape: platform, x: 0.0, z: 0.0, high: g.radius() * 1.5, solid: false }) }
+    if g.has_walls() {
+        let rail = rules.rail
+        let wide = rail(g)
+        things.push(Thing { kind: BOARDS, state: if wide > 0.0 { 1 } else { 0 }, shape: g.field(), x: 0.0, z: 0.0, high: g.radius() * 1.5, progress: wide, solid: false })
+    }
     if g.uses(USES_THROW) && g.throwing().clear > 0.0 {
         things.push(Thing { kind: LINE, state: 0, shape: platform.inset(-g.throwing().clear), x: 0.0, z: 0.0, high: 0.0, solid: false })
     }
@@ -584,7 +606,7 @@ fn Game.drop_in(mut g: Game, i: u64, mut b: Ball, higher: f32) {
 }
 
 /// Where a ball's centre can be in the lobby, with walls on the edge.
-fn Game.walls(g: Game) -> sim.Shape { g.platform().inset(g.radius()).inset(0.0005) }
+fn Game.walls(g: Game) -> sim.Shape { g.field().inset(g.radius()).inset(0.0005) }
 
 /// How evenly the balls stand with their places turned by `turn`: the difference between who has the nearest neighbour
 /// and who has the farthest nearest one.
@@ -822,10 +844,10 @@ fn Game.travel(mut g: Game) {
     g.rims.clear()
     let feel = g.physics()
     let wall: Option<sim.Shape> = .None
-    if g.phase is .Lobby || walled { wall = .Some(g.walls()) }
+    if g.phase is .Lobby || walled { wall = .Some(if g.pockets.is_empty() { g.walls() } else { g.field() }) }
     for _ in 0u32..2 {
         g.reports.clear()
-        sim.travel(mut g.bodies, g.blocks, g.rings, wall, feel, g.tick, mut g.reports)
+        sim.travel(mut g.bodies, g.blocks, g.rings, wall, g.pockets, feel, g.tick, mut g.reports)
         for k in 0..g.reports.len() {
             let r = g.reports[k]
             let one = g.player_of(r.one)

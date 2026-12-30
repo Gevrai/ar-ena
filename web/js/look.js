@@ -22,9 +22,9 @@ const PAINTS = [...COLORS, [0.98, 0.97, 0.93], [0.05, 0.05, 0.06],
 export const THING = 12; // numbers of one, as gm_things gives them; the last one of a goal, wall, paddle, pocket or cue is its turn about the upright axis
 const USUAL = 'neon'; // the theme for a minigame that names none, or one that isn't there
 // Meshes that have a number of their own in look/themes/plain.blood.
-const MARKS = 64, PLACE = 80, CHALK = 81, RIDGE = 82, SLATE = 83, ROUND = 84, LONG = 85, CRATE = 86, LAST_LOOK = 4;
+const MARKS = 64, PLACE = 80, CHALK = 81, RIDGE = 82, SLATE = 83, ROUND = 84, LONG = 85, CRATE = 86, RAIL = 87, LAST_LOOK = 4;
 const BARE = 36, SCORE = 37; // numbers of a theme: no arena, the slate with the score
-const EXPECTED = [KINDS.hill, PLACE, KINDS.line, MARKS, MARKS + 1, MARKS + 2, MARKS + 3, MARKS + 4, KINDS.pocket, KINDS.cue];
+const EXPECTED = [KINDS.hill, PLACE, KINDS.line, MARKS, MARKS + 1, MARKS + 2, MARKS + 3, MARKS + 4, KINDS.pocket, KINDS.cue, RAIL];
 const EYES = 8, NEXT = 3, CONTESTED = 2, HELD = 1;
 
 const SINK = 700, TRAIL = 350, FLASH = 320; // ms
@@ -37,7 +37,7 @@ const SHADOWS = [0, 512, 1024], PICTURES = [256, 512, 512], BUMPS = [128, 256, 2
 // The painted pictures (Sheet): how wide, by level. They are painted again when an edge has moved by STEP, in the game's unit.
 const FLOORS = [512, 1024, 1024], TABLES = [256, 384, 512], LONGEST = 2048, STEP = 0.012, REACH = [0.7, 0.9, 0.9];
 const AT_ONCE = 16, BESIDE = 2; // pieces of them in each frame while there is nothing else to see, and beside a game
-const STAYS = [KINDS.boards, KINDS.dome, RIDGE, KINDS.wall, KINDS.goal, KINDS.pocket]; // their shadows on the table are painted
+const STAYS = [KINDS.boards, RAIL, KINDS.dome, RIDGE, KINDS.wall, KINDS.goal, KINDS.pocket]; // their shadows on the table are painted
 
 // Levels by the measured time between pictures, in ms. Pictures of the camera often come only 30 times a second, and
 // drawing less doesn't change that: so slower than this is slow, and a change that didn't help isn't tried again.
@@ -104,7 +104,7 @@ export class Look {
     this.parallel = gl.getExtension('KHR_parallel_shader_compile');
     this.aniso = gl.getExtension('EXT_texture_filter_anisotropic');
     this.builder = new Builder();
-    this.values = { 'kinds[0]': new Float32Array(256), 'holes[0]': new Float32Array(4 * HOLES), dots: 1, time: 0, dark: 0, dome: 0, ridge: 0, arena: [1, 1, 1], eye: [0, 1, 0], cm: 0.08, pv: new Float32Array(16) };
+    this.values = { 'kinds[0]': new Float32Array(256), 'holes[0]': new Float32Array(4 * HOLES), 'jaws[0]': new Float32Array(4 * HOLES), nose: 0, rail: 0, dots: 1, time: 0, dark: 0, dome: 0, ridge: 0, arena: [1, 1, 1], eye: [0, 1, 0], cm: 0.08, pv: new Float32Array(16) };
     this.nothing = gl.createVertexArray();
     [this.balls, this.bladed] = [0, 0].map(() => this.instanced(sphere(24, 14), 3, [4, 4, 4, 4], MOST_BALLS)); // marbles with a picture inside, and those with blades
     [this.sunk, this.sunkBladed] = [0, 0].map(() => this.instanced(sphere(24, 14), 3, [4, 4, 4, 4], 16)); this.holes = []; // the same, on their way into a pocket
@@ -297,7 +297,7 @@ export class Look {
     if (level) need.push(['shade'], ['shadeBall']);
     if (level && o.theme.about.numbers[BARE]) need.push(['live', level]);
     if (level === 2 && o.theme.about.numbers[1] > 0) need.push(['mirror', 2], ['mirrorBlade', 2]);
-    if (this.holes.length) { need.push(['sink', level], ['sinkBlade', level]); need.push(...this.gaps(o, o.things[KINDS.boards], level), ...this.gaps(o, o.arena, level)); }
+    if (this.holes.length) { need.push(['sink', level], ['sinkBlade', level]); need.push(...this.gaps(o, o.things[RAIL], level), ...this.gaps(o, o.arena, level)); }
     return this.allReady([...need.map(a => this.program(...a)), ...this.madeFor(o, [o.arena, ...Object.values(o.things)], level)]);
   }
 
@@ -610,6 +610,7 @@ export class Look {
       if (kind === KINDS.ring) t.grow = t.hy / 0.02;
       if (kind === KINDS.dome) { t.dome = 2 * t.hy; if (state === 1) { t.kind = RIDGE; t.ridge = 1; } }
       if (kind === KINDS.wall && state === 1) t.kind = CHALK;
+      if (kind === KINDS.boards && state === 1) { t.kind = RAIL; t.wide = things[o + 9]; t.grow = t.wide / 0.25; }
       if (kind === KINDS.paddle && owned) t.slot = slot;
       if (kind === KINDS.cue) this.lean(t);
       const next = kind === KINDS.hill && state === NEXT, share = next || (kind === KINDS.hill && state <= CONTESTED && things[o + 9] > 0) ? things[o + 9] : -1;
@@ -622,10 +623,12 @@ export class Look {
     const floor = list.find(t => t.ridge), around = floor && list.find(t => t.kind === KINDS.boards);
     if (around) { around.dome = floor.dome / 2; around.ridge = 1; }
     // Pockets are as high as the boards, which have a gap there; a cue rises so that it clears them.
-    const rail = list.find(t => t.kind === KINDS.boards), holes = this.values['holes[0]'].fill(0), fits = m => !!m && holes[2] > 0 && this.gaps(this.now, m).every(a => this.program(...a).ready(this.parallel));
-    this.holes = list.filter(t => t.kind === KINDS.pocket).slice(0, HOLES).map(t => ({ x: t.x, z: t.z, r: t.hx }));
-    this.holes.forEach((h, i) => holes.set([h.x, h.z, h.r, (h.r + 0.012) ** 2], i * 4));
-    for (const t of list) if (t.kind === KINDS.pocket) { t.hz = t.corner = t.hx; t.y = t.hy = rail ? rail.hy : 0; } else if (t.kind === KINDS.cue) this.raise(t, rail ? 2 * rail.hy : 0);
+    const rail = list.find(t => t.kind === KINDS.boards || t.kind === RAIL), V = this.values, holes = V['holes[0]'].fill(0), jaws = V['jaws[0]'], fits = m => !!m && holes[2] > 0 && this.gaps(this.now, m).every(a => this.program(...a).ready(this.parallel));
+    this.holes = list.filter(t => t.kind === KINDS.pocket).slice(0, HOLES).map(t => ({ x: t.x, z: t.z, r: t.corner, deep: t.hx - t.corner, mouth: t.hz, turn: t.turn }));
+    // holes: the middle, the radius, and the square of how far the nearest corner of the mouth is; jaws: the way into the field, half the mouth, how deep.
+    this.holes.forEach((h, i) => { holes.set([h.x, h.z, h.r, h.deep ** 2 + h.mouth ** 2], i * 4); jaws.set([Math.cos(h.turn), Math.sin(h.turn), h.mouth, h.deep], i * 4); });
+    V.nose = rail && rail.wide ? box[0] - rail.hx : 0; V.rail = rail && rail.wide || 0;
+    for (const t of list) if (t.kind === KINDS.pocket) { t.y = t.hy = rail ? rail.hy : 0; t.grow = rail && rail.grow || 1; t.turn = -t.turn; } else if (t.kind === KINDS.cue) this.raise(t, rail);
     list.forEach(t => { const m = this.now && this.thing(this.now, t.form || t.kind); t.mesh = m && m.solid.concat(m.clear).every(([k]) => this.made(this.now, k).ready(this.parallel)) ? m : null; });
     if (rail) rail.cut = fits(rail.mesh);
     this.parted = fits(this.now && this.now.arena); // what stands on its edge: a tube, a rope, the line in Real world
@@ -634,8 +637,8 @@ export class Look {
   // A cue as it comes: the tip, half its length and its radius, and the direction (cos, sin) of its turn, in which it strikes.
   // As the mesh wants it: along z from the tip backwards, as high as the butt stands above the tip.
   lean(t) { t.turn = Math.PI / 2 - t.turn; t.hz = t.hx; t.hx = t.hy; t.corner = 0; t.grow = t.hx / 0.02; }
-  raise(t, high) {
-    const [hx, hz, c] = this.values.arena, dx = Math.sin(t.turn), dz = Math.cos(t.turn);
+  raise(t, rail) {
+    const [hx, hz, c] = rail ? [rail.hx, rail.hz, rail.corner] : this.values.arena, high = rail ? 2 * rail.hy : 0, dx = Math.sin(t.turn), dz = Math.cos(t.turn);
     let far = 0;
     for (let i = 0; i < 24; i++) { const d = -beyond(t.x - dx * far, t.z - dz * far, hx, hz, c); if (d < 0.004) break; far += d; }
     const slope = Math.min(0.9, Math.max(0.07, (high + 1.8 * t.hx - t.y) / Math.max(far, 0.05))), k = 1 / Math.hypot(1, slope);
@@ -799,7 +802,7 @@ export class Look {
   paint(o, pieces) {
     const V = this.values, [hx, hz, corner] = V.arena, { detail, level, theme, floor, table } = o, noiseT = this.pictureOf['0:' + detail], { wide: half, long } = this.shape, { shader, numbers } = theme.about;
     if (!o.arena) return;
-    const step = v => Math.round(v / STEP), shape = [hx, hz, corner].map(step).join(), was = [hx, 0, hz, Math.min(corner, hx, hz)], bare = numbers[BARE], high = wide => Math.min(LONGEST, Math.round(wide * long / half / PIECE) * PIECE);
+    const step = v => Math.round(v / STEP), shape = [hx, hz, corner, V.nose].map(step).join(), was = [hx, 0, hz, Math.min(corner, hx, hz)], bare = numbers[BARE], high = wide => Math.min(LONGEST, Math.round(wide * long / half / PIECE) * PIECE);
     // Without an arena nothing of them goes with the edge: painted once, for the full size.
     const from = o.made, whole = [from.wide, from.long, from.corner, from.room], key = bare ? whole.join() : shape;
     floor.want(key, FLOORS[detail], high(FLOORS[detail]), { was, ext: bare ? [whole[0] + whole[3] + 0.01, whole[1] + whole[3] + 0.01] : [hx + 0.01, hz + 0.01], arena: bare ? whole.slice(0, 3) : V.arena });

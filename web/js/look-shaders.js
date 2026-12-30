@@ -2,7 +2,8 @@
 // `spill` for its light on the table; all may use everything in LIGHT. Lengths: the arena's half width is 1, y = 0 is the platform's top.
 
 const LIGHT = `
-  uniform vec3 eye, sunDir, sunCol, skyCol, gndCol; uniform vec3 arena; uniform vec4 hot; uniform vec4 full; uniform float time, dark, high, strength, bare; uniform mat3 frame;
+  uniform vec3 eye, sunDir, sunCol, skyCol, gndCol; uniform vec3 arena; uniform vec4 hot; uniform vec4 full; uniform float time, dark, high, strength, bare, nose, rail; // nose: how far inside the edge a billiard table's cushions end, rail: how wide they are with the wood
+  uniform mat3 frame;
   uniform sampler2D noiseT, tileT;
   vec3 S(vec3 c) { return pow(c, vec3(2.2)); }
   vec3 S(float r, float g, float b) { return S(vec3(r, g, b)); }
@@ -183,13 +184,12 @@ const SHARED = `
     if (m == 4) { add = 1.; A = pow(abs(dot(N, v)), 3.5) * e; return c; }
     if (m == 5) { A = min(1., e + window(reflect(-v, N)) * .15); return c; }
     #ifdef POCKET
-    // 0: the hole, a flat piece in which one looks down a round shaft; .6: the ring around it; 1: what stands only beyond the arena.
+    // 0: the hole, a flat piece in which one looks down a round shaft; 1: what is around it.
     if (e < .3) {
-      vec2 q = (p.xz - mid.xz) / box.x, d = -v.xz; float k = max(dot(d, d), 1e-5), b = dot(q, d), t = (sqrt(max(b * b - k * (dot(q, q) - 1.), 0.)) - b) / k, y = -v.y * t * box.x;
+      vec2 q = (p.xz - mid.xz) / box.w, d = -v.xz; float k = max(dot(d, d), 1e-5), b = dot(q, d), t = (sqrt(max(b * b - k * (dot(q, q) - 1.), 0.)) - b) / k, y = -v.y * t * box.w;
       vec2 w = -(q + d * t); float down = exp(y * 9.);
       return c * dusk() * (skyCol * .5 * down + sunCol * (.12 + max(0., dot(w, sunDir.xz))) * down * down) * smoothstep(1., .93, length(q) * step(-.02, y));
     }
-    if (e > .8 && edge(p.xz) < -.004) discard;
     return lit(c * (.86 + .28 * bumps(vec2(atan(p.z - mid.z, p.x - mid.x), p.y * 2.)).g), N, s, .8) + (window(reflect(-v, N)) * .3 + fres(N, v) * .12) * sunCol;
     #endif
     if (m == 28) { A = e * e * (3. - 2. * e); return vec3(0.); }
@@ -212,11 +212,15 @@ export const COMMON = m => m < 8 || m > 26;
 export const sceneFs = (own, material) => `${material === 27 ? '#define POCKET\n' : ''}in vec3 p, n, l; in vec4 tint; out vec4 o; uniform vec4 owner; // colour, and the share of the time that is over or -1
   ${theirs((COMMON(material) ? SHARED : own).replace(/\bm == (\d+)\b/g, (_, k) => String(+k === material)), '')}
   #ifdef CUT
-  uniform vec4 holes[8];
+  uniform vec4 holes[8], jaws[8];
   #endif
   void main() {
-    #ifdef CUT // the gaps at the pockets, in the boards and in what stands on the arena's edge
-    if (p.y > -.055) for (int i = 0; i < 8; i++) { vec2 d = p.xz - holes[i].xy; if (dot(d, d) < holes[i].w) discard; }
+    #ifdef CUT // the gaps at the pockets, in the rail and in what stands on the arena's edge: the hole, and between the jaws in front of it
+    if (p.y > -.055) for (int i = 0; i < 8; i++) {
+      vec2 d = p.xz - holes[i].xy; float r = holes[i].z, far = dot(d, d);
+      if (far < r * r) discard;
+      if (far < holes[i].w) { float s = dot(d, jaws[i].xy); if (s > 0. && abs(d.x * jaws[i].y - d.y * jaws[i].x) < mix(r, jaws[i].z, s / jaws[i].w)) discard; }
+    }
     #endif
     c = tint.rgb; e = tint.a; vec3 N = normalize(n);
     #if LEVEL == 0
