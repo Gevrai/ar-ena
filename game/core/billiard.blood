@@ -86,11 +86,13 @@ const BILLIARD_WHITE: u32 = 0
 const BILLIARD_BLACK: u32 = 10
 const BILLIARD_BLACK_POINTS: u32 = 3
 const BILLIARD_POINTS: u32 = 12
-/// Colours of the coloured ones, among the players'.
-const BILLIARD_COLORS: [u32; 9] = [7, 2, 6, 4, 1, 0, 8, 5, 11]
-/// Kinds of marble: a corkscrew shows how it rolls; white and black are plain as pearls.
+/// Colours of the coloured ones: the look's own set for green cloth, so that no two are alike.
+const BILLIARD_COLORS: [u32; 9] = [18, 19, 20, 21, 22, 23, 24, 25, 26]
+/// Kinds of marble: a corkscrew shows how it rolls; the white one is plain as a pearl.
 const BILLIARD_TWISTED: u32 = 3
 const BILLIARD_PEARL: u32 = 7
+/// The black one's, darker than pearl.
+const BILLIARD_DEEP: u32 = 5
 
 /// Between two marbles of the triangle, in radii: near, but none pushes the other.
 const BILLIARD_APART: f32 = 2.03
@@ -111,7 +113,7 @@ fn billiard_ball(_players: u32) -> f32 { 0.5 }
 
 fn billiard_paint(l: Loose) -> u32 {
     if l.state == BILLIARD_WHITE { return 1 + 16 + 32 * BILLIARD_PEARL }
-    if l.state >= BILLIARD_BLACK { return 1 + 17 + 32 * BILLIARD_PEARL }
+    if l.state >= BILLIARD_BLACK { return 1 + 17 + 32 * BILLIARD_DEEP }
     1 + BILLIARD_COLORS[(l.state - 1).to_u64()] + 32 * BILLIARD_TWISTED
 }
 

@@ -4,7 +4,7 @@
 // Parts, all by default: sides, solo, view, missing, room, figures, version, phone, panel, theme, round-<key> (every minigame in its
 // theme, a whole round; about a minute each), and for bomb, crown and hoops with real play near-<key> (camera and WebXR), room-<key> and
 // phone-<key> (two phones, over the server and phone to phone). petanque and goals have the same, and xr-petanque, teams-petanque and roomteams-petanque (four
-// players in two teams, alone with bots and over the server), four-petanque, near-ringer, xr-ringer, room-ringer, phone-ringer, aim-billiard and flat-billiard (it goes where the cue shows), throw-<key>, throw-ar and throw-room (what is drawn when a ball leaves the hand), floor-goals and sides-goals (without a browser), paddle (from the phone's movement to the drawn paddle, from every side) and delay.
+// players in two teams, alone with bots and over the server), four-petanque, near-ringer, xr-ringer, room-ringer, phone-ringer, aim-billiard and flat-billiard (it goes where the cue shows), room-billiard, phone-billiard, throw-<key>, throw-ar and throw-room (what is drawn when a ball leaves the hand), floor-goals and sides-goals (without a browser), paddle (from the phone's movement to the drawn paddle, from every side) and delay.
 import assert from 'node:assert/strict';
 import { readFile, writeFile, mkdir, rm, mkdtemp, cp } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
@@ -772,14 +772,19 @@ if (BILLIARD) {
   const strikes = async (p, power, name) => {
     await until('my turn', () => myTurn(p), 60000); await until('the button', () => p.shown('throwButton')); await sleep(1500);
     if (name) await shot(p, name);
-    const cue = await cueOf(p), from = await whiteOf(p);
+    const cue = await cueOf(p), from = await whiteOf(p), others = (await marks(p, BALLS)).filter(t => t[1] !== 0 && t[3] > 0);
     // The first few places after the strike, before it touches anything.
     await p.eval(`(() => { window.__way = []; const go = () => { const t = __gm.things; for (let i = 0; i < t.length; i += 12) if (t[i] === 2 && t[i + 1] === 0) __way.push([t[i + 2], t[i + 4]]); if (__way.length < 400) requestAnimationFrame(go); }; go(); })()`);
     await release(p, power);
     const to = await until('it rolls', () => p.eval(`__way.find(([x, z]) => Math.hypot(x - ${from[2]}, z - ${from[4]}) > 0.06)`), 6000);
     const way = Math.atan2(to[1] - from[4], to[0] - from[2]);
     console.log(`     ${name}: cue ${(cue[11] / D).toFixed(1)}, struck ${(way / D).toFixed(1)} degrees`);
-    assert.ok(cue[8] === await p.eval('__gm.me') && turnBy(way, cue[11]) < 2, `cue ${cue[11] / D}, way ${way / D}`);
+    // A picture can come late, after it has met a marble or a cushion that lay in the way: then its way says nothing.
+    const far = Math.hypot(to[0] - from[2], to[1] - from[4]), c = Math.cos(cue[11]), s = Math.sin(cue[11]), r = from[5], [, , , , wide, , , , long] = await view(p);
+    const near = others.filter(t => { const x = t[2] - from[2], z = t[4] - from[4], on = x * c + z * s; return on > 0 && on < far + 3 * r && Math.abs(z * c - x * s) < 2.05 * r; });
+    const met = near.length > 0 || Math.abs(from[2] + c * far) > wide - 1.1 * r || Math.abs(from[4] + s * far) > (long || wide) - 1.1 * r;
+    if (met) console.log(`     ${name}: seen first after ${(far / r).toFixed(1)} radii, ${near.length} marbles in the way`);
+    assert.ok(cue[8] === await p.eval('__gm.me') && (met || turnBy(way, cue[11]) < 2), `cue ${cue[11] / D}, way ${way / D}, seen after ${far / r} radii`);
     return { cue, from };
   };
   await test('aim-billiard', 'Billiards in WebXR: from the phone over the white marble, also after walking around', async () => {
@@ -798,6 +803,38 @@ if (BILLIARD) {
       await sleep(150); await shot(p, `billiard-roll-${i}`);
     }
     quiet(p);
+  });
+  // Two pages without AR: each strikes once; the other sees the cue of whose turn it is, and then the same table.
+  const billiardPair = async (a, b, name) => {
+    await until('both', async () => (await count(a)) === '2' && (await count(b)) === '2');
+    await tab(a, 'game'); await mode(a, BILLIARD.mode, 'roomGames');
+    for (const p of [a, b]) await dressed(p, 'billiard');
+    await a.eval(`document.querySelector('[data-tab=game]').click()`); await sleep(1300);
+    await a.click('startRound');
+    for (const p of [a, b]) await is(p, 2);
+    const seen = new Set(), table = async p => (await marks(p, BALLS)).map(t => [t[1], t[2].toFixed(2), t[4].toFixed(2)].join(' ')).sort().join();
+    for (let i = 0; i < 6 && seen.size < 2; i++) {
+      await until('somebody’s turn', async () => (await myTurn(a)) || (await myTurn(b)), 20000);
+      const [p, q] = (await myTurn(a)) ? [a, b] : [b, a], me = await p.eval('__gm.me');
+      await until('the other sees the cue', async () => { const [x, y] = [await cueOf(p), await cueOf(q)]; return x && y && y[8] === me && turnBy(x[11], y[11]) < 2; }, 5000);
+      await strikes(p, 0.6, `${name}-billiard-${i}`); seen.add(me);
+      await until('the same table at both', async () => ((await myTurn(a)) || (await myTurn(b))) && (await table(a)) === (await table(b)), 12000);
+    }
+    assert.equal(seen.size, 2, 'both had their turn');
+    await shot(b, `${name}-billiard`);
+    quiet(a, b);
+  };
+  await test('room-billiard', 'Billiards over the server: a strike of each', async () => {
+    const a = await open(SERVER, { name: 'Ada' }, { width: 360, height: 640 });
+    await a.click('together');
+    const c = await code(a), b = await open(SERVER + '?room=' + c, { name: 'Bo', color: 3 }, { width: 740, height: 360, angle: 90 });
+    await b.click('join');
+    await billiardPair(a, b, 'room');
+  });
+  await test('phone-billiard', 'Billiards phone to phone: a strike of each', async () => {
+    const { h, g } = await phones({ name: 'Ada' }, { name: 'Bo', color: 3 }, { width: 740, height: 360, angle: 90 });
+    await until('the lobby', () => g.shown('lobby'));
+    await billiardPair(h, g, 'phone');
   });
   await test('flat-billiard', 'Billiards without AR: the thumb turns the cue, upright and sideways, with the dotted line', async () => {
     for (const [w, h, a] of [[360, 640, 0], [740, 360, 90]]) {
