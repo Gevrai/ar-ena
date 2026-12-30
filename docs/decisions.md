@@ -304,3 +304,11 @@ decided. Never delete an entry; write a new one that replaces it.
 - Played with three: "it worked super well". The game between phones without the server (p2p) is what they try next.
 - Tag, zombies and crown have the walls on by default: "its weird to respawn". The host can still take them away. Hot bomb and
   king of the hill too, asked and agreed the same day.
+
+## 2026-12-30 — Billiards (user)
+- "add a minigame for a kind of billiard game!" The rest is the orchestrator's first proposal, open to change after playing:
+  2 to 6 players in turns, alone with bots. A long table, a cushion all around, six pockets. The white marble lies on the table;
+  one walks around it and aims by looking over it, like with a real cue; the usual power button, with a cue that draws back as
+  the power rises. Nine coloured marbles give 1 point, the black one 3. Who pots something goes on, three shots in a row at
+  most. The white one in a pocket costs a point and comes back to its place. The dotted line is the option "Aim line", off at first.
+- Its own theme "Billiard table": green cloth, wooden rails, brass at the pockets; other minigames can use it too.
