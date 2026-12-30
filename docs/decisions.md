@@ -326,5 +326,5 @@ decided. Never delete an entry; write a new one that replaces it.
 - Billiards, answers: full power is good as it is. Aiming by walking around the table is "actually fun haha bit tiring but thats the
   point! the game is part of the world": so it stays, no shortcut for it in AR. 8-ball and snooker: yes; the points game stays for
   evenings with 3, 4 or 5 players.
-- Fouls in 8-ball and snooker (orchestrator, open to change): simple at first. Pool: the other side places the white one anywhere.
-  Snooker: the other side gets the penalty points.
+- Rules of 8-ball and snooker (user): "do the official rules". So WPA for 8-ball and WPBSA for snooker, fouls included; what an app
+  can't have (a foot off the floor, touching a ball by hand) is left out and listed in `docs/game-modes.md`. The points game keeps its own.
