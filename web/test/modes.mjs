@@ -4,7 +4,7 @@
 // Parts, all by default: sides, solo, view, missing, room, figures, version, phone, panel, theme, round-<key> (every minigame in its
 // theme, a whole round; about a minute each), and for bomb, crown and hoops with real play near-<key> (camera and WebXR), room-<key> and
 // phone-<key> (two phones, over the server and phone to phone). petanque and goals have the same, and xr-petanque, teams-petanque and roomteams-petanque (four
-// players in two teams, alone with bots and over the server), four-petanque, near-ringer, xr-ringer, room-ringer, phone-ringer, aim-billiard and flat-billiard (it goes where the cue shows), room-billiard, phone-billiard, throw-<key>, throw-ar and throw-room (what is drawn when a ball leaves the hand), floor-goals and sides-goals (without a browser), paddle (from the phone's movement to the drawn paddle, from every side) and delay.
+// players in two teams, alone with bots and over the server), four-petanque, near-ringer, xr-ringer, room-ringer, phone-ringer, aim-billiard and flat-billiard (it goes where the cue shows), room-billiard, phone-billiard, flat-pool, aim-pool, room-pool (8-ball), throw-<key>, throw-ar and throw-room (what is drawn when a ball leaves the hand), floor-goals and sides-goals (without a browser), paddle (from the phone's movement to the drawn paddle, from every side) and delay.
 import assert from 'node:assert/strict';
 import { readFile, writeFile, mkdir, rm, mkdtemp, cp } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
@@ -58,6 +58,7 @@ const spy = `(() => { const start = WebAssembly.instantiate, log = window.__gm =
     x.gm_view = (h, p, n) => { const k = e.gm_view(h, p, n); log.view = Array.from(new Float32Array(e.memory.buffer, p, n)); if (log.view[1] === 3 && !document.getElementById('card').hidden) log.result = document.getElementById('title').textContent; return k; };
     x.gm_things = (h, p, n) => { const k = e.gm_things(h, p, n); log.things = Array.from(new Float32Array(e.memory.buffer, p, k * 12)); return k; };
     x.gm_events = (h, p, n) => { const k = e.gm_events(h, p, n), v = new Float32Array(e.memory.buffer, p, k * 8); for (let i = 0; i < v.length; i += 8) if (v[i] === 33) (log.strikes = log.strikes || []).push([v[i + 1], v[i + 3], performance.now()]); return k; };
+    x.gm_told = (h, p, n) => { const k = e.gm_told(h, p, n); log.told = Array.from(new Float32Array(e.memory.buffer, p, k)); return k; };
     x.gm_scores = (h, p, n) => { const k = e.gm_scores(h, p, n); log.scores = Array.from(new Float32Array(e.memory.buffer, p, 17)); return k; };
     return { instance: { exports: x } }; };
   // How many balls the last picture had: three more for the figure of each other phone.
@@ -874,6 +875,109 @@ if (BILLIARD) {
       await sleep(200); await shot(p, `billiard-flat-${w}-roll`);
       quiet(p);
     }
+  });
+}
+
+// ---- 8-ball: the white marble in hand, the called pocket and the choices. The rules are tested in Blood.
+if (BILLIARD) {
+  const FIRST = ['Math.random = () => 0.5;']; // with this seed the player breaks
+  const POOL = { mode: BILLIARD.mode, option: 1 }, [AIM, HAND, ASK, ROLLS] = [0, 1, 2, 3];
+  const told = p => p.eval('__gm.told'), stage = async p => (await told(p))[0], whiteAt = async p => (await marks(p, BALLS)).find(t => t[1] === 0);
+  const pickText = p => p.eval(`[...document.querySelectorAll('#picks button')].map(b => b.textContent).join()`);
+  const pick = async (p, n) => { await until('the button ' + n, () => p.eval(`!!document.querySelector('#picks [data-pick="${n}"]')`), 5000); const [x, y] = await p.eval(`(() => { const r = document.querySelector('#picks [data-pick="${n}"]').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`); await p.tap(x, y); };
+  const fits = async p => { for (const id of ['board', 'picks', 'words']) assert.ok(!(await p.shown(id)) || (await nothingBeyond(p, id)), id + ' is in the picture'); };
+  const mineNow = async p => { const v = await view(p); return v[1] === 2 && v[15] === (await p.eval('__gm.me')) && (await stage(p)) !== ROLLS; };
+  // One turn of this page: puts the white marble down, answers, strikes. `look`: what to do before the strike.
+  const turn = async (p, power, look = async () => {}) => {
+    await until('my turn', () => mineNow(p), 90000);
+    if ((await stage(p)) === ASK) { await pick(p, 1); await until('answered', async () => (await stage(p)) !== ASK, 5000); }
+    if (!(await mineNow(p))) return;
+    if ((await stage(p)) === HAND) { await pick(p, 1); await until('it is down', async () => (await stage(p)) === AIM, 5000); }
+    await until('the strike button', () => p.shown('throwButton'));
+    await sleep(500); await look();
+    await release(p, power);
+    await until('it rolls', async () => (await stage(p)) === ROLLS, 5000);
+  };
+  await test('flat-pool', '8-ball without AR: the thumb moves the white marble, then turns the cue; the called pocket, another one, a safety shot; in both formats', async () => {
+    for (const [w, h, a] of [[360, 640, 0], [740, 360, 90]]) {
+      const p = await open(FILES + 's/', { ...POOL, bots: 1, level: 3 }, { inject: FIRST, width: w, height: h, angle: a, dpr: 1 }), name = `pool-flat-${w}`;
+      await p.click('flat'); await until('the card', () => p.shown('card'), 15000);
+      assert.match(await p.text('place'), /Two sides/); await shot(p, name + '-card');
+      await p.click('go'); await is(p, 2); await shot(p, name + '-start');
+      const put = (kind, x, y) => p.eval(`document.getElementById('pad').dispatchEvent(new PointerEvent('pointer${kind}', { clientX: ${x}, clientY: ${y}, pointerId: 9 }))`);
+      let moved = false, called = false, foul = false;
+      for (let i = 0; i < 5 && !(moved && called && foul); i++) {
+        await until('my turn', () => mineNow(p), 90000);
+        if ((await stage(p)) === HAND && !moved) {
+          const from = await whiteAt(p); await sleep(600);
+          await put('down', 90, h - 90); await put('move', w > h ? 50 : 130, h - 90); await sleep(500); await put('up', w > h ? 50 : 130, h - 90); await sleep(400);
+          const to = await whiteAt(p);
+          assert.ok(Math.hypot(to[2] - from[2], to[4] - from[4]) > 0.1, `moved from ${from[2]} ${from[4]} to ${to[2]} ${to[4]}`);
+          await fits(p); await shot(p, name + '-hand'); moved = true;
+        }
+        await turn(p, 0.85, async () => {
+          const t = await told(p);
+          if (t[11] || !t[6] || called) return;
+          await fits(p); await shot(p, name + '-call');
+          await pick(p, 1); await until('another pocket', async () => (await told(p))[7] !== t[7], 3000);
+          await pick(p, 2); await until('a safety shot', async () => (await told(p))[8] === 1, 3000); await shot(p, name + '-safety');
+          called = true;
+        });
+        await sleep(700); await shot(p, `${name}-roll-${i}`);
+        await until('the next turn', async () => (await stage(p)) !== ROLLS || (await phase(p)) !== 2, 20000);
+        if ((await told(p))[9]) { await sleep(300); await fits(p); await shot(p, name + '-foul'); foul = true; }
+        if ((await phase(p)) !== 2) break;
+      }
+      assert.ok(moved && called, `moved ${moved}, called ${called}`);
+      quiet(p);
+    }
+  });
+  await test('aim-pool', '8-ball in WebXR: the white marble goes to where the phone looks, and stays behind the line', async () => {
+    const inject = await XR(), p = await open(FILES + 'v/', { ...camera, ...POOL, bots: 1, level: 2 }, { inject: [...FIRST, ...inject.xr], width: 360, height: 640 });
+    await p.eval(`document.getElementById('playGame').click()`);
+    await arena(p); await until('the card', () => p.shown('card')); await p.click('go'); await is(p, 2);
+    await until('the break', () => mineNow(p));
+    assert.equal(await stage(p), HAND);
+    const conf = JSON.parse(inject.xr[2].replace(/^window.__xr = |;$/g, '')), zone = (await told(p))[10], [, , , , , wide, , long] = (await marks(p, 6))[0];
+    const r = (await whiteAt(p))[5];
+    for (const [i, target] of [[0.05, 0.1], [-0.05, 0.12]].entries()) {
+      const middle = M.mul(conf.table, M.poseOf([0, 0, 0, 1], [target[0], 0, target[1]])).slice(12, 15), v = Array.from(lookAt(middle, 0.45, 55 * D, 0.6));
+      await p.eval(`(() => { __xr.views[${i + 1}] = ${JSON.stringify(v)}; __xr.phase = ${i + 1}; })()`); await sleep(1500);
+      const at = placeOf(M.mul(v, conf.table), 0.12, 0.1), far = (at[1] - r) / -at[4], want = [at[0] + at[3] * far, at[2] + at[5] * far], white = await whiteAt(p);
+      const x = Math.max(-wide + r, Math.min(wide - r, want[0])), z = Math.max(zone === 2 ? long / 2 : -long + r, Math.min(long - r, want[1]));
+      assert.ok(Math.hypot(white[2] - x, white[4] - z) < 0.2, `it is at ${white[2]} ${white[4]}, the look at ${want}`);
+      await shot(p, 'pool-xr-hand-' + i);
+    }
+    await turn(p, 0.9, () => shot(p, 'pool-xr-aim')); await sleep(400); await shot(p, 'pool-xr-roll');
+    quiet(p);
+  });
+  await test('room-pool', '8-ball over the server: both put the white marble down and strike, and both see the same', async () => {
+    const a = await open(SERVER, { name: 'Ada' }, { width: 360, height: 640 });
+    await a.click('together');
+    const c = await code(a), b = await open(SERVER + '?room=' + c, { name: 'Bo', color: 3 }, { width: 740, height: 360, angle: 90 });
+    await b.click('join');
+    await until('both', async () => (await count(a)) === '2' && (await count(b)) === '2');
+    await tab(a, 'game'); await mode(a, BILLIARD.mode, 'roomGames');
+    await until('its options', () => a.eval(`!!document.querySelector('#roomGames [data-option="1"]') && /Pot the marbles/.test(document.getElementById('gameHelp').textContent)`), 5000);
+    await a.eval(`document.querySelector('#roomGames [data-option="1"]').click()`);
+    await until('8-ball at both', async () => (await a.text('gameHelp')).startsWith('Two sides') && (await b.text('gameHelp')).startsWith('Two sides'), 5000);
+    await a.eval(`document.querySelector('[data-tab=game]').click()`); await sleep(1300);
+    await a.click('startRound');
+    for (const p of [a, b]) await is(p, 2);
+    const seen = new Set(), table = async p => (await marks(p, BALLS)).map(t => [t[1], t[2].toFixed(2), t[4].toFixed(2)].join(' ')).sort().join();
+    let asked = false;
+    for (let i = 0; i < 8 && seen.size < 2; i++) {
+      await until('somebody’s turn', async () => (await mineNow(a)) || (await mineNow(b)), 20000);
+      const [p, q] = (await mineNow(a)) ? [a, b] : [b, a];
+      await until('the same at the other', async () => { const [x, y] = [await told(p), await told(q)]; return x[0] === y[0] && x[2] === y[2] && x[1] === y[1]; }, 5000);
+      await shot(q, `room-pool-${i}-other`);
+      if ((await stage(p)) === ASK) { asked = true; await until('the question', () => p.shown('picks')); await sleep(400); await fits(p); await shot(p, 'room-pool-question'); }
+      await turn(p, i ? 0.9 : 0.4, () => shot(p, `room-pool-${i}`)); // a weak break first: the other side decides
+      seen.add(await p.eval('__gm.me'));
+      await until('the same table at both', async () => ((await mineNow(a)) || (await mineNow(b))) && (await table(a)) === (await table(b)), 15000);
+    }
+    assert.equal(seen.size, 2, 'both had their turn'); assert.ok(asked, 'the other side was asked');
+    quiet(a, b);
   });
 }
 

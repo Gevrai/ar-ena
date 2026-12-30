@@ -1,0 +1,442 @@
+namespace game
+
+/// A frame in play: the white marble in hand behind the string, before the break.
+fn pool_round(people: u32, seed: u32 = 9) -> Game needs { std.test.Asserts } {
+    let g = Game.new(seed)
+    assert g.choose(10, 1) && g.shape(2.0, 0.1)
+    for _ in 0..people {
+        let _ = g.join(0)
+    }
+    assert g.start()
+    run(mut g, 182)
+    assert g.phase is .Play && g.turn < NOBODY && g.memo[BILLIARD_STAGE] == BILLIARD_HAND && g.memo[BILLIARD_BREAK] == 1
+    g.events.clear()
+    g
+}
+
+/// The frame after the break: only these marbles, and this side aims with the full ones, or with an open table.
+fn pool_table(list: [(u32, f32, f32)], open: bool = false) -> Game needs { std.test.Asserts } {
+    let g = pool_round(2)
+    g.memo[BILLIARD_BREAK] = 0
+    let side = g.memo[BILLIARD_SIDE]
+    billiard_turn(mut g, side, 0)
+    if !open { g.memo[BILLIARD_GROUP] = side }
+    g.drop_loose(NOBODY)
+    for (n, x, z) in list {
+        billiard_lay(mut g, if n == 0 { 0 } else { BILLIARD_POOL + n }, x, z)
+    }
+    g.events.clear()
+    g
+}
+
+/// Presses one of the buttons for choosing, and lets it go.
+fn pool_press(mut g: Game, n: u32) {
+    let i = g.turn
+    g.input(i, 0.0, 0.0, n)
+    g.input(i, 0.0, 0.0, 0)
+}
+
+fn pool_shot(mut g: Game, ux: f32, uz: f32, power: f32) needs { std.test.Asserts } {
+    billiard_hit(mut g, ux, uz, power)
+    let _ = billiard_wait(mut g)
+}
+
+test "the triangle: the first on the foot spot, the black one in the middle, one of each group in the corners, the rest by chance" {
+    let kinds: u32 = 0
+    for seed in 1u32..=12 {
+        let g = pool_round(2, seed)
+        let tip = billiard_pool_tip(g)
+        assert g.loose.len() == 16 && (tip + g.field().hz * 0.5).abs() < 0.001 && billiard_present(g) == 0xffff
+        assert g.loose[4].state == BILLIARD_POOL + 8
+        let (a, b) = (billiard_number(g.loose[10]), billiard_number(g.loose[14]))
+        assert (a < 8) != (b < 8)
+        if a < 8 { kinds += 1 }
+        for i in 0u64..16 {
+            for j in 0..i {
+                let (p, q) = (g.bodies[SLOTS + i], g.bodies[SLOTS + j])
+                assert sim.length(p.x - q.x, p.z - q.z) > g.radius() * 2.0
+            }
+        }
+    }
+    assert kinds > 0 && kinds < 12
+}
+
+test "the white marble in hand follows the look, stays behind the string, and one press puts it down" {
+    let g = pool_round(2)
+    let i = g.turn
+    let string = billiard_string(g)
+    assert g.in_hand(i.to_u64(), g.throwing()) == 0
+    for (x, z) in [(0.3f32, 1.2f32), (-0.4, 1.4), (0.2, -0.5), (3.0, 1.0)] {
+        assert g.phone(i, 0.0, 3.0, 3.0, x, -3.0 + g.radius(), z - 3.0)
+        run(mut g, 60)
+        let o = g.bodies[SLOTS + (billiard_white(g) ?? 0)]
+        assert o.z > string && g.field().inset(g.radius()).holds(o.x, o.z)
+        if x < 1.0 { assert (o.x - x).abs() < 0.02 && (o.z - z.max(string)).abs() < 0.02 }
+    }
+    pool_press(mut g, 1)
+    assert g.memo[BILLIARD_STAGE] == BILLIARD_AIM && g.in_hand(i.to_u64(), g.throwing()) == 1
+    // It may be taken up again until the shot.
+    pool_press(mut g, 3)
+    assert g.memo[BILLIARD_STAGE] == BILLIARD_HAND
+    let copy = Game.new(1)
+    assert copy.load(bytes_of(g)) && bytes_of(copy) == bytes_of(g)
+}
+
+test "in hand anywhere it goes around the others and never onto them" {
+    let g = pool_table([(0, 0.0, 1.0), (1, 0.0, 0.0), (9, 0.13, 0.0), (8, 0.3, 0.5)])
+    let side = g.memo[BILLIARD_SIDE]
+    billiard_turn(mut g, side, BILLIARD_ANYWHERE)
+    let i = g.turn
+    for k in 0u32..80 {
+        let z = 0.6 - k.to_f32() * 0.015
+        assert g.phone(i, 0.0, 3.0, 3.0, 0.03, -3.0 + g.radius(), z - 3.0)
+        run(mut g, 4)
+        let o = g.bodies[SLOTS]
+        for j in 1u64..4 {
+            assert sim.length(g.bodies[SLOTS + j].x - o.x, g.bodies[SLOTS + j].z - o.z) > g.radius() * 2.0
+        }
+    }
+    run(mut g, 60)
+    assert g.bodies[SLOTS].z < -0.4
+}
+
+test "break: with a pot one goes on and the table is open, without one the others are on" {
+    let g = pool_round(2)
+    let side = g.memo[BILLIARD_SIDE]
+    // Facts of a shot, as if it had rolled.
+    for (down, rails, next) in [(0x4u32, 0u32, side), (0x204, 0, side), (0, 0x3c, 3 - side), (0, 0xff00, 3 - side)] {
+        let h = pool_round(2)
+        h.memo[BILLIARD_STAGE] = BILLIARD_AIM
+        h.memo[BILLIARD_FIRST] = 1
+        h.memo[BILLIARD_DOWN] = down
+        h.memo[BILLIARD_RAILS] = rails
+        billiard_pool_rules(mut h)
+        assert h.memo[BILLIARD_SIDE] == next && h.memo[BILLIARD_STAGE] == BILLIARD_AIM && h.memo[BILLIARD_GROUP] == 0 && h.memo[BILLIARD_BREAK] == 0 && h.memo[BILLIARD_REASON] == 0
+    }
+}
+
+test "a weak break: the others play on, break themselves, or let the same side break again" {
+    for answer in [1u32, 2, 3] {
+        for fell in [false, true] {
+            let g = pool_round(2)
+            let side = g.memo[BILLIARD_SIDE]
+            // Three marbles at a cushion are too few, and the white one doesn't count.
+            g.memo[BILLIARD_DOWN] = if fell { 1 } else { 0 }
+            g.memo[BILLIARD_RAILS] = 0xf
+            billiard_pool_rules(mut g)
+            assert g.memo[BILLIARD_STAGE] == BILLIARD_ASK && g.memo[BILLIARD_QUESTION] == BILLIARD_WEAK && g.memo[BILLIARD_SIDE] == 3 - side && g.memo[BILLIARD_REASON] == BILLIARD_NOT_OPENED
+            let copy = Game.new(1)
+            assert copy.load(bytes_of(g)) && bytes_of(copy) == bytes_of(g)
+            pool_press(mut g, answer)
+            assert g.memo[BILLIARD_SIDE] == if answer == 3 { side } else { 3 - side }
+            assert g.memo[BILLIARD_BREAK] == if answer == 1 { 0 } else { 1 }
+            assert g.memo[BILLIARD_ZONE] == if answer == 1 && !fell { 0 } else { BILLIARD_BEHIND }
+        }
+    }
+}
+
+test "the black one at the break comes back or it is broken again; with the white one the others decide" {
+    for white in [false, true] {
+        for answer in [1u32, 2] {
+            let g = pool_round(2)
+            let side = g.memo[BILLIARD_SIDE]
+            g.loose[4].sunk = true
+            g.memo[BILLIARD_DOWN] = BILLIARD_EIGHT | (if white { 1u32 } else { 0 })
+            run(mut g, 1)
+            g.memo[BILLIARD_FIRST] = 1
+            billiard_pool_rules(mut g)
+            let next = if white { 3 - side } else { side }
+            assert g.memo[BILLIARD_STAGE] == BILLIARD_ASK && g.memo[BILLIARD_SIDE] == next && g.memo[BILLIARD_RESULT] == 0
+            pool_press(mut g, 3)
+            assert g.memo[BILLIARD_STAGE] == BILLIARD_ASK
+            pool_press(mut g, answer)
+            assert g.memo[BILLIARD_SIDE] == next && g.memo[BILLIARD_BREAK] == answer - 1 && billiard_present(g) & BILLIARD_EIGHT != 0
+            assert g.memo[BILLIARD_ZONE] == if white || answer == 2 { BILLIARD_BEHIND } else { 0 }
+        }
+    }
+}
+
+test "a scratch at the break: in hand behind the string; from there the first one hit has to lie beyond it" {
+    let g = pool_round(2)
+    let side = g.memo[BILLIARD_SIDE]
+    g.memo[BILLIARD_DOWN] = 3
+    billiard_pool_rules(mut g)
+    assert g.memo[BILLIARD_SIDE] == 3 - side && g.memo[BILLIARD_ZONE] == BILLIARD_BEHIND && g.memo[BILLIARD_BREAK] == 0 && g.memo[BILLIARD_REASON] == BILLIARD_NOT_WHITE
+    for (z, reason) in [(1.3f32, BILLIARD_NOT_BEHIND), (0.3, 0u32)] {
+        let h = pool_table([(0, -0.3, 1.3), (1, 0.2, z), (9, -0.6, -1.2)], true)
+        h.memo[BILLIARD_ZONE] = BILLIARD_BEHIND
+        let far = sim.length(0.5, z - 1.3)
+        pool_shot(mut h, 0.5 / far, (z - 1.3) / far, 0.6)
+        if h.memo[BILLIARD_REASON] != reason { std.test.fail_msg("$z: ${h.memo[BILLIARD_REASON]}") }
+    }
+}
+
+test "all in front of the string is nothing: the nearest comes to the foot spot" {
+    let g = pool_table([(0, 0.0, 1.0), (1, 0.2, 1.3), (9, 0.4, 1.1), (8, 0.0, 0.0)], true)
+    let side = g.memo[BILLIARD_SIDE]
+    billiard_pool_next(mut g, side, BILLIARD_BEHIND)
+    assert (g.bodies[SLOTS + 2].z - billiard_pool_tip(g)).abs() < 0.001 && (g.bodies[SLOTS + 1].z - 1.3).abs() < 0.001
+}
+
+test "the first called pot decides the groups, and one goes on; the called marble in another pocket doesn't count" {
+    for wrong in [false, true] {
+        let g = pool_table([(0, 0.0, 0.0), (10, 0.4, 0.0), (1, -0.5, 1.0), (8, 0.0, -1.0)], true)
+        let side = g.memo[BILLIARD_SIDE]
+        let i = g.turn
+        assert g.phone(i, -3.0, 2.5, 0.0, 3.0, -2.5, 0.0)
+        run(mut g, 90)
+        let (ball, pocket) = billiard_pool_called(g)
+        assert ball == 10 && pocket == 5 && g.things[4].state == 1
+        if wrong { pool_press(mut g, 1) }
+        pool_shot(mut g, 1.0, 0.0, 0.45)
+        assert billiard_present(g) == 0x103
+        assert g.memo[BILLIARD_SIDE] == if wrong { 3 - side } else { side }
+        if wrong { assert g.memo[BILLIARD_GROUP] == 0 } else { assert billiard_group(g, side) == .Some(1) && billiard_group(g, 3 - side) == .Some(0) && g.balls[i.to_u64()].score == 1 }
+        assert g.memo[BILLIARD_REASON] == 0
+    }
+}
+
+test "a safety shot passes the turn, and what falls stays down" {
+    let g = pool_table([(0, 0.0, 0.0), (1, 0.4, 0.0), (9, -0.5, 1.0), (8, 0.0, -1.0)])
+    let side = g.memo[BILLIARD_SIDE]
+    pool_press(mut g, 2)
+    assert g.told_at(8) == 1.0
+    pool_shot(mut g, 1.0, 0.0, 0.45)
+    assert g.memo[BILLIARD_SIDE] == 3 - side && billiard_present(g) & 2 == 0 && g.memo[BILLIARD_REASON] == 0 && g.memo[BILLIARD_ZONE] == 0
+}
+
+fn Game.told_at(g: Game, k: u64) -> f32 {
+    let out: [f32; 24] = [0.0; 24]
+    let _ = g.told(mut out[..])
+    out[k]
+}
+
+test "every foul gives the white marble in hand everywhere, and says why" {
+    // Where the white marble goes from the middle, how hard, whether the table is open, and what lies there besides it.
+    let far: [(u32, f32, f32); 3] = [(9, -0.5, 1.2), (8, 0.0, -1.2), (2, 0.5, -1.2)]
+    for (reason, ux, power, n, x, open) in [
+        (BILLIARD_NOT_WHITE, 1.0f32, 0.35f32, 1u32, -0.4f32, false), (BILLIARD_NOT_STRIPED, 1.0, 0.45, 10, 0.4, false),
+        (BILLIARD_NOT_MISSED, 1.0, 0.02, 1, -0.4, false), (BILLIARD_NOT_CUSHION, 1.0, 0.02, 1, 0.16, false), (0, 1.0, 0.45, 1, 0.3, false), (0, 1.0, 0.45, 10, 0.3, true),
+    ] {
+        let g = pool_table([(0, 0.0, 0.0), (n, x, 0.0), far[0], far[1], far[2]], open)
+        // The black one behind the first group: hit first it is a foul as well.
+        let side = g.memo[BILLIARD_SIDE]
+        pool_shot(mut g, ux, 0.0, power)
+        if g.memo[BILLIARD_REASON] != reason { std.test.fail_msg("$reason: ${g.memo[BILLIARD_REASON]}") }
+        if reason == 0 { continue }
+        assert g.memo[BILLIARD_SIDE] == 3 - side && g.memo[BILLIARD_ZONE] == BILLIARD_ANYWHERE && g.memo[BILLIARD_STAGE] == BILLIARD_HAND
+        assert how_many(events_of(mut g), BILLIARD_FOULED) == 1 && billiard_white(g) is .Some(_)
+    }
+    for open in [false, true] {
+        let g = pool_table([(0, 0.0, 0.0), (8, 0.3, 0.1), (1, -0.5, 1.0), (9, -0.5, -1.0)], open)
+        pool_shot(mut g, 0.95, 0.31, 0.3)
+        assert g.memo[BILLIARD_REASON] == BILLIARD_NOT_BLACK && g.memo[BILLIARD_RESULT] == 0
+    }
+}
+
+test "a marble that lay at the cushion has to leave it and come back" {
+    let g = pool_table([(0, 0.0, 0.7), (1, 0.0, 0.7), (9, -0.5, 1.0), (8, 0.0, -1.0)])
+    let edge = g.field().hx - g.radius()
+    g.bodies[SLOTS + 1].x = edge
+    g.bodies[SLOTS].x = edge - g.radius() * 2.6
+    // Pressed against its cushion by a soft hit: no cushion. The white one stops short.
+    pool_shot(mut g, 1.0, 0.0, 0.02)
+    assert g.memo[BILLIARD_REASON] == BILLIARD_NOT_CUSHION
+}
+
+test "one's own all gone: the black one is called, and in its pocket it wins" {
+    let g = pool_table([(0, 0.0, 0.0), (8, 0.4, 0.0), (9, -0.5, 1.0)])
+    let i = g.turn
+    assert g.told_at(14) == 1.0
+    assert g.phone(i, -3.0, 2.5, 0.0, 3.0, -2.5, 0.0)
+    run(mut g, 90)
+    assert g.things[4].state == 2
+    pool_shot(mut g, 1.0, 0.0, 0.45)
+    run(mut g, 2)
+    assert g.phase is .Over && g.winner == i && g.memo[BILLIARD_REASON] == 0
+    // Also on an open table, when one group is gone.
+    let h = pool_table([(0, 0.0, 0.0), (8, 0.4, 0.0), (9, -0.5, 1.0)], true)
+    let j = h.turn
+    pool_shot(mut h, 1.0, 0.0, 0.45)
+    run(mut h, 2)
+    assert h.phase is .Over && h.winner == j
+}
+
+test "the black one too early, in another pocket, with a safety shot or with a foul loses" {
+    for (reason, last) in [(BILLIARD_NOT_YET, false), (BILLIARD_NOT_THERE, true), (BILLIARD_NOT_THERE, true), (BILLIARD_NOT_CLEAN, true)] {
+        for way in 0u32..3 {
+            if reason != BILLIARD_NOT_THERE && way > 0 { continue }
+            let g = pool_table([(0, 0.0, 0.0), (8, 0.4, 0.0), (9, -0.5, 1.0)])
+            let side = g.memo[BILLIARD_SIDE]
+            let i = g.turn
+            if !last {
+                // Full marbles are left; the black one falls after a legal hit, as far as these facts say.
+                billiard_lay(mut g, BILLIARD_POOL + 1, 0.5, 1.0)
+                g.memo[BILLIARD_FIRST] = 1
+                g.memo[BILLIARD_DOWN] = BILLIARD_EIGHT
+                billiard_pool_rules(mut g)
+            } else if reason == BILLIARD_NOT_CLEAN {
+                g.memo[BILLIARD_FIRST] = 8
+                g.memo[BILLIARD_DOWN] = BILLIARD_EIGHT | 1
+                g.memo[BILLIARD_CALL] = 8 | (5 << 5)
+                g.memo[BILLIARD_MADE] = 1
+                billiard_pool_rules(mut g)
+            } else {
+                if way == 2 { continue }
+                assert g.phone(i, -3.0, 2.5, 0.0, 3.0, -2.5, 0.0)
+                run(mut g, 90)
+                pool_press(mut g, 1 + way)
+                pool_shot(mut g, 1.0, 0.0, 0.45)
+            }
+            run(mut g, 2)
+            if g.memo[BILLIARD_REASON] != reason { std.test.fail_msg("$reason $way: ${g.memo[BILLIARD_REASON]}") }
+            assert g.phase is .Over && g.winner < NOBODY && g.side(g.winner.to_u64()) == 3 - side
+        }
+    }
+}
+
+test "the clock: a shot too late is a foul, before the break the others break, and a question answers itself" {
+    let g = pool_round(2)
+    let side = g.memo[BILLIARD_SIDE]
+    run(mut g, 60 * 60 + 2)
+    assert g.memo[BILLIARD_SIDE] == 3 - side && g.memo[BILLIARD_BREAK] == 1 && g.memo[BILLIARD_REASON] == BILLIARD_NOT_IN_TIME
+    let h = pool_table([(0, 0.0, 0.0), (1, 0.4, 0.0), (9, -0.5, 1.0), (8, 0.0, -1.0)])
+    side = h.memo[BILLIARD_SIDE]
+    run(mut h, 60 * 60 + 2)
+    assert h.memo[BILLIARD_SIDE] == 3 - side && h.memo[BILLIARD_ZONE] == BILLIARD_ANYWHERE
+    billiard_ask(mut h, side, BILLIARD_WEAK)
+    run(mut h, 20 * 60 + 2)
+    assert h.memo[BILLIARD_STAGE] == BILLIARD_AIM && h.memo[BILLIARD_SIDE] == side
+}
+
+test "a stalemate: the same side breaks again; the second time and after too many shots who has fewer left wins" {
+    let g = pool_table([(0, 0.0, 0.0), (1, 0.4, 0.0), (9, -0.5, 1.0), (10, -0.5, 0.5), (8, 0.0, -1.0)])
+    let side = g.memo[BILLIARD_SIDE]
+    g.memo[BILLIARD_OPENER] = side
+    g.memo[BILLIARD_DRY] = BILLIARD_DRY_MOST
+    billiard_pool_next(mut g, 3 - side, 0)
+    assert g.memo[BILLIARD_BREAK] == 1 && g.memo[BILLIARD_SIDE] == side && g.loose.len() == 16 && g.memo[BILLIARD_GROUP] == 0
+    for many in [false, true] {
+        let h = pool_table([(0, 0.0, 0.0), (1, 0.4, 0.0), (9, -0.5, 1.0), (10, -0.5, 0.5), (8, 0.0, -1.0)])
+        side = h.memo[BILLIARD_SIDE]
+        h.memo[BILLIARD_STALE] = 1
+        if many { h.memo[BILLIARD_STROKES] = BILLIARD_MOST_STROKES } else { h.memo[BILLIARD_DRY] = BILLIARD_DRY_MOST }
+        billiard_pool_next(mut h, 3 - side, 0)
+        assert h.memo[BILLIARD_RESULT] == side
+    }
+}
+
+test "teams: always two sides, partners take turns shot by shot, one can leave, and the last one gone loses" {
+    let g = Game.new(5)
+    assert g.choose(10, 1) && g.shape(2.0, 0.1)
+    for _ in 0u32..5 {
+        let _ = g.join(0)
+    }
+    assert g.join_team(0, 2) && g.join_team(1, 2) && g.start()
+    run(mut g, 182)
+    let sides: [u32; 16] = [0; 16]
+    assert g.teams_of(mut sides[..]) == 16
+    assert sides[0] == 2 && sides[1] == 2 && [s for s in sides if s == 1].len() == 3 && [s for s in sides if s == 2].len() == 2
+    assert g.balls[2].team == 0
+    let side = g.memo[BILLIARD_SIDE]
+    let first = g.turn
+    g.memo[BILLIARD_BREAK] = 0
+    // Still the same side, but the partner.
+    g.balls[first.to_u64()].throws = 1
+    billiard_turn(mut g, side, 0)
+    assert g.turn != first && g.side(g.turn.to_u64()) == side
+    let gone = g.turn
+    g.leave(gone)
+    run(mut g, 2)
+    assert g.phase is .Play && g.turn < NOBODY && g.turn != gone && g.side(g.turn.to_u64()) == side
+    g.leave(0)
+    g.leave(1)
+    run(mut g, 2)
+    if g.phase is .Play {
+        for i in 2u32..5 {
+            if g.balls[i.to_u64()].used && g.side(i.to_u64()) == 2 { g.leave(i) }
+        }
+    }
+    assert g.phase is .Over && g.side(g.winner.to_u64()) == 1
+}
+
+test "saved in every stage it goes on the same, and junk does no harm" {
+    let seen: [bool; 4] = [false; 4]
+    let g = Game.new(3)
+    assert g.choose(10, 1) && g.shape(2.0, 0.1)
+    for k in 1u32..=3 {
+        let _ = g.join(k)
+    }
+    assert g.start()
+    run(mut g, 200)
+    let steps: u32 = 0
+    while !(g.phase is .Over) && steps < 9000 {
+        let stage = if g.memo[BILLIARD_STRUCK] == 1 { 3u64 } else { g.memo[BILLIARD_STAGE].to_u64() }
+        if !seen[stage] || steps % 1500 == 0 {
+            seen[stage] = true
+            let copy = Game.new(1)
+            assert copy.load(bytes_of(g)) && bytes_of(copy) == bytes_of(g)
+            let own = Game.new(1)
+            assert own.load(bytes_of(g))
+            run(mut own, 150)
+            run(mut copy, 150)
+            assert bytes_of(copy) == bytes_of(own)
+        }
+        g.step()
+        steps += 1
+    }
+    assert seen[0] && seen[1] && seen[3]
+    for n in [0u32, 24] {
+        for stage in 0u32..3 {
+            let h = pool_round(2)
+            h.drop_loose(NOBODY)
+            for k in 0..n {
+                let at = h.add_ball(if k % 5 == 0 { 1 } else { NOBODY }, 0.05 * k.to_f32() - 0.6, 3.0, 0.0, 12.0, 0.0, 0.0) ?? 0
+                h.loose[at].state = k * 11 % 256
+            }
+            h.memo[BILLIARD_STAGE] = stage
+            h.memo[BILLIARD_QUESTION] = stage
+            h.memo[BILLIARD_WISH] = 511
+            h.memo[BILLIARD_CALL] = 511
+            h.memo[BILLIARD_PLAN] = 0xffffff
+            let copy = Game.new(1)
+            assert copy.load(bytes_of(h))
+            for t in 0u32..4000 {
+                if t % 100 == 0 { h.input(t / 100 % 2, 0.0, 0.0, t / 200 % 4) }
+                h.step()
+            }
+        }
+    }
+}
+
+test "pool bots play frames to the end, are never late, and the better ones win more" {
+    let wins: [u32; 3] = [0; 3]
+    let most: u32 = 0
+    let all: u32 = 0
+    for seed in 1u32..=12 {
+        let g = Game.new(seed)
+        assert g.choose(10, 1) && g.shape(2.0, 0.1)
+        let one = 1 + seed % 3
+        let two = 1 + (seed + 1 + seed / 3 % 2) % 3
+        let _ = g.join(one)
+        let _ = g.join(two)
+        assert g.start()
+        let steps: u32 = 0
+        while !(g.phase is .Over) {
+            g.step()
+            steps += 1
+            assert steps < 60 * 1500 && g.memo[BILLIARD_REASON] != BILLIARD_NOT_IN_TIME
+        }
+        all += steps
+        most = std.num.max(most, steps)
+        if g.winner < NOBODY { wins[(g.balls[g.winner.to_u64()].level - 1).to_u64()] += 1 }
+    }
+    // Not a frame too long for the evening, and no level that can't win against the one below.
+    if wins[2] <= wins[1] || wins[1] <= wins[0] || most > 60 * 420 { std.test.fail_msg("${wins[0]} ${wins[1]} ${wins[2]}, longest ${most / 60} s, mean ${all / 720} s") }
+}
+
+test "native play of pool gives the recorded numbers" {
+    check_long_play(LongPlay { mode: 10, option: 1, long: 1.8, corner: 0.1, people: 1, bots: 3, sum: 1521667256 })
+    check_long_play(LongPlay { mode: 10, option: 1, long: 1.0, corner: 1.0, people: 2, bots: 4, sum: 4019104818 })
+    check_size_play(SizePlay { mode: 10, option: 1, x: 90.0, y: 40.0, scale: 0.7, corner: 0.5, people: 1, bots: 4, sum: 3126993594 })
+}

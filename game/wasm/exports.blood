@@ -198,6 +198,15 @@ pub fn gm_teams(h: u64, mut out: [u32]) -> u32 {
     n
 }
 
+/// The minigame's own numbers for its module of the page. Returns how many.
+@export("gm_told")
+pub fn gm_told(h: u64, mut out: [f32]) -> u32 {
+    let .Some(g) = std.hot.try_box_take<game.Game>(h) else { return 0 }
+    let n = g.told(mut out)
+    let _ = std.hot.try_box_put(h, move g)
+    n
+}
+
 @export("gm_scores")
 pub fn gm_scores(h: u64, mut out: [f32]) -> u32 {
     let .Some(g) = std.hot.try_box_take<game.Game>(h) else { return 0 }

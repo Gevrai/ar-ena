@@ -31,6 +31,10 @@ the worker. 735 lines in the core and 399 of tests, 48 to measure, 97 for the pa
 ball in the hand, exact hits, cushions, a ball that sinks, paint for balls without an owner. What the guide lacked, now in it: all of
 those, and that a mode with `throws` is in the tests of the ball in hand. Half of the work went into speeds, pocket size, bots and who begins.
 
+8-ball as an option of Billiards, by the official rules (Opus): 2026-12-30; time and tokens not measured apart, a good part went into reading the
+rules. 662 lines in the core shared with a later snooker, 357 for 8-ball, 440 of tests; 125 for the page, 80 of its tests; about 170 shared: options
+that are games of their own, two sides, buttons for choosing, `gm_told`, a band on marbles. 17.6 kB more to download in game.wasm.
+
 Groundwork, once: core tools and guide 54 min and 316,000 tokens; four themes with their tools in Blood 82 min and 346,000
 tokens. A further theme: Birthday cake took 24 min, 15 of them waiting, so 9 min of work, 158,000 tokens, one file of 293 lines, 1 line
 in the list and 4 shared; 4.5 kB more to download. Pop-up book: 35 min, 17 of them waiting, 173,000 tokens, 433 lines and 1 in the

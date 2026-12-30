@@ -97,9 +97,18 @@ test "in the lobby of every size sixteen have room, and start on the arena" {
     assert started >= SIZES.len().to_u32() * 3
 }
 
-test "rounds of every mode end on every size, and loaded games go on the same" {
-    let played: u32 = 0
-    for at in 0u64..SIZES.len() {
+test "rounds of every mode end on every size, and loaded games go on the same, part 1 of 4" { ends_on(0, 4) }
+
+test "rounds of every mode end on every size, and loaded games go on the same, part 2 of 4" { ends_on(4, 7) }
+
+test "rounds of every mode end on every size, and loaded games go on the same, part 3 of 4" { ends_on(7, 11) }
+
+test "rounds of every mode end on every size, and loaded games go on the same, part 4 of 4" { ends_on(11, SIZES.len()) }
+
+/// In parts, or it would take too long for one test.
+fn ends_on(from: u64, to: u64) needs { std.test.Asserts } {
+    let played: u64 = 0
+    for at in from..to {
         for mode in 0u32..32 {
             let .Some(m) = mode_of(mode) else { continue }
             for option in 0..m.options {
@@ -110,7 +119,7 @@ test "rounds of every mode end on every size, and loaded games go on the same" {
                 while !(g.phase is .Over) {
                     g.step()
                     steps += 1
-                    if steps > 60 * 400 * g.rounds() { std.test.fail_msg("mode $mode.$option with $bots on ${SIZES[at].0} ${SIZES[at].1} ${SIZES[at].2} doesn't end") }
+                    if steps > 60 * 1200 * g.rounds() { std.test.fail_msg("mode $mode.$option with $bots on ${SIZES[at].0} ${SIZES[at].1} ${SIZES[at].2} doesn't end") }
                     if steps % 2000 != 300 { continue }
                     let b = Game.new(1)
                     assert b.load(bytes_of(g)) && bytes_of(b) == bytes_of(g)
@@ -124,7 +133,7 @@ test "rounds of every mode end on every size, and loaded games go on the same" {
             }
         }
     }
-    assert played >= SIZES.len().to_u32() * 9
+    assert played >= (to - from) * 9
 }
 
 /// As `LongPlay`, on an arena of a size; `bench.mjs` finds these lines, too.

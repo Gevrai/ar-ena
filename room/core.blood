@@ -107,8 +107,8 @@ priv fn balls_on(g: game.Game) -> u32 { g.count() }
 priv fn team_of(g: game.Game, slot: u64) -> u32 { g.balls[slot].team }
 
 /// Do teams count in this minigame?
-priv fn has_teams(mode: u32) -> bool {
-    match game.mode_of(mode) {
+priv fn has_teams(mode: u32, option: u32) -> bool {
+    match game.mode_as(mode, option) {
         .Some(m) => m.teams
         .None => false
     }
@@ -181,7 +181,7 @@ priv fn rank_of(g: game.Game, i: u64, out_at: [u32]) -> Rank {
     let second: u32 = 0
     let scores = false
     let ties = false
-    if game.mode_of(g.mode) is .Some(m) {
+    if game.mode_as(g.mode, g.option) is .Some(m) {
         scores = m.scores
         ties = m.ties
     }

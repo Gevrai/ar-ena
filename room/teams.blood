@@ -26,7 +26,7 @@ priv fn sides_of(r: Room) -> (u32, u32) {
 
 /// A wish for a team, one's own or, from the host, somebody's.
 priv fn hear_team(mut r: Room, slot: u64, wish: Wish, team: u32) {
-    if !has_teams(mode_of(r.game)) { return }
+    if !has_teams(mode_of(r.game), option_of(r.game)) { return }
     let whose = slot
     if wish.slot is .Some(_) {
         let .Some(other) = whole(wish.slot, 0, SEATS.to_u32() - 1) else { return }
@@ -39,7 +39,7 @@ priv fn hear_team(mut r: Room, slot: u64, wish: Wish, team: u32) {
 
 /// In the lobby of a minigame with teams: newcomers and bots go where fewer are. Without any team, bots have none.
 priv fn tend_teams(mut r: Room) {
-    if !is_lobby(r.game) || !has_teams(mode_of(r.game)) { return }
+    if !is_lobby(r.game) || !has_teams(mode_of(r.game), option_of(r.game)) { return }
     let on = teams_on(r)
     let (one, two) = sides_of(r)
     for i in 0..SEATS {
@@ -82,7 +82,7 @@ priv fn shuffle(mut r: Room, mut list: Vec<u32>) {
 
 /// Everybody who is a person into one of two teams of the same size, by chance.
 priv fn mix_teams(mut r: Room) {
-    if !is_lobby(r.game) || !has_teams(mode_of(r.game)) { return }
+    if !is_lobby(r.game) || !has_teams(mode_of(r.game), option_of(r.game)) { return }
     let people: Vec<u32> = []
     for i in 0..SEATS {
         if r.seats[i].sitter is .Person { people.push(i.to_u32()) }

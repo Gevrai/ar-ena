@@ -12,7 +12,24 @@ pub fn Game.join_team(mut g: Game, slot: u32, team: u32) -> bool {
 /// Which side a player is on: 1 or 2 with a team, else one of its own.
 pub fn Game.side(g: Game, i: u64) -> u32 {
     let team = g.balls[i].team
-    if g.rules().teams && team > 0 { team } else { 3 + i.to_u32() }
+    let rules = g.rules()
+    if rules.two_sides && !(g.phase is .Lobby) { return 1 + ((g.had >> i.to_u32()) & 1) }
+    if rules.teams && team > 0 { team } else { 3 + i.to_u32() }
+}
+
+/// Two sides for the coming round: the teams, and who has none goes where fewer are. `had` has a bit for each of the second side.
+fn Game.take_sides(mut g: Game) {
+    let count: [u32; 2] = [0; 2]
+    g.had = 0
+    for pass in 0u32..2 {
+        for i in 0..SLOTS {
+            let b = g.balls[i]
+            if !b.used || (b.team > 0) != (pass == 0) { continue }
+            let side = if b.team > 0 { b.team - 1 } else if count[0] <= count[1] { 0 } else { 1 }
+            count[side.to_u64()] += 1
+            g.had = g.had | (side << i.to_u32())
+        }
+    }
 }
 
 /// Points for a player.
@@ -142,6 +159,7 @@ fn Game.next_round(mut g: Game) {
             }
         }
     }
+    if g.rules().two_sides { g.take_sides() }
     g.phase = .Countdown
     g.line_up()
     g.left = sim.ticks(g.feel[COUNTDOWN])

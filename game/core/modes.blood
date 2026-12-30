@@ -19,6 +19,14 @@ pub fn mode_of(id: u32) -> Option<Mode> {
     }
 }
 
+/// The mode as one of its options has it, for a mode whose options are games of their own (`variant`).
+pub fn mode_as(id: u32, option: u32) -> Option<Mode> {
+    let .Some(m) = mode_of(id) else { return .None }
+    let variant = m.variant
+    if option > 0 { variant(option, mut m) }
+    .Some(m)
+}
+
 /// What a new game plays.
 const FIRST_MODE: u32 = 0
 
@@ -37,6 +45,8 @@ pub struct Mode {
     pub press_rest: f32
     /// Do the teams of the lobby count?
     pub teams: bool
+    /// With `teams`: the round always has two sides. Who has chosen no team gets one at its start, for this round.
+    pub two_sides: bool
     /// Rounds in a row, with the scores kept; 0: as many as players, and in each `turn` is somebody else.
     pub rounds: u32
     /// The balls' radius for so many players, as a share of `BALL`.
@@ -76,10 +86,13 @@ pub struct Mode {
     /// at most `DOTS`, three numbers each. Nothing: a ball in the hand.
     pub aims: fn(Game, u64, mut Vec<f32>) -> ()
     /// What the page paints a loose ball without an owner with: 0 as ever, else 1 + a colour (0 to 15 the players', 16 white,
-    /// 17 black) + 32 times a kind of marble.
+    /// 17 black) + 32 times a kind of marble, + 512 for white with a band in that colour and kind.
     pub paint: fn(Loose) -> u32
     /// How many options the host can choose from, 0 included.
     pub options: u32
+    /// Changes the mode for an option from 1 on: nearly everything can differ, but not `id`, `about`, `scores`, `numbers`. What the
+    /// page and the room have to know of it is in `about_text`.
+    pub variant: fn(u32, mut Mode) -> ()
     /// Its numbers for `gm_tune`, from `100 * id` on; unused ones have the limits 0.
     pub numbers: [Tunable; 8]
     /// How many of `memo`'s numbers it uses. They are saved; `trusts` checks those that came from elsewhere.
@@ -111,6 +124,10 @@ pub struct Mode {
     pub show: fn(Game, mut Vec<Thing>) -> ()
     /// A bot looks around and does something, through `intend`.
     pub wish: fn(mut Game, u64) -> ()
+    /// With `USES_PICK`, in a round: this player has pressed one of the page's buttons for choosing, 1 to 3.
+    pub pick: fn(mut Game, u64, u32) -> ()
+    /// Numbers for its own module of the page, at most `MOST_TOLD` (`gm_told`).
+    pub told: fn(Game, mut Vec<f32>) -> ()
 }
 
 /// Something on the arena that isn't a player's own ball.
@@ -177,6 +194,9 @@ pub const NO_BALL: u32 = 16
 /// One button whose moment counts, for something of the mode's: see `Game.since_press`. It is the same press as the
 /// dash, so a mode has one of the two.
 pub const USES_HIT: u32 = 32
+/// Up to three buttons for choosing, whose words the page's module gives. They come as the presses of dash and jump, both at once
+/// for the third, so a mode with them has neither.
+pub const USES_PICK: u32 = 64
 
 /// A mode's things and the core's own, without the loose balls; and with them.
 pub const MOST_THINGS: u64 = 24
@@ -186,6 +206,7 @@ pub const MEMO: u64 = 33
 pub const MODE_NUMBERS: u64 = 8
 const MOST_MODES: u32 = 32
 pub const MOST_POCKETS: u64 = 8
+pub const MOST_TOLD: u64 = 24
 
 const UNUSED: Tunable = Tunable { start: 0.0, least: 0.0, most: 0.0 }
 
@@ -199,6 +220,7 @@ fn plain(id: u32) -> Mode {
         controls: USES_STICK | USES_DASH | USES_JUMP,
         press_rest: 1.0,
         teams: false,
+        two_sides: false,
         rounds: 1,
         ball: usual_ball,
         loose_size: same_size,
@@ -218,6 +240,7 @@ fn plain(id: u32) -> Mode {
         aims: no_aims,
         paint: no_paint,
         options: 1,
+        variant: same_mode,
         numbers: [UNUSED; 8],
         memo: 0,
         trusts: trusts_all,
@@ -235,6 +258,8 @@ fn plain(id: u32) -> Mode {
         shrink: no_time,
         show: no_things,
         wish: rests,
+        pick: no_pick,
+        told: nothing_told,
     }
 }
 
@@ -247,6 +272,12 @@ fn no_strike(mut _g: Game, _i: u64, _power: f32) -> bool { false }
 fn no_aims(_g: Game, _i: u64, mut _shown: Vec<f32>) {}
 
 fn no_paint(_l: Loose) -> u32 { 0 }
+
+fn same_mode(_option: u32, mut _m: Mode) {}
+
+fn no_pick(mut _g: Game, _i: u64, _n: u32) {}
+
+fn nothing_told(_g: Game, mut _out: Vec<f32>) {}
 
 /// Smaller with many players: 1 for 2, 0.84 for 4, 0.71 for 8, 0.59 for 16.
 fn usual_ball(players: u32) -> f32 { std.f32.sqrt(std.f32.sqrt(2.0 / std.num.max(players, 2).to_f32())) }
@@ -295,7 +326,7 @@ fn first_numbers() -> Vec<f32> {
 }
 
 /// The mode that is played.
-fn Game.rules(g: Game) -> Mode { mode_of(g.mode) ?? plain(g.mode) }
+fn Game.rules(g: Game) -> Mode { mode_as(g.mode, g.option) ?? plain(g.mode) }
 
 pub fn Mode.uses(m: Mode, control: u32) -> bool { m.controls & control != 0 }
 

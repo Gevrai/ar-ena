@@ -23,7 +23,7 @@ for (const name of ['sim', 'core', 'wasm', 'bench', 'workspace.blood', 'blood-li
 const list = `${copy}core/modes.blood`
 let text = readFileSync(list, 'utf8')
 if (without) {
-  const files = [`core/${without}.blood`, `core/${without}_tests.blood`, `bench/${without}.mjs`].filter((f) => existsSync(copy + f))
+  const files = [`bench/${without}.mjs`, ...readdirSync(`${copy}core`).filter((f) => f === `${without}.blood` || f.startsWith(`${without}_`)).map((f) => `core/${f}`)].filter((f) => existsSync(copy + f))
   const lines = text.split('\n').filter((l) => !l.includes(`=> .Some(${without}())`))
   if (!files.length || lines.length !== text.split('\n').length - 1) throw new Error(`no mode ${without}`)
   for (const f of files) rmSync(copy + f)

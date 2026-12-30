@@ -222,7 +222,7 @@ priv fn begin_game(mut r: Room, e: NightEntry) -> bool {
     tend_teams(mut r)
     reshape(mut r)
     start_round(mut r.game)
-    if !is_playing(r.game) && has_teams(e.mode) {
+    if !is_playing(r.game) && has_teams(e.mode, e.option) {
         // All were on one side.
         mix_teams(mut r)
         tend_teams(mut r)

@@ -157,7 +157,7 @@ What happens in several phases at once, or a round that never ends, is the usual
 | Numbers for tuning | `m.numbers`, read with `g.own(k)` |
 | Another size of the arena | "The size of the arena" below; `g.wide`, `g.long`, `g.start_half()`, `g.farther(usual)` |
 | Size | `m.ball`: share of today's radius for so many players, `usual_ball(n)` times something (chasing needs about 0.65, a pitch for boules 0.5); `about` has the arena's `long` and `corner` |
-| Who touched whom, how hard | `for t in g.touches` in `play`: `one`, `other`, `speed` (0: softly; 0.8 is a good push, 2 a dash), each pair once a step. Two that stay together touch in every step: count a pause in `memo` |
+| Who touched whom, how hard | `for t in g.touches` in `play`: `one`, `other`, `speed` (0: softly; 0.8 is a good push, 2 a dash), each pair once a step; `when`: seconds into the step, for who was first. Two that stay together touch in every step: count a pause in `memo` |
 | Something carried | its owner in `memo`, and `things.push(g.mark(i, state, progress))` in `show`. `state` is the look: 0 plain, 1 bomb, 2 crown, 3 "it", 4 zombie |
 | Things | `Thing` in `show`: `kind` is what the page draws; `solid` ones are walls and platforms with `bounce` |
 | Boards around, a dome | `m.walled`, `m.dome`; `m.ridge`: a roof instead, which falls to the middle of the two short sides from everywhere, `m.dome` high for each unit of half the length (its thing has state 1); `g.blocks[0].falls(x, z)` is its slope |
@@ -172,11 +172,16 @@ What happens in several phases at once, or a round that never ends, is the usual
 | A ring in the air | `Thing { kind: RING, ring: true, y: .., high: tube, .. }`; `for p in g.passes`: ball `p.ball` fell through `things[p.ring]`; `for p in g.rims`: it hit that ring's tube. What stands under it is a `POST`, a solid disc with the ring's `y` as its `high`. Example: `hoops_show` |
 | Turns | `g.give_turn(slot, seconds)`, `g.turn`, `g.turn_left`; with a turn given only that one can throw |
 | Teams | `m.teams = true`; `g.side(i) == g.side(j)` |
+| Always two sides | `m.two_sides` with `teams`: who has no team gets one for the round (`Game.take_sides`), so `g.side(i)` is 1 or 2 there |
+| Buttons for choosing | `m.controls` with `USES_PICK`, never with dash, jump or hit; `m.pick(mut g, i, n)` for a press of button 1 to 3 in a round. Their words come from `picks` of the page's module |
+| Options that are games of their own | `m.variant(option, mut m)` changes the mode itself for an option from 1 on, and `About.helps` has a help for each. Then `mode_as(id, option)` is the mode, not `mode_of(id)`. Example: `billiard_pool` |
+| Numbers only the page's module needs | `m.told(g, mut out)`, up to 24: `gm_told` |
 | Several rounds | `m.rounds = 3`, or 0: as many as players, and `g.turn` is somebody else at the start of each. Points stay, the most win in the end. `m.enough` ends a series early, `m.extra` adds rounds while the lead is shared |
 | Loose balls that are played off each other | `Throw.exact`: they hit at the exact moment, so cuts are true at every speed; `Throw.cushion`: what comes back from the boards of `m.walled` |
 | A table with cushions and pockets | `m.walled`, `m.rail`: how wide the rail is, `m.pockets`: pushes `g.field().pocket(sx, sz, mouth)` for each (`sim/pocket.blood`). The balls roll in `g.field()`, smaller than the platform, and bounce off cushions and jaws for any ball size. `g.pockets[k].takes(x, z)`: over the hole; `sim.rolls(..)`: how far a ball rolls straight on and into which pocket; `pocket_thing(p)` in `show`. Example: `billiard` |
+| Did a ball go against a cushion in this step? | `g.bodies[SLOTS + k].railed` |
 | A ball that falls in | `g.loose[k].sunk = true`: it meets nobody, and is gone after 0.3 s. Example: `billiard_count` |
-| Colours for loose balls without an owner | `m.paint`, a `fn(Loose) -> u32`: 0, or 1 + colour (0 to 15 the players', 16 white, 17 black) + 32 * kind of marble |
+| Colours for loose balls without an owner | `m.paint`, a `fn(Loose) -> u32`: 0, or 1 + colour (0 to 15 the players', 16 white, 17 black) + 32 * kind of marble, + 512 for a white one with a band in that colour |
 | Loose balls of another size | `m.loose_size`: a ball's radius as a share of the others', from what the ball itself holds |
 | Where one throws from | `m.may_stand(g, i)`: false counts as too near, for a line of your own; show it yourself as a thing |
 | Chance | `g.random()`, `g.any_place(margin)`; nothing else, or phones disagree |
@@ -434,6 +439,9 @@ only. Mode `m` has its own from `100 * m` on.
 | 1005 | BILLIARD_POCKET | 2.4 | 1.6 to 3.5 | half a corner pocket's mouth in marble radii; up to 1.6 times larger on large tables. Holes, side pockets and the rail's width follow from it |
 | 1006 | BILLIARD_TURNS | 36 | 6 to 200 | turns in all |
 | 1007 | BILLIARD_ROW | 3 | 1 to 99 | shots in a row at most |
+
+1000, 1006 and 1007 count in the points game only. 8-ball has constants in `core/billiard_frame.blood`: 60 s for a shot, 20 s for a choice, the
+stalemate after 24 shots, 200 shots at most, the break 1.3 times as fast.
 
 ## King of the hill
 - Who is over the hill is on it, also while jumping up there. Alone there scores, two or more don't.

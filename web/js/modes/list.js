@@ -9,13 +9,15 @@
 //   you                  optional: a sentence for the card on how one plays, after the core's help
 //   tells(s)             optional: what to say all the time, or nothing: {small, big, warn}. s: {g, me, phase, names, colors, scores,
 //                        teams (or null), about, metres, clear (how far this phone is from where one may not throw), still (no AR
-//                        here), lost (this phone's place isn't known)}
+//                        here), lost (this phone's place isn't known), told (its own numbers from the core, `gm_told`, with the control 'pick')}
+//   picks(s)             optional, with the control 'pick': the buttons for choosing now, or nothing: {buttons: up to three [text, is it on? (or
+//                        null), the main one?] or null for one that isn't there, ask: true for a question}. s as for tells
 //   board(box, s)        optional: fills the box that is shown in place of lives and points
 //   stands(g, x, z)      optional: how far that place is from where one may not throw, below 0 there; without it the core's line counts
 //   aims                 true: others see where one aims before the throw, so on one's turn the phone's place goes with every picture
 //   button               optional: the word on the button for throwing
-//   walks(spot, g, me, thumb, ms)  optional, without AR: where the phone of who throws counts as being, ten numbers as `spot`; thumb: the
-//                        stick to the right, -1 to 1, held for ms
+//   walks(spot, g, me, thumb, ms, way, told)  optional, without AR: where the phone of who throws counts as being, ten numbers as `spot`; thumb: the
+//                        stick to the right, -1 to 1, held for ms; way: where it points on the table, as [x, z]
 //   heading(g, me)       optional: from where one looks without AR, in radians around the table
 // and for one that is steered in its own way:
 //   steers               the phone steers: its place goes with every picture, in units of so many metres instead of half the arena

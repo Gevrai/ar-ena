@@ -16,6 +16,33 @@ Ideas and their state. Decisions go to `decisions.md`; a mode gets a plan of its
   Who pots something shoots again, three times in a row at most, but not after the opening shot: with it, whoever began won 62 of 100 rounds
   of two, without it 51 to 54. White in a pocket: minus a point, not below 0, and the turn is over. 30 s for a shot, 36 turns in all, an early
   end when nobody can catch up. "Aim line" is off at first; it runs to the first marble, pocket or cushion.
+  That is its option "Points", the one for an evening with 3 to 6 players.
+- **Billiards, 8-ball** (option; 2 to 6 players): by the rules of the World Pool-Billiard Association, see below.
+
+## 8-ball: the official rules, and where we differ
+Source: WPA, Rules of Play, 15 September 2025, sections 1 to 4, and the regulations for doubles and the shot clock. Two sides; who has
+no team gets one at the start. Partners take turns shot by shot, also while a side stays on (regulation for doubles).
+- **As in the book**: the triangle; white in hand behind the line for the break; four marbles to a cushion or one potted, else the others
+  choose: play on, break themselves, or let the same side break again; the black one potted at the break: back on its spot, or a new
+  break, and with the white one it is the others' choice; open table; groups by the first called pot; ball and pocket called, combinations
+  too; safety; white in hand anywhere after a foul; fouls: white potted, no marble hit, wrong one first, no cushion after the hit, time;
+  the black one too early, in another pocket or with a foul loses. White played from behind the line may not hit one behind it first.
+- **What a referee decides, and the core here**: which marble was hit first (the exact moment within the step; at the same moment the one that
+  is allowed), whether a marble at a cushion left it and came back, whether the called one fell in the called pocket. What is called is what
+  the aim shows: the marble hit first, or one it sends straight into a pocket, and the pocket nearest to its way. It is marked, another one
+  takes a tap, and the strike fixes it.
+- **Left out**, since a phone can't have it: foot on the floor, touched marbles, double hit and push shot, playing out of turn or before
+  all lie still, wrong placing, marbles off the table, jump shots, time-outs, conduct.
+- **Simpler**: chance instead of the lag decides who breaks, in every round, since a round doesn't know the one before. After the white one is
+  potted at the break it is always in hand behind the line (the book also lets one play on from where it lies, which is nowhere). When all that
+  may be hit lie behind the line, the nearest is spotted without being asked for. A call can't be made for a pot that the aim doesn't lead to,
+  a pocket can.
+- **Clock**: 60 s for a shot with placing, shown for the last 15; too late is a foul. 20 s for a choice, then the first answer counts.
+- **It always ends**: 18 shots in a row without a pot are announced, 6 more are a stalemate and the same side breaks again (the book: three more
+  turns each after a referee says so). A shot lost to the clock counts four times. At the second stalemate, or after 200 shots, whoever has fewer of
+  its group left wins; equal: nobody. Bots alone took 1.5 to 5 minutes on the usual table; on extreme sizes up to about 16.
+- **One thing of ours**: the break goes 1.3 times as fast as other shots at the same power. Without that only a perfect full-power break sent four
+  marbles to a cushion.
 
 ## Walls and clutter, options of a minigame
 The host's, and each phone remembers them for every minigame. At first the walls are on wherever a minigame allows them (falling
