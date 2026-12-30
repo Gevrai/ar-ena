@@ -302,4 +302,5 @@ decided. Never delete an entry; write a new one that replaces it.
 
 ## 2026-12-30 — After a game of three (user)
 - Played with three: "it worked super well". The game between phones without the server (p2p) is what they try next.
-- Tag, zombies and crown have the walls on by default: "its weird to respawn". The host can still take them away.
+- Tag, zombies and crown have the walls on by default: "its weird to respawn". The host can still take them away. Hot bomb and
+  king of the hill too, asked and agreed the same day.
