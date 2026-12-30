@@ -88,7 +88,7 @@ export class GameScreen {
     this.skin = { color: Math.min(15, Math.max(0, load('color', 0) | 0)), pattern: Math.min(15, Math.max(0, load('pattern', 0) | 0)) };
     this.names = new Array(SLOTS).fill(''); this.colors = Array.from({ length: SLOTS }, (_, i) => i);
     // What this player chose last, alone or as the host: the start of the next game.
-    freshWalls(); // before these and the list of a night are read
+    freshWalls(load, save); // before these and the list of a night are read
     this.extras = load('extras', {}); // walls, clutter and the line for aiming, for each minigame by its key
     this.choice = { mode: load('mode', 0), option: load('option', 0), theme: load('theme', ''), ...remembered(load('arena', undefined), load('size', 0)) };
     const set = w => this.set(w);
