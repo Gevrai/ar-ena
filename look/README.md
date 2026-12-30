@@ -210,13 +210,13 @@ look.draw(proj, view, strength, metres, g, me, now, aim, { things, n, walls, dar
   A mark's look is its state: 0 a coin, 1 bomb, 2 crown, 3 "it", 4 zombie; on its owner's nearest ball, or lying at its place.
   Unknown kinds get a plain block, unknown looks a coin. In Blood a mark's number is 64 + its state, the hill's next place is 80.
 - **Paint** of a loose ball (2) is its value 9: 0 for none (its owner's skin, or ivory), else **1 + colour + 32 * kind of marble**, whoever owns
-  it. Colours 0 to 15 are the players' (`COLORS` in `skins.js`), 16 white, 17 black, and 18 to 26 nine that can be told apart on green cloth:
-  yellow, blue, red, purple, orange, green, brown, light blue, pink. An unknown colour is no paint. The kinds are the 16 of `marbles/`.
+  it. Colours 0 to 15 are the players' (`COLORS` in `skins.js`), 16 white, 17 black, and 18 to 28 eleven that can be told apart on green cloth:
+  yellow, blue, red, purple, orange, green, brown, light blue, pink, and snooker's bright green and its brown. An unknown colour is no paint. The kinds are the 16 of `marbles/`.
   **+ 512**: a white marble with a band in that colour, around it so that one sees it from above (`l.z` 2 in `BALL_FS`). Marks lying
   on the ground (a bomb) are kind 4 and have no paint.
 - **Boards of state 1** (6) are the rail of a billiard table (`RAIL`, 87): the box is the playing field, whose edge is the cushions' nose, and
   value 9 is how wide cushion and wood are together, outwards from there. Offsets in its mesh are for a width of 0.25. The shaders get
-  `nose`, how far the field ends inside the arena's edge (0 without a rail), and `rail`, that width. Other boards stay closed.
+  `nose`, how far the field ends inside the arena's edge (0 without a rail), and `rail`, that width; `baulk` is their value 11: where a snooker table has its line and D, as a share of the field's half length, else 0. Other boards stay closed.
 - **A pocket** (13), all twelve values: 13, 0, x, 0, z, from the line between the noses to the hole's farther side, 0, half the mouth
   between the noses, -1, 0, the hole's radius, its turn: (cos, sin) in x and z points into the field. x and z are the hole's middle, which lies
   in the rail; the jaws run from the noses straight to the hole's sides beside its middle. At most 8 are used. The rail and what stands on the arena's

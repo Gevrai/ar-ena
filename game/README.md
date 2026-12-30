@@ -333,7 +333,7 @@ What `docs/plan.md` leaves to the core:
   in modes with `throw`; `gm_phones` shows them too.
 - **Saves** are version 8. Walls, clutter and the line are three bits in one of its bytes, the pieces follow at the end, 9 bytes each:
   without them a save is what it was.
-- **`gm_extras(h, bits: u32) -> u32`**, in the lobby: 1 walls, 2 clutter, 4 the dotted line, all at once; what the mode doesn't allow
+- **`gm_extras(h, bits: u32) -> u32`**, in the lobby: 1 walls, 2 clutter, 4 the dotted line, 8 calling pockets, all at once; what the mode doesn't allow
   stays off, and outside the lobby it gives 0. `extras` in `gm_about` names those allowed. `gm_mode` of another mode begins with its `preset` (also in `gm_about`), else without any. The clutter (at most
   12 pieces) is laid anew for every round, after the starting places; the lobby has one to look at. A piece is low enough to
   jump onto; the walls hold at every height.
@@ -441,7 +441,7 @@ only. Mode `m` has its own from `100 * m` on.
 | 1007 | BILLIARD_ROW | 3 | 1 to 99 | shots in a row at most |
 
 1000, 1006 and 1007 count in the points game only. 8-ball has constants in `core/billiard_frame.blood`: 60 s for a shot, 20 s for a choice, the
-stalemate after 24 shots, 200 shots at most, the break 1.3 times as fast.
+stalemate after 24 shots, 200 shots at most, the break 1.3 times as fast. Snooker's are in `core/billiard_snooker.blood`.
 
 ## King of the hill
 - Who is over the hill is on it, also while jumping up there. Alone there scores, two or more don't.

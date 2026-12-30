@@ -35,6 +35,10 @@ those, and that a mode with `throws` is in the tests of the ball in hand. Half o
 rules. 662 lines in the core shared with a later snooker, 357 for 8-ball, 440 of tests; 125 for the page, 80 of its tests; about 170 shared: options
 that are games of their own, two sides, buttons for choosing, `gm_told`, a band on marbles. 17.6 kB more to download in game.wasm.
 
+Snooker with 15 and 6 reds, as two options more (Opus): 2026-12-30; time and tokens not measured apart. 876 lines in the core, 581 of tests, 106 for the
+page, 130 of its tests; about 40 shared: line, D and spots of the table, two colours, smaller type for sentences. What was slow: misses and free balls.
+Page tests don't play that far: states are made in Node by a scripted player in some seconds and given to the page.
+
 Groundwork, once: core tools and guide 54 min and 316,000 tokens; four themes with their tools in Blood 82 min and 346,000
 tokens. A further theme: Birthday cake took 24 min, 15 of them waiting, so 9 min of work, 158,000 tokens, one file of 293 lines, 1 line
 in the list and 4 shared; 4.5 kB more to download. Pop-up book: 35 min, 17 of them waiting, 173,000 tokens, 433 lines and 1 in the

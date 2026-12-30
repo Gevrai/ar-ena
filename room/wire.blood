@@ -37,6 +37,7 @@ priv struct Pick {
     walls: Option<bool> = .None
     clutter: bool = false
     aim: bool = false
+    calls: Option<bool> = .None
 }
 
 /// How a minigame uses the play area: 0 in its own shape, 1 all of it with round corners, 2 with square ones.
@@ -64,10 +65,11 @@ priv struct Wish {
     skip: Option<f64> = .None
     mode: Option<f64> = .None
     option: Option<f64> = .None
-    /// Walls around the arena, clutter on it, the line for aiming. Another minigame begins with its own, unless they come with it.
+    /// Walls around the arena, clutter on it, the line for aiming, calling pockets. Another minigame begins with its own, unless they come with it.
     walls: Option<bool> = .None
     clutter: Option<bool> = .None
     aim: Option<bool> = .None
+    calls: Option<bool> = .None
     theme: Option<str> = .None
     /// The play area, for all minigames.
     x_cm: Option<f64> = .None
@@ -115,6 +117,7 @@ priv struct Listing {
     walls: bool
     clutter: bool
     aim: bool
+    calls: bool
     theme: str
     /// The play area; how the minigame lies in it says `gm_fit`.
     x_cm: f64
@@ -142,6 +145,7 @@ priv struct NightEntry {
     walls: bool = false
     clutter: bool = false
     aim: bool = false
+    calls: bool = false
     /// 0 to come or on, 1 played, 2 skipped.
     done: u32
 }

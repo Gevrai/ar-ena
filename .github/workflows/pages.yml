@@ -1,14 +1,20 @@
-# Publishes the page on GitHub Pages. Only by hand: Actions, "Publish the page", "Run workflow".
+# Publishes the page on GitHub Pages. Only on purpose: when .github/published on main changes (it tells what was published
+# last), or by hand: Actions, "Publish the page", "Run workflow".
 # Needed once: Settings, Pages, "Build and deployment", Source: "GitHub Actions".
 name: Publish the page
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/published]
 permissions:
   contents: read
 concurrency:
   group: pages
+  cancel-in-progress: true # a run that hangs must not hold up the next one
 jobs:
   publish:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read

@@ -16,7 +16,8 @@ import * as glsl from './look-shaders.js';
 export const KINDS = { hill: 1, loose: 2, ring: 3, mark: 4, line: 5, boards: 6, dome: 7, wall: 8, goal: 9, paddle: 10, piece: 11, post: 12, pocket: 13, cue: 14 };
 export const LOOKS = { plain: 0, bomb: 1, crown: 2, it: 3, zombie: 4 };
 // The paint of a loose ball, its value 9: 0 for none, else 1 + colour + 32 * kind of marble, + 512 for white with a band in that colour. Colours as COLORS, then white and
-// black, then nine that can be told apart on green cloth, by their lightness too: yellow, blue, red, purple, orange, green, brown, light blue, pink.
+// black, then eleven that can be told apart on green cloth, by their lightness too: yellow, blue, red, purple, orange, green, brown, light blue, pink,
+// and snooker's green and brown.
 const PAINTS = [...COLORS, [0.98, 0.97, 0.93], [0.05, 0.05, 0.06],
   [1, 0.8, 0.08], [0.08, 0.25, 0.85], [0.85, 0.08, 0.08], [0.42, 0.13, 0.62], [1, 0.45, 0.05], [0.02, 0.36, 0.16], [0.4, 0.14, 0.08], [0.3, 0.75, 0.95], [1, 0.5, 0.68], [0, 0.66, 0.22], [0.42, 0.21, 0.07]];
 export const THING = 12; // numbers of one, as gm_things gives them; the last one of a goal, wall, paddle, pocket or cue is its turn about the upright axis
@@ -104,7 +105,7 @@ export class Look {
     this.parallel = gl.getExtension('KHR_parallel_shader_compile');
     this.aniso = gl.getExtension('EXT_texture_filter_anisotropic');
     this.builder = new Builder();
-    this.values = { 'kinds[0]': new Float32Array(256), 'holes[0]': new Float32Array(4 * HOLES), 'jaws[0]': new Float32Array(4 * HOLES), nose: 0, rail: 0, dots: 1, time: 0, dark: 0, dome: 0, ridge: 0, arena: [1, 1, 1], eye: [0, 1, 0], cm: 0.08, pv: new Float32Array(16) };
+    this.values = { 'kinds[0]': new Float32Array(256), 'holes[0]': new Float32Array(4 * HOLES), 'jaws[0]': new Float32Array(4 * HOLES), nose: 0, rail: 0, baulk: 0, dots: 1, time: 0, dark: 0, dome: 0, ridge: 0, arena: [1, 1, 1], eye: [0, 1, 0], cm: 0.08, pv: new Float32Array(16) };
     this.nothing = gl.createVertexArray();
     [this.balls, this.bladed] = [0, 0].map(() => this.instanced(sphere(24, 14), 3, [4, 4, 4, 4], MOST_BALLS)); // marbles with a picture inside, and those with blades
     [this.sunk, this.sunkBladed] = [0, 0].map(() => this.instanced(sphere(24, 14), 3, [4, 4, 4, 4], 16)); this.holes = []; // the same, on their way into a pocket
@@ -628,6 +629,7 @@ export class Look {
     // holes: the middle, the radius, and the square of how far the nearest corner of the mouth is; jaws: the way into the field, half the mouth, how deep.
     this.holes.forEach((h, i) => { holes.set([h.x, h.z, h.r, h.deep ** 2 + h.mouth ** 2], i * 4); jaws.set([Math.cos(h.turn), Math.sin(h.turn), h.mouth, h.deep], i * 4); });
     V.nose = rail && rail.wide ? box[0] - rail.hx : 0; V.rail = rail && rail.wide || 0;
+    V.baulk = rail && rail.wide ? rail.turn : 0; if (rail) rail.turn = 0; // where a snooker table has its line, not how it is turned
     for (const t of list) if (t.kind === KINDS.pocket) { t.y = t.hy = rail ? rail.hy : 0; t.grow = rail && rail.grow || 1; t.turn = -t.turn; } else if (t.kind === KINDS.cue) this.raise(t, rail);
     list.forEach(t => { const m = this.now && this.thing(this.now, t.form || t.kind); t.mesh = m && m.solid.concat(m.clear).every(([k]) => this.made(this.now, k).ready(this.parallel)) ? m : null; });
     if (rail) rail.cut = fits(rail.mesh);
@@ -802,7 +804,7 @@ export class Look {
   paint(o, pieces) {
     const V = this.values, [hx, hz, corner] = V.arena, { detail, level, theme, floor, table } = o, noiseT = this.pictureOf['0:' + detail], { wide: half, long } = this.shape, { shader, numbers } = theme.about;
     if (!o.arena) return;
-    const step = v => Math.round(v / STEP), shape = [hx, hz, corner, V.nose].map(step).join(), was = [hx, 0, hz, Math.min(corner, hx, hz)], bare = numbers[BARE], high = wide => Math.min(LONGEST, Math.round(wide * long / half / PIECE) * PIECE);
+    const step = v => Math.round(v / STEP), shape = [hx, hz, corner, V.nose, V.baulk].map(step).join(), was = [hx, 0, hz, Math.min(corner, hx, hz)], bare = numbers[BARE], high = wide => Math.min(LONGEST, Math.round(wide * long / half / PIECE) * PIECE);
     // Without an arena nothing of them goes with the edge: painted once, for the full size.
     const from = o.made, whole = [from.wide, from.long, from.corner, from.room], key = bare ? whole.join() : shape;
     floor.want(key, FLOORS[detail], high(FLOORS[detail]), { was, ext: bare ? [whole[0] + whole[3] + 0.01, whole[1] + whole[3] + 0.01] : [hx + 0.01, hz + 0.01], arena: bare ? whole.slice(0, 3) : V.arena });

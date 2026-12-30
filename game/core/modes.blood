@@ -68,7 +68,7 @@ pub struct Mode {
     pub line: f32
     /// The pockets in that rail, at most `MOST_POCKETS` (`sim.Shape.pocket`). What falls into one is up to `play`.
     pub pockets: fn(Game, mut Vec<sim.Pocket>) -> ()
-    /// What the host may add, `WALLS | CLUTTER | AIM` (`core/extras.blood`).
+    /// What the host may add, `WALLS | CLUTTER | AIM | CALLS` (`core/extras.blood`).
     pub allows: u32
     /// Which of those are on until the host takes them away. Walls only: nothing else is laid out for it.
     pub preset: u32

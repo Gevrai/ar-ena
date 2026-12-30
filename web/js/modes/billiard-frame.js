@@ -1,6 +1,6 @@
 // The real games on the billiards table (options from 1 on): what they say, draw and steer. Two sides, a shot clock, the white
 // marble in hand, a called pocket and choices are in game/core/billiard_frame.blood, the rules of 8-ball in billiard_pool.blood.
-import { COLORS, wordCss } from '../skins.js';
+import { wordCss } from '../skins.js';
 import { HEAD, EACH, SLOTS, THINGS, THING, LOOSE, BOARDS, PLAY, OVER, TURN } from '../game.js';
 
 const POTTED = 10, WHITE_IN = 11, FOULED = 14, TAKES = 15, ASKS = 16, RACKED = 17, STUCK = 18, POCKET = 13;
@@ -11,7 +11,7 @@ const HURRY = 15, LAST = 5; // seconds left, from when on they are shown, and la
 const SLIDES = 1.1; // units a second with the thumb all the way out
 
 // The numbers of gm_told (`billiard_told`).
-const read = t => ({ stage: t[0], question: t[1], side: t[2], group: t[3], left: [t[4], t[5]], ball: t[6], pocket: t[7], safe: t[8] > 0, reason: t[9], zone: t[10], breaks: t[11] > 0, won: t[12], dry: t[13], black: t[14] > 0 });
+const read = t => ({ stage: t[0], question: t[1], side: t[2], group: t[3], left: [t[4], t[5]], ball: t[6], pocket: t[7], safe: t[8] > 0, reason: t[9], zone: t[10], breaks: t[11] > 0, won: t[12], dry: t[13], black: t[14] > 0, calls: t[15] > 0 });
 const KIND = ['Full', 'Striped'];
 // Why a shot was a foul, or lost the frame.
 const WHY = ['', 'white potted', 'no marble hit', 'full one hit first', 'striped one hit first', 'black one hit first', 'no cushion after the hit', 'one behind the line hit first', 'time is up', 'weak break', 'black one too early', 'black one in the wrong pocket', 'black one with a foul'];
@@ -22,9 +22,21 @@ const ASKED = [null,
   { text: 'Black one potted at the break', buttons: ['Black back, go on', 'Break again'] },
   { text: 'White and black potted at the break', buttons: ['Black back, play on', 'I break'] }];
 
-const some = slot => slot >= 0 && slot < SLOTS;
-const make = (tag, box, className, text) => { const e = document.createElement(tag); e.className = className; if (text !== undefined) e.textContent = text; box.append(e); return e; };
+export const some = slot => slot >= 0 && slot < SLOTS;
+export const make = (tag, box, className, text) => { const e = document.createElement(tag); e.className = className; if (text !== undefined) e.textContent = text; box.append(e); return e; };
 const kindOf = (t, side) => (!t.group ? -1 : side === 1 ? t.group - 1 : 2 - t.group);
+
+// The two sides with the slots of their players, one's own first.
+export const sidesOf = (g, me, teams) => {
+  const sides = [1, 2].map(side => ({ side, slots: [] })), mine = teams && teams[me] === 2 ? 2 : 1;
+  for (let i = 0; i < SLOTS; i++) if (g[HEAD + i * EACH] && teams && teams[i]) sides[teams[i] - 1].slots.push(i);
+  return sides.sort((a, b) => (b.side === mine) - (a.side === mine));
+};
+// Their names in a row of the board: whose shot it is comes first, the partners dimmed.
+export const whoIn = (row, slots, { turn, me, names, colors }) => {
+  const who = make('span', row, 'who');
+  [...slots].sort((a, b) => (b === turn) - (a === turn) || (b === me) - (a === me)).forEach((i, k) => { if (k) who.append(' + '); const e = make('b', who, turn >= 0 && i !== turn ? 'rest' : '', i === me ? 'You' : names[i]); e.dir = 'auto'; e.style.color = wordCss(colors[i]); });
+};
 
 export const frame = {
   // In hand without AR the phone counts as being straight above the white marble, and the thumb moves it.
@@ -62,7 +74,7 @@ export const frame = {
     if (t.stage === HAND) return { small: `${still ? 'Move the white one with your thumb' : 'Look where the white one should lie'}${t.zone === BEHIND ? ', behind the line' : ''}.`, big };
     if (t.breaks) return { small: still ? 'Your break: turn the cue, hold Strike, let go.' : 'Your break: look over the white one, hold Strike.', big };
     if (t.safe) return { small: 'Safety: the others are on after this shot.', big };
-    if (!t.ball) return { small: t.black ? 'Aim at the black one.' : t.group ? `Aim at a ${KIND[kindOf(t, t.side)].toLowerCase()} one.` : 'Aim at any but the black one.', big };
+    if (!t.ball) return { small: !t.calls ? '' : t.black ? 'Aim at the black one.' : t.group ? `Aim at a ${KIND[kindOf(t, t.side)].toLowerCase()} one.` : 'Aim at any but the black one.', big };
     return { small: t.black || t.ball === 8 ? 'Black one: only in the marked pocket it wins.' : 'Into the marked pocket.', big };
   },
 
@@ -72,17 +84,14 @@ export const frame = {
     if (t.stage === ASK && ASKED[t.question]) return { ask: true, buttons: ASKED[t.question].buttons.map((b, i) => [b, null, i === 0]) };
     if (t.stage === HAND) return { buttons: [['Put it here', null, true]] };
     if (t.stage !== AIM) return null;
-    const list = [!t.breaks && t.ball && !t.safe ? ['Other pocket'] : null, t.breaks ? null : ['Safety', t.safe], t.zone ? ['Move white'] : null];
+    const list = [!t.breaks && t.ball && !t.safe ? ['Other pocket'] : null, t.breaks || !t.calls ? null : ['Safety', t.safe], t.zone ? ['Move white'] : null];
     return list.some(b => b) ? { buttons: list } : null;
   },
 
   // A line for each side: who, whose shot, full or striped, and what is left of them.
   board(box, { g, me, names, colors, teams, phase, told }) {
     if (!told) return;
-    const t = read(told), turn = phase === PLAY ? g[15] : -1, left = Math.ceil(g[12]), sides = [1, 2].map(side => ({ side, slots: [] }));
-    for (let i = 0; i < SLOTS; i++) if (g[HEAD + i * EACH] && teams && teams[i]) sides[teams[i] - 1].slots.push(i);
-    const mine = teams && teams[me] === 2 ? 2 : 1;
-    sides.sort((a, b) => (b.side === mine) - (a.side === mine));
+    const t = read(told), turn = phase === PLAY ? g[15] : -1, left = Math.ceil(g[12]), sides = sidesOf(g, me, teams);
     const title = phase === OVER || t.won ? (t.reason ? fault(t.reason) : 'The frame is over') : t.dry ? `New break after ${t.dry} more ${t.dry === 1 ? 'shot' : 'shots'} without a pot` : t.reason ? fault(t.reason) : t.breaks ? 'Break' : !t.group ? 'Open table' : t.black ? 'On the black one' : '8-ball';
     const clock = some(turn) && t.stage !== ROLLS && left <= HURRY ? left : 0, key = JSON.stringify([title, turn, clock, sides, t.group, t.left, names, colors, t.won]);
     if (key === this.shown && box.firstChild) return;
@@ -91,9 +100,8 @@ export const frame = {
     box.classList.remove('many');
     make('small', box, 'end' + (t.reason ? ' foul' : ''), title);
     for (const { side, slots } of sides) {
-      const now = slots.includes(turn), row = make('div', box, 'side low' + (now ? ' turn' : '')), who = make('span', row, 'who'), kind = kindOf(t, side);
-      // Whose shot it is comes first, the partners dimmed.
-      [...slots].sort((a, b) => (b === turn) - (a === turn) || (b === me) - (a === me)).forEach((i, k) => { if (k) who.append(' + '); const e = make('b', who, now && i !== turn ? 'rest' : '', i === me ? 'You' : names[i]); e.dir = 'auto'; e.style.color = wordCss(colors[i]); });
+      const now = slots.includes(turn), row = make('div', box, 'side low' + (now ? ' turn' : '')), kind = kindOf(t, side);
+      whoIn(row, slots, { turn: now ? turn : -1, me, names, colors });
       if (now && clock) make('b', row, 'time', `${clock} s`);
       if (kind < 0) continue;
       const n = t.left[kind], dots = make('span', row, 'dots' + (kind ? ' striped' : ''), KIND[kind] + ' ');

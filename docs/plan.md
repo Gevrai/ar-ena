@@ -340,7 +340,9 @@ themselves, except in the one page module that a minigame may have.
 - **`gm_told(h, out: [f32]) -> u32`**: the minigame's own numbers for its module, 24 at most. 8-ball (`billiard_told`): stage (0 aim, 1 white in
   hand, 2 question, 3 rolls), question, side at the table, group of the first side (0 open, 1 full, 2 striped), left of the full, of the striped,
   called marble, called pocket + 1, safety, reason of the last foul, where white may go (0 nowhere, 1 anywhere, 2 behind the line), break, side
-  that has won, shots until a stalemate, black on. State 1 of a pocket: called, 2: for the black one.
+  that has won, shots until a stalemate, black on, calling. Snooker (`billiard_snooker_told`): stage, question, side, points of both, of this break, the
+  marble meant, what is on (0 red, 1 any colour, else a value), free ball, fault, its points, where white may go (3: the D), side that has won, shots
+  until a stalemate, reds left, points left, misses in a row, may give up, marble that touches the white one, black one at a tie. State 1 of a pocket: called, 2: for the black one.
 - **Series**: a minigame may play several rounds in a row, with scores kept; the core counts them.
 
 **Room**: wishes of the host `mode`, `option`, `length_cm`, `width_cm`, `corners` (0.1 to 1) in place of `diameter_cm`; of
@@ -377,7 +379,7 @@ Calls and themes: `look/README.md`. For the module of a minigame (`web/js/modes/
   this unit; it turns the places back for the figures of the other phones.
 
 **The theme** is a wish of the host, `theme`: a key of small letters, at most 16, or empty for the minigame's own. It is in
-the listing. **Walls, clutter and the line for aiming** are wishes of the host too, `walls`, `clutter` and `aim` (true or false), alone or
+the listing. **Walls, clutter, the line for aiming and calling pockets** are wishes of the host too, `walls`, `clutter`, `aim` and `calls` (true or false; `calls` left out is on), alone or
 together with `mode`; another `mode` without them begins with none. Not during a night: there each entry of the list has its own.
 The listing tells all three. The room knows no themes; a page that lacks the wished one shows the minigame's own, and without that Neon.
 Telemetry: `theme` (its number), `look_level`, `triangles`, `draws`, `draw_ms_p95`.
@@ -457,7 +459,7 @@ drawn again. While a night runs, `mode`, `option` and (during a minigame) `lobby
 The winner of the night has the most points; between equal ones, who won more minigames; else they share. A person who lost
 the seat (20 s) and comes back with the same token has the points again; who joins late starts at 0.
 
-**Teams** count in minigames with `teams` (today Petanque, and Billiards with 8-ball). Wishes are taken in the lobby with such a minigame chosen. The
+**Teams** count in minigames with `teams` (today Petanque, and Billiards with 8-ball and snooker). Wishes are taken in the lobby with such a minigame chosen. The
 core keeps them while other minigames are played. While anybody has a team, newcomers join the smaller side and bots fill
 the smaller side (the host can't move bots); without any, bots have none. A night that would not start because all are on
 one side mixes them.

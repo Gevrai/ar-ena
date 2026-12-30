@@ -517,6 +517,21 @@ test "a snooker frame saved in every stage goes on the same, and junk does no ha
     }
 }
 
+test "the players' points are together those of their side, fouls too" {
+    let g = snooker_round(3)
+    snooker_facts(mut g, 1, 0, [])
+    snooker_facts(mut g, 1, 1, [1])
+    snooker_facts(mut g, 21, 0, [])
+    for side in 1u32..=2 {
+        let sum: u32 = 0
+        for i in 0..SLOTS {
+            if g.balls[i].used && g.side(i) == side { sum += g.balls[i].score }
+        }
+        assert sum == billiard_points(g, side)
+    }
+    assert g.memo[BILLIARD_SCORE] + g.memo[BILLIARD_SCORE + 1] > 4
+}
+
 test "snooker bots play frames to the end, are never late, and the better ones win more" {
     for option in [2u32, 3] {
         let wins: [u32; 3] = [0; 3]
@@ -559,7 +574,7 @@ test "snooker ends on the smallest and the largest tables, too" {
 }
 
 test "native play of snooker gives the recorded numbers" {
-    check_long_play(LongPlay { mode: 10, option: 2, long: 1.8, corner: 0.1, people: 1, bots: 3, sum: 1 })
-    check_long_play(LongPlay { mode: 10, option: 3, long: 1.0, corner: 1.0, people: 2, bots: 4, sum: 2 })
-    check_size_play(SizePlay { mode: 10, option: 2, x: 90.0, y: 40.0, scale: 0.7, corner: 0.5, people: 1, bots: 4, sum: 3 })
+    check_long_play(LongPlay { mode: 10, option: 2, long: 1.8, corner: 0.1, people: 1, bots: 3, sum: 2984849843 })
+    check_long_play(LongPlay { mode: 10, option: 3, long: 1.0, corner: 1.0, people: 2, bots: 4, sum: 2500502480 })
+    check_size_play(SizePlay { mode: 10, option: 2, x: 90.0, y: 40.0, scale: 0.7, corner: 0.5, people: 1, bots: 4, sum: 4087026536 })
 }

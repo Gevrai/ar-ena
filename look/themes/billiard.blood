@@ -220,13 +220,19 @@ vec4 paint(vec2 p) {
   vec2 w = sin(p * 6.2832 / .017); k *= 1. + .055 * w.x * w.y * (1. - smoothstep(.2, .45, aa / .017));
   // worn: paler and greyer in some places, where balls run and at the spots
   float half_ = (arena.y - nose) * .5, spot = min(length(p), min(length(p - vec2(0., half_)), length(p + vec2(0., half_))));
+  vec2 F = arena.xy - nose; float line_ = baulk > 0. ? F.y * baulk : half_, wide = min(F.x, F.y * .5) * .3285;
+  if (baulk > 0.) { // snooker: three spots on the line, blue in the middle, pink, black
+    spot = min(length(vec2(abs(p.x) - (abs(p.x) > wide * .5 ? wide : 0.), p.y - line_)), min(length(p), length(p + vec2(0., F.y * .8184))));
+    if (F.y > F.x * 1.45) spot = min(spot, length(p + vec2(0., half_)));
+  }
   float worn = smoothstep(.5, .72, big.b * .7 + mid.b * .3) * .5 + .3 * exp(-spot * 9.) + .22 * exp(-in_ * 16.) * mid.b;
   k = mix(k, S(.45, .54, .465), min(worn, .7) * .55);
   // short pale strokes that cues and balls left
   k *= 1. + .07 * smoothstep(.62, .75, tile(p * vec2(.3, .16) + .7).g) * smoothstep(.45, .6, mid.b);
   // the line and the spots, in old chalk
   float rub = .35 + .65 * smoothstep(.35, .6, tile(p * 1.3).a * .5 + mid.b * .5);
-  float line = (1. - smoothstep(.004, .005 + aa, abs(p.y - half_))) * smoothstep(.0, .02, in_ - .01), dot_ = 1. - smoothstep(.014, .015 + aa, spot);
+  float mark = abs(p.y - line_); if (baulk > 0. && p.y > line_) mark = min(mark, abs(length(p - vec2(0., line_)) - wide)); // the D
+  float line = (1. - smoothstep(.004, .005 + aa, mark)) * smoothstep(.0, .02, in_ - .01), dot_ = 1. - smoothstep(.014, .015 + aa, spot);
   k = mix(k, S(.72, .77, .70), line * rub * .42); k = mix(k, S(.16, .22, .18), dot_ * .6);
   k *= mix(.8, 1., smoothstep(0., .05, in_)); // below the cushion
   return vec4(k, 1.);

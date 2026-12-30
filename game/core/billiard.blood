@@ -116,9 +116,9 @@ fn billiard_about() -> About {
         key: "billiard", name: "Billiards", help: "Pot the marbles with the white one: 1 point each, the black one 3. Pot one to shoot again.",
         long: 1.8, corner: 0.1, theme: "billiard",
         options: ["8-ball", "Snooker", "Snooker, 6 reds"],
-        helps: ["Two sides: full or striped marbles. Pot yours, each in the marked pocket, then the black one. Whoever pots the black one too early loses.",
-            "Two sides. Pot a red one, 1 point, then any colour, 2 to 7, and so on. Colours come back until the reds are gone, then go in order. The most points win.",
-            "Snooker with six reds, for a shorter frame: a red one, 1 point, then any colour, 2 to 7, and so on. The most points win."],
+        helps: ["Two sides: full or striped marbles. Pot yours, then the black one. Whoever pots the black one too early loses.",
+            "Two sides. Pot a red one, 1 point, then any colour, 2 to 7, and so on. Last the colours in order. The most points win.",
+            "Shorter, with six reds: pot a red one, 1 point, then any colour, 2 to 7, and so on."],
     }
 }
 

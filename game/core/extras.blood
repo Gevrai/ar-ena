@@ -1,7 +1,7 @@
 namespace game
 
-// What a host can add to a minigame that allows it (`Mode.allows`): walls around the arena, clutter on it, and the line for
-// aiming.
+// What a host can add to a minigame that allows it (`Mode.allows`): walls around the arena, clutter on it, the line for
+// aiming, and calling pockets.
 
 /// Boards on the edge that no ball gets over, not even with a jump: nobody falls. Only for a mode that ends without falls.
 pub const WALLS: u32 = 1
@@ -9,6 +9,8 @@ pub const WALLS: u32 = 1
 pub const CLUTTER: u32 = 2
 /// The dotted line at the ball in hand, for a mode that would be too easy with it. One that doesn't allow this always has it.
 pub const AIM: u32 = 4
+/// The pocket has to be called before the shot (8-ball).
+pub const CALLS: u32 = 8
 
 /// One of them: a disc or a rounded box. All its numbers lie on the grids of the saves.
 @derive(Copy)
@@ -60,7 +62,7 @@ pub fn Game.has_walls(g: Game) -> bool { g.extras & WALLS != 0 || g.rules().wall
 /// Has a throw's beginning its dotted line?
 fn Game.shows_aim(g: Game) -> bool { (g.rules().allows & ~g.extras) & AIM == 0 }
 
-/// All of them, `WALLS | CLUTTER | AIM`, in the lobby only; what the mode doesn't allow stays off.
+/// All of them, `WALLS | CLUTTER | AIM | CALLS`, in the lobby only; what the mode doesn't allow stays off.
 pub fn Game.add_extras(mut g: Game, extras: u32) -> bool {
     if !(g.phase is .Lobby) { return false }
     let wanted = extras & g.rules().allows

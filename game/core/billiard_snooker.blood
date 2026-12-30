@@ -598,6 +598,9 @@ fn billiard_snooker_foul(mut g: Game, fault: u32, penalty: u32, missed: bool, la
     let other = 3 - side
     let slot = g.turn
     billiard_add(mut g, other, penalty)
+    // Whoever shoots next there gets them, so the players' points are together those of their side.
+    let gets = billiard_shooter(g, other)
+    if gets < NOBODY { g.award(gets.to_u64(), penalty) }
     g.memo[BILLIARD_RUN] = 0
     g.memo[BILLIARD_NEXT] = 0
     g.memo[BILLIARD_FREE] = 0
