@@ -818,7 +818,7 @@ if (BILLIARD) {
     const inject = await XR(), p = await open(FILES + 'v/', { ...camera, mode: BILLIARD.mode, bots: 1, level: 1, arena: { x_cm: 60, y_cm: 30, scale: 1, corners: 1 } }, { inject: inject.xr, width: 360, height: 640 });
     await p.eval(`document.getElementById('playGame').click()`);
     await arena(p); await until('the card', () => p.shown('card'));
-    const v = await view(p); near(v[8] / v[4], 2, 0.01, 'its own proportions'); near(v[4], 30 / 24, 0.01, 'as large as fits'); assert.ok(v[9] < 0.5, 'its own corners');
+    const v = await view(p); near(v[8] / v[4], BILLIARD.long, 0.01, 'its own proportions'); near(v[4], 30 / 24, 0.01, 'as large as fits'); assert.ok(v[9] < 0.5, 'its own corners');
     assert.deepEqual(await p.eval(`JSON.parse(localStorage.getItem('ar-ena.arena'))`), { x_cm: 60, y_cm: 30 });
     await shot(p, 'area-billiard-card');
     await p.click('go'); await is(p, 2);
