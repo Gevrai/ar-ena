@@ -21,6 +21,11 @@ pub const PADDLE: u32 = 10
 pub const PIECE: u32 = 11
 /// Slim and upright, from the ground to what it holds.
 pub const POST: u32 = 12
+/// A hole in the floor: the box is as wide as its opening. It gets the height of the boards, if there are any.
+pub const POCKET: u32 = 13
+/// Its tip at the middle of the box, from there against z for the whole length; the butt is as high above the tip as the half
+/// height. The page works that out (`lean` and `raise` in look.js). Offsets are for a radius of 0.02.
+pub const CUE: u32 = 14
 /// Marks (4 in the core) have a number for each state. From BOMB on they are built around a ball, whose radius is every
 /// half size; COIN fills its box.
 pub const MARK: u32 = 64
@@ -51,6 +56,8 @@ pub fn plain(t: Theme, kind: u32, mut m: shape.Mesh) {
         COIN => coin(mut m)
         RING => hoop(mut m)
         POST => post(mut m)
+        POCKET => pocket(mut m, shape.color(0xa8864c), shape.color(0x3a2a20), if t.bare { 0.0 } else { (t.high * 0.6).min(0.1) })
+        CUE => cue(mut m, shape.GLOSS, shape.color(0xd9b27c), shape.color(0x4a2a1c))
         GOAL => goal(t, mut m)
         PADDLE => paddle(mut m)
         PLACE => place(mut m)
@@ -159,6 +166,66 @@ fn post(mut m: shape.Mesh) {
     }
     m.ink(shape.color(BASKET), shape.GLOSS, 0.0)
     m.sweep(edge, [shape.high_step(0.025, 0.0, -1.0), shape.high_step(0.025, 0.012, -1.0), shape.high_step(0.0, 0.02, -1.0)], false)
+}
+
+/// A black shaft with a ring around it, flat on the floor, and beyond the arena's edge a cup that closes the gap in the boards and
+/// goes down `low` below the floor.
+fn pocket(mut m: shape.Mesh, ring: shape.Color, cup: shape.Color, low: f32) {
+    let edge = m.edge()
+    m.ink(shape.color(0x57473a), shape.POCKET, 0.0)
+    m.cap(edge, shape.high_step(0.001, 0.004, -1.0))
+    m.ink(ring, shape.POCKET, 0.6)
+    m.sweep(edge, [shape.high_step(0.024, 0.0005, -1.0), shape.high_step(0.017, 0.007, -1.0), shape.high_step(0.006, 0.008, -1.0), shape.high_step(0.0, 0.004, -1.0)], false)
+    m.ink(cup, shape.POCKET, 1.0)
+    m.sweep(edge, [shape.high_step(0.024, -low, -1.0), shape.high_step(0.026, -0.006, 1.0)], false)
+    m.sweep(edge, [shape.high_step(0.0, -0.006, 1.0), shape.high_step(0.0, 0.0, -1.0)], false)
+    m.color = ring
+    m.sweep(edge, [shape.high_step(0.026, -0.006, 1.0), shape.high_step(0.02, 0.004, 1.0), shape.high_step(0.006, 0.004, 1.0), shape.high_step(0.0, -0.006, 1.0)], false)
+}
+
+/// A place along a cue: the share of its length, a distance from there, its radius.
+fn on_cue(far: f32, more: f32, r: f32, s: f32, c: f32) -> shape.Spot {
+    shape.Spot { fz: -2.0 * far, share: far, off: shape.at(c * r * 0.02, s * r * 0.02, -more) }
+}
+
+fn cue_part(mut m: shape.Mesh, a: (f32, f32, f32), b: (f32, f32, f32), sides: u32) {
+    // Between shares of the length it is long, whatever that is.
+    let back = b.1 - a.1 + b.0 - a.0
+    let wider = (b.2 - a.2) * 0.02
+    let p0: u16 = 0
+    let p1: u16 = 0
+    for k in 0..=sides {
+        let (s, c) = std.f32.sin_cos((k % sides).to_f32() / sides.to_f32() * std.f32.TAU)
+        let n = shape.at(c * back, s * back, wider).unit()
+        let q0 = m.spot(on_cue(a.0, a.1, a.2, s, c), n)
+        let q1 = m.spot(on_cue(b.0, b.1, b.2, s, c), n)
+        if k > 0 { m.face4(p0, p1, q1, q0) }
+        p0 = q0
+        p1 = q1
+    }
+}
+
+/// Chalked leather, a white ferrule, a pale shaft, a ring in the colour of whose turn it is, a dark butt with a rubber end.
+fn cue(mut m: shape.Mesh, wood: u32, shaft: shape.Color, butt: shape.Color) {
+    let sides = m.pick(6, 8, 12)
+    m.ink(shape.color(0x4f7f9c), shape.MATT, 0.0)
+    cue_part(mut m, (0.0, 0.0, 0.0), (0.0, 0.003, 0.38), sides)
+    cue_part(mut m, (0.0, 0.003, 0.38), (0.0, 0.014, 0.5), sides)
+    m.ink(shape.color(0xeee8d8), shape.GLOSS, 0.0)
+    cue_part(mut m, (0.0, 0.014, 0.5), (0.0, 0.045, 0.52), sides)
+    m.ink(shaft, wood, 0.0)
+    cue_part(mut m, (0.0, 0.045, 0.52), (0.55, 0.0, 0.84), sides)
+    m.ink(shape.color(0xeee8d8), shape.GLOSS, 0.0)
+    cue_part(mut m, (0.55, 0.0, 0.88), (0.565, 0.0, 0.88), sides)
+    m.ink(shape.WHITE, shape.OWNED, 0.0)
+    cue_part(mut m, (0.565, 0.0, 0.9), (0.625, 0.0, 0.92), sides)
+    m.ink(shape.color(0xeee8d8), shape.GLOSS, 0.0)
+    cue_part(mut m, (0.625, 0.0, 0.9), (0.64, 0.0, 0.9), sides)
+    m.ink(butt, wood, 0.0)
+    cue_part(mut m, (0.64, 0.0, 0.88), (0.98, 0.0, 1.0), sides)
+    m.ink(shape.color(0x1d1b1a), shape.MATT, 0.0)
+    cue_part(mut m, (0.98, 0.0, 1.0), (1.0, 0.0, 0.94), sides)
+    cue_part(mut m, (1.0, 0.0, 0.94), (1.0, 0.004, 0.0), sides)
 }
 
 fn thread(mut m: shape.Mesh, k: u64, row: u64, lean: u64, n: u64, rows: u64) {

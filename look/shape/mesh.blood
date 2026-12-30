@@ -16,7 +16,7 @@ pub const HANG: f32 = 2.0
 /// Indices are 16 bits wide.
 pub const MOST_CORNERS: u64 = 65_535
 
-// Materials that every theme has. A theme's own begin at OWN and go up to 31.
+// Materials that every theme has. A theme's own begin at OWN and go up to 26.
 pub const MATT: u32 = 0
 pub const GLOSS: u32 = 1
 /// Bright by itself, in its colour or in that of the owner.
@@ -33,6 +33,8 @@ pub const OWNED: u32 = 7
 pub const OWN: u32 = 8
 /// Its colour and white by turns, along the edge of the arena.
 pub const STRIPES: u32 = 31
+/// A hole in the floor and what is around it: `pocket` in look/themes/plain.blood.
+pub const POCKET: u32 = 27
 /// Only a shadow, as dark as the extra number says. Only in the clear part.
 pub const SOFT: u32 = 28
 /// The slate with the score, 1 its wooden frame.

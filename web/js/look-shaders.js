@@ -172,6 +172,7 @@ const theirs = (own, from) => `${from} vec3 c; float e, A = 1., add = 0.;
 
 // The materials that every theme has.
 const SHARED = `
+  uniform vec3 mid; uniform vec4 box;
   uniform sampler2D slateT; uniform vec4 slab; uniform vec2 ink; // the slate: from its middle to a place in its picture; how clearly it is written, and whether it is being turned
   vec3 surface(int m, vec3 N, vec3 v) {
     float s = sun(p, N), a = open(p);
@@ -181,6 +182,16 @@ const SHARED = `
     if (m == 3) { float t = atan(l.x, -l.z) / 6.2832 + .5; if (e > 0.) A = e; vec3 k = S(owner.rgb); return owner.a >= 0. ? mix(k * .3, k, step(t, owner.a)) : k; }
     if (m == 4) { add = 1.; A = pow(abs(dot(N, v)), 3.5) * e; return c; }
     if (m == 5) { A = min(1., e + window(reflect(-v, N)) * .15); return c; }
+    #ifdef POCKET
+    // 0: the hole, a flat piece in which one looks down a round shaft; .6: the ring around it; 1: what stands only beyond the arena.
+    if (e < .3) {
+      vec2 q = (p.xz - mid.xz) / box.x, d = -v.xz; float k = max(dot(d, d), 1e-5), b = dot(q, d), t = (sqrt(max(b * b - k * (dot(q, q) - 1.), 0.)) - b) / k, y = -v.y * t * box.x;
+      vec2 w = -(q + d * t); float down = exp(y * 9.);
+      return c * dusk() * (skyCol * .5 * down + sunCol * (.12 + max(0., dot(w, sunDir.xz))) * down * down) * smoothstep(1., .93, length(q) * step(-.02, y));
+    }
+    if (e > .8 && edge(p.xz) < -.004) discard;
+    return lit(c * (.86 + .28 * bumps(vec2(atan(p.z - mid.z, p.x - mid.x), p.y * 2.)).g), N, s, .8) + (window(reflect(-v, N)) * .3 + fres(N, v) * .12) * sunCol;
+    #endif
     if (m == 28) { A = e * e * (3. - 2. * e); return vec3(0.); }
     if (m == 29) {
       if (e > .5) return lit(c * (.7 + .5 * bumps(vec2(l.x + l.z, l.x - l.z) * .4).g), N, s, 1.);
@@ -197,10 +208,16 @@ const SHARED = `
   }`;
 
 // What is made of one material, whose number stands in for m, so that nothing of the others is left.
-export const COMMON = m => m < 8 || m > 27;
-export const sceneFs = (own, material) => `in vec3 p, n, l; in vec4 tint; out vec4 o; uniform vec4 owner; // colour, and the share of the time that is over or -1
+export const COMMON = m => m < 8 || m > 26;
+export const sceneFs = (own, material) => `${material === 27 ? '#define POCKET\n' : ''}in vec3 p, n, l; in vec4 tint; out vec4 o; uniform vec4 owner; // colour, and the share of the time that is over or -1
   ${theirs((COMMON(material) ? SHARED : own).replace(/\bm == (\d+)\b/g, (_, k) => String(+k === material)), '')}
+  #ifdef CUT
+  uniform vec4 holes[8];
+  #endif
   void main() {
+    #ifdef CUT // the gaps in the boards at the pockets
+    for (int i = 0; i < 8; i++) { vec2 d = p.xz - holes[i].xy; if (dot(d, d) < holes[i].w) discard; }
+    #endif
     c = tint.rgb; e = tint.a; vec3 N = normalize(n);
     #if LEVEL == 0
     away = edge(p.xz); N = n;
@@ -264,6 +281,9 @@ export const TABLE_FS = 'in vec3 p, n, l; in vec2 at; uniform sampler2D floorT; 
 export const MARBLE = 128; // dots across a picture of the inside, on the outermost of which it is repeated
 export const BALL_VS = `layout(location=0) in vec3 nor; layout(location=1) in vec4 at; layout(location=2) in vec4 q; layout(location=3) in vec4 col; layout(location=4) in vec4 look;
   uniform mat4 pv; uniform vec3 eye, sunDir; uniform float dots; uniform vec4 kinds[64]; out vec3 n, own, p; flat out vec4 c, l, two, how, fine, size; flat out vec3 eyeB, sunB;
+  #ifdef SINK
+  uniform vec4 holes[8]; flat out vec3 hole;
+  #endif
   vec3 back(vec3 v) { return v + 2. * cross(-q.xyz, cross(-q.xyz, v) + q.w * v); }
   void main() { own = nor; n = nor + 2. * cross(q.xyz, cross(q.xyz, nor) + q.w * nor); p = at.xyz + n * at.w; c = col; l = look;
     int k = int(look.w + .5) * 4; two = kinds[k]; how = kinds[k + 2]; fine = kinds[k + 3];
@@ -276,6 +296,11 @@ export const BALL_VS = `layout(location=0) in vec3 nor; layout(location=1) in ve
   #else
     gl_Position = pv * vec4(p, 1.);
   #endif
+  #ifdef SINK // what is below the floor lies in the depth where one sees it in the pocket's opening
+    float most = 99.; hole = vec3(0.);
+    for (int i = 0; i < 8; i++) { float d = distance(at.xz, holes[i].xy); if (holes[i].z > 0. && d < most) { most = d; hole = holes[i].xyz; } }
+    if (p.y < .006 && eye.y > .05) { vec4 s = pv * vec4(eye + (p - eye) * (eye.y - .006) / (eye.y - p.y), 1.); gl_Position.z = s.z / s.w * gl_Position.w; }
+  #endif
     eyeB = back((from - at.xyz) / at.w); sunB = back(sunDir);
   }`;
 export const BALL_FS = `#define BALL
@@ -283,6 +308,9 @@ export const BALL_FS = `#define BALL
   ${LIGHT}
   #if LEVEL > 0 && !defined(MIRROR)
   #define RICH
+  #endif
+  #ifdef SINK
+  flat in vec3 hole;
   #endif
   #ifdef BLADES
   // One blade around the upright axis, laid over or under those before it. near: how far away the nearest one was.
@@ -360,6 +388,9 @@ export const BALL_FS = `#define BALL
     r += sunCol * window(q) * .6 + rim * rim * skyCol * .7 + k * .08 + (k + .05) * bounce * smoothstep(.2, -1., N.y) * 2. + l.y;
     if (l.x > .5) r = mix(r, vec3(1.), .95 - .95 * smoothstep(.5 - edgeW, .5 + edgeW, nv)); // the own one: a white rim
     o = vec4(done(r), 1.) * strength * c.a;
+    #ifdef SINK
+      if (p.y < 0.) { vec2 h = eye.xz + (p.xz - eye.xz) * eye.y / max(eye.y - p.y, .01); o.rgb *= exp(p.y * 4.5); o *= 1. - smoothstep(hole.z - .006, hole.z, distance(h, hole.xy)); }
+    #endif
     #ifdef MIRROR
       o *= mirror * under * exp(-p.y * 2.2);
     #endif

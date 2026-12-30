@@ -13,27 +13,29 @@ import { Builder, CORNER, EFFECT } from './look-build.js';
 import * as glsl from './look-shaders.js';
 
 // Kinds of things and looks of a mark, as the core numbers them ("Things, settled" in docs/plan.md).
-export const KINDS = { hill: 1, loose: 2, ring: 3, mark: 4, line: 5, boards: 6, dome: 7, wall: 8, goal: 9, paddle: 10, piece: 11, post: 12 };
+export const KINDS = { hill: 1, loose: 2, ring: 3, mark: 4, line: 5, boards: 6, dome: 7, wall: 8, goal: 9, paddle: 10, piece: 11, post: 12, pocket: 13, cue: 14 };
 export const LOOKS = { plain: 0, bomb: 1, crown: 2, it: 3, zombie: 4 };
-export const THING = 12; // numbers of one, as gm_things gives them; the last one of a goal, wall or paddle is its turn about the upright axis
+// The paint of a loose ball, its value 9: 0 for none, else 1 + colour + 32 * kind of marble. Colours as COLORS, then white and black.
+const PAINTS = [...COLORS, [0.98, 0.97, 0.93], [0.05, 0.05, 0.06]];
+export const THING = 12; // numbers of one, as gm_things gives them; the last one of a goal, wall, paddle, pocket or cue is its turn about the upright axis
 const USUAL = 'neon'; // the theme for a minigame that names none, or one that isn't there
 // Meshes that have a number of their own in look/themes/plain.blood.
 const MARKS = 64, PLACE = 80, CHALK = 81, RIDGE = 82, SLATE = 83, ROUND = 84, LONG = 85, CRATE = 86, LAST_LOOK = 4;
 const BARE = 36, SCORE = 37; // numbers of a theme: no arena, the slate with the score
-const EXPECTED = [KINDS.hill, PLACE, KINDS.line, MARKS, MARKS + 1, MARKS + 2, MARKS + 3, MARKS + 4];
+const EXPECTED = [KINDS.hill, PLACE, KINDS.line, MARKS, MARKS + 1, MARKS + 2, MARKS + 3, MARKS + 4, KINDS.pocket, KINDS.cue];
 const EYES = 8, NEXT = 3, CONTESTED = 2, HELD = 1;
 
 const SINK = 700, TRAIL = 350, FLASH = 320; // ms
 const NEAR = 0.2;  // metres; a figure closer than this to the own phone would only be in the way
 const WARN = 0.8;  // from the throwing line; from there on its wall shows
 const LEVEL = [0, 0, 0, 1], PLAIN = 3, DULL = 13; // kinds of marble for balls without an owner: a corkscrew, and steel for a bomb
-const BALL = 16, MARK = 12, MOST = 320, MOST_THINGS = 48, MOST_BALLS = 96;
+const BALL = 16, MARK = 12, MOST = 320, MOST_THINGS = 48, MOST_BALLS = 96, HOLES = 8;
 const WHITE = [1, 1, 1], STEEL = [0.85, 0.92, 1], PINK = [1, 0.35, 0.8], INK = [0.03, 0.04, 0.09], NO_HOT = [0, 0, 0, 0], GOLD = [1, 0.78, 0.2], IVORY = [1, 0.98, 0.93], COAL = [0.13, 0.13, 0.16], GREEN = [0.55, 1, 0.35], AMBER = [1, 0.75, 0.2];
 const SHADOWS = [0, 512, 1024], PICTURES = [256, 512, 512], BUMPS = [128, 256, 256], SLANT = [1, 2, 4]; // by level
 // The painted pictures (Sheet): how wide, by level. They are painted again when an edge has moved by STEP, in the game's unit.
 const FLOORS = [512, 1024, 1024], TABLES = [256, 384, 512], LONGEST = 2048, STEP = 0.012, REACH = [0.7, 0.9, 0.9];
 const AT_ONCE = 16, BESIDE = 2; // pieces of them in each frame while there is nothing else to see, and beside a game
-const STAYS = [KINDS.boards, KINDS.dome, RIDGE, KINDS.wall, KINDS.goal]; // their shadows on the table are painted
+const STAYS = [KINDS.boards, KINDS.dome, RIDGE, KINDS.wall, KINDS.goal, KINDS.pocket]; // their shadows on the table are painted
 
 // Levels by the measured time between pictures, in ms. Pictures of the camera often come only 30 times a second, and
 // drawing less doesn't change that: so slower than this is slow, and a change that didn't help isn't tried again.
@@ -87,8 +89,9 @@ const beyond = (x, z, hx, hz, c) => { const a = Math.abs(x) - hx + c, b = Math.a
 
 const FLOOR = 8, STAIN = 30; // materials: the floor's, a theme's first own one; what is painted onto the table
 const PROGRAMS = { // corners, dots, whether a theme's, more
-  scene: [glsl.SCENE_VS, glsl.sceneFs, true], floor: [glsl.PAINTED_VS, glsl.floorFs, true], paint: [glsl.COVER_VS, glsl.paintFs, true], tablePaint: [glsl.COVER_VS, glsl.tablePaintFs, true], stain: [glsl.STAIN_VS, glsl.stainFs, true],
+  scene: [glsl.SCENE_VS, glsl.sceneFs, true], cut: [glsl.SCENE_VS, glsl.sceneFs, true, '\n#define CUT'], floor: [glsl.PAINTED_VS, glsl.floorFs, true], paint: [glsl.COVER_VS, glsl.paintFs, true], tablePaint: [glsl.COVER_VS, glsl.tablePaintFs, true], stain: [glsl.STAIN_VS, glsl.stainFs, true],
   table: [glsl.PAINTED_VS, glsl.TABLE_FS], live: [glsl.PAINTED_VS, glsl.LIVE_FS], ball: [glsl.BALL_VS, glsl.BALL_FS], blade: [glsl.BALL_VS, glsl.BALL_FS, false, '\n#define BLADES'], mirror: [glsl.BALL_VS, glsl.BALL_FS, false, '\n#define MIRROR'], mirrorBlade: [glsl.BALL_VS, glsl.BALL_FS, false, '\n#define MIRROR\n#define BLADES'], mark: [glsl.MARK_VS, glsl.MARK_FS],
+  sink: [glsl.BALL_VS, glsl.BALL_FS, false, '\n#define SINK'], sinkBlade: [glsl.BALL_VS, glsl.BALL_FS, false, '\n#define SINK\n#define BLADES'],
   wall: [glsl.WALL_VS, glsl.WALL_FS], shade: [glsl.SHADOW_VS, glsl.SHADOW_FS], shadeBall: [glsl.SHADOW_BALL_VS, glsl.SHADOW_FS] };
 
 export class Look {
@@ -99,9 +102,10 @@ export class Look {
     this.parallel = gl.getExtension('KHR_parallel_shader_compile');
     this.aniso = gl.getExtension('EXT_texture_filter_anisotropic');
     this.builder = new Builder();
-    this.values = { 'kinds[0]': new Float32Array(256), dots: 1, time: 0, dark: 0, dome: 0, ridge: 0, arena: [1, 1, 1], eye: [0, 1, 0], cm: 0.08, pv: new Float32Array(16) };
+    this.values = { 'kinds[0]': new Float32Array(256), 'holes[0]': new Float32Array(4 * HOLES), dots: 1, time: 0, dark: 0, dome: 0, ridge: 0, arena: [1, 1, 1], eye: [0, 1, 0], cm: 0.08, pv: new Float32Array(16) };
     this.nothing = gl.createVertexArray();
     [this.balls, this.bladed] = [0, 0].map(() => this.instanced(sphere(24, 14), 3, [4, 4, 4, 4], MOST_BALLS)); // marbles with a picture inside, and those with blades
+    [this.sunk, this.sunkBladed] = [0, 0].map(() => this.instanced(sphere(24, 14), 3, [4, 4, 4, 4], 16)); this.holes = []; // the same, on their way into a pocket
     this.marks = this.instanced(square(4), 2, [4, 4, 4], MOST);
     this.labels = new Labels(gl);
     this.table = new Table();
@@ -271,7 +275,7 @@ export class Look {
 
   // Programs: some belong to a theme, the others to all.
   program(what, level = 0, theme, material) {
-    const [vs, fs, own, more] = PROGRAMS[what], common = !own || (what === 'scene' && glsl.COMMON(material)), key = [what, level, material, common ? '' : theme.number].join(':');
+    const [vs, fs, own, more] = PROGRAMS[what], common = !own || ((what === 'scene' || what === 'cut') && glsl.COMMON(material)), key = [what, level, material, common ? '' : theme.number].join(':');
     return this.programs[key] = this.programs[key] || new Program(this.gl, vs, own ? fs(theme.about.shader, material) : fs, `#define LEVEL ${level}${more || ''}`);
   }
   // For one material of a mesh.
@@ -283,12 +287,15 @@ export class Look {
     for (const p of list.filter(p => !p.u)) if (!p.ready(this.parallel) || !this.parallel) return false;
     return true;
   }
+  // The programs for a mesh that has gaps where the pockets are.
+  gaps(o, m, level = o.level) { return m ? [...m.solid, ...m.clear].filter(([k]) => k !== FLOOR).map(([k]) => ['cut', level, o.theme, k]) : []; }
   // All of a level.
   programsOf(o, level) {
     const need = [['paint', level, o.theme], ['tablePaint', level, o.theme], ['stain', level, o.theme], ['table'], ['ball', level], ['blade', level]];
     if (level) need.push(['shade'], ['shadeBall']);
     if (level && o.theme.about.numbers[BARE]) need.push(['live', level]);
     if (level === 2 && o.theme.about.numbers[1] > 0) need.push(['mirror', 2], ['mirrorBlade', 2]);
+    if (this.holes.length) { need.push(['sink', level], ['sinkBlade', level]); need.push(...this.gaps(o, o.things[KINDS.boards], level)); if (o.theme.about.numbers[BARE]) need.push(...this.gaps(o, o.arena, level)); }
     return this.allReady([...need.map(a => this.program(...a)), ...this.madeFor(o, [o.arena, ...Object.values(o.things)], level)]);
   }
 
@@ -410,8 +417,8 @@ export class Look {
   }
 
   // q: how it is turned, 4 numbers from `at` on.
-  putBall(x, y, z, r, q, at, color, pattern, seen, own, hit, heavy) {
-    const all = this.values['kinds[0]'][pattern * 16 + 9] ? this.bladed : this.balls, { data } = all, o = all.n * BALL;
+  putBall(x, y, z, r, q, at, color, pattern, seen, own, hit, heavy, sinks) {
+    const all = this.values['kinds[0]'][pattern * 16 + 9] ? (sinks ? this.sunkBladed : this.bladed) : sinks ? this.sunk : this.balls, { data } = all, o = all.n * BALL;
     if (o + BALL > data.length) return;
     all.n++;
     if (seen < 1) this.fading = true;
@@ -457,7 +464,7 @@ export class Look {
     const r = g[5], { labels, table } = this;
     labels.begin(table.names, table.colors, table.badges);
     this.values.arena = [g[4], g[8] || 1, g[8] ? g[9] : g[4]];
-    this.balls.n = this.bladed.n = this.marks.n = 0; this.fading = false;
+    this.balls.n = this.bladed.n = this.sunk.n = this.sunkBladed.n = this.marks.n = 0; this.fading = false;
     // On a real table nothing falls: who is over the edge rolls on and fades.
     const lies = (y, r) => (this.bare ? Math.max(y, r) : y);
     for (let i = 0; i < SLOTS; i++) {
@@ -481,6 +488,7 @@ export class Look {
       if (this.dashing[i] > now) this.trail.push({ x, y, z, t: now, r, color });
     }
     for (const b of this.loose) {
+      if (this.sink(b)) continue;
       const seen = y => Math.min(1, Math.max(0, 1 + (y + 0.25) / 1.5)), own = b.slot >= 0 && b.slot === me, color = b.color || (b.slot >= 0 ? COLORS[this.colors[b.slot]] : IVORY);
       if (!seen(b.y)) continue;
       const pattern = b.slot >= 0 ? this.patterns[b.slot] : b.kind ?? PLAIN;
@@ -488,6 +496,8 @@ export class Look {
       this.putBall(b.x, y, b.z, b.r, b.q, 0, color, pattern, seen(b.y), own ? 1 : 0, 0, 0);
       this.below(b.x, y, b.z, b.r, color, own, pattern);
     }
+    // A cue's shadow where there is no shadow map.
+    if (this.now && !this.now.level) for (const t of this.standing) if (t.kind === KINDS.cue) for (let k = 1; k < 12; k++) { const far = k * t.hx * 2.5, X = t.x - Math.sin(t.turn) * far, Z = t.z - Math.cos(t.turn) * far; if (far < 2 * t.hz) this.mark(X, 0.006, Z, t.hx * 3, INK, 0.3 - 0.015 * k, 0); }
     // Who plays with a paddle has their name and lives there, and the arrow over the own one.
     for (const t of this.standing) if (t.kind === KINDS.paddle && t.slot >= 0) {
       const own = t.slot === me, y = t.y + t.hy;
@@ -508,6 +518,16 @@ export class Look {
     for (const p of this.flashes) { const k = (now - p.t) / FLASH; this.mark(p.x, p.y, p.z, p.size * (0.5 + 0.7 * k), p.color, (p.dim || 1) * (1 - k), p.kind, p.kind === 1 ? 0.85 : 0); }
     if (this.now && this.now.arena) this.effects(this.now.arena, 0, 0, 0, 1, now);
     for (const t of this.standing) if (t.mesh) this.effects(t.mesh, t.x, t.y, t.z, t.grow, now, t.fire);
+  }
+
+  // A loose ball that falls through the floor in a pocket: it is seen through the opening, and darker the deeper it is. True:
+  // it was one. The wall of the pocket holds it, while the core may let it fly on.
+  sink(b) {
+    const h = this.now && b.y < b.r * 0.9 && this.holes.find(h => Math.hypot(b.x - h.x, b.z - h.z) < h.r + b.r * 0.3);
+    if (!h || !['sink', 'sinkBlade'].map(what => this.program(what, this.now.level)).every(p => p.ready(this.parallel))) return false;
+    const dx = b.x - h.x, dz = b.z - h.z, d = Math.hypot(dx, dz), k = Math.min(1, Math.max(0, -b.y / b.r)), most = Math.max(0, h.r - b.r), s = d > most ? 1 + k * (most / d - 1) : 1;
+    this.putBall(h.x + dx * s, b.y, h.z + dz * s, b.r, b.q, 0, b.color || (b.slot >= 0 ? COLORS[this.colors[b.slot]] : IVORY), b.slot >= 0 ? this.patterns[b.slot] : b.kind ?? PLAIN, 1, 0, 0, 0, true);
+    return true;
   }
 
   // The ball in hand where the core has it (gm_hand), with a clock around it that shows the power, and the beginning of its
@@ -571,7 +591,8 @@ export class Look {
       boards = boards || things[o] === KINDS.boards;
       if (things[o] !== KINDS.loose) continue;
       const [x, y, z, size] = things.slice(o + 2, o + 6);
-      loose.push({ x, y, z, r: size, slot: things[o + 8], q: this.roll(things[o + 11], x, y, z, size) });
+      const paint = things[o + 9] - 1, color = paint >= 0 && PAINTS[paint % 32];
+      loose.push({ x, y, z, r: size, slot: color ? -1 : things[o + 8], q: this.roll(things[o + 11], x, y, z, size), ...(color && { color, kind: (paint >> 5) % SLOTS }) });
     }
     for (const [id, b] of this.rolling) if (!b.seen) this.rolling.delete(id);
     if (walls > 0 && !boards && numbers) list.push({ kind: KINDS.boards, x: 0, y: numbers[2] * walls / 2, z: 0, hx: box[0], hy: numbers[2] * walls / 2, hz: box[1], corner: box[2], turn: 0, grow: 1, dome: 0, owner: [...glow, -1] });
@@ -588,6 +609,7 @@ export class Look {
       if (kind === KINDS.dome) { t.dome = 2 * t.hy; if (state === 1) { t.kind = RIDGE; t.ridge = 1; } }
       if (kind === KINDS.wall && state === 1) t.kind = CHALK;
       if (kind === KINDS.paddle && owned) t.slot = slot;
+      if (kind === KINDS.cue) this.lean(t);
       const next = kind === KINDS.hill && state === NEXT, share = next || (kind === KINDS.hill && state <= CONTESTED && things[o + 9] > 0) ? things[o + 9] : -1;
       const c = kind === KINDS.hill && state === CONTESTED ? (now % 300 < 150 ? WHITE : [1, 0.2, 0.15]) : kind === KINDS.hill && state !== HELD ? glow.map(v => 0.4 + 0.6 * v) : color;
       list.push({ ...t, kind: next ? PLACE : t.kind, owner: [...c, share] });
@@ -597,7 +619,25 @@ export class Look {
     // Boards stand on a curved floor: their feet stay on the platform, their tops rise with it, twice the height given here.
     const floor = list.find(t => t.ridge), around = floor && list.find(t => t.kind === KINDS.boards);
     if (around) { around.dome = floor.dome / 2; around.ridge = 1; }
+    // Pockets are as high as the boards, which have a gap there; a cue rises so that it clears them.
+    const rail = list.find(t => t.kind === KINDS.boards), holes = this.values['holes[0]'].fill(0), fits = m => !!m && holes[2] > 0 && this.gaps(this.now, m).every(a => this.program(...a).ready(this.parallel));
+    this.holes = list.filter(t => t.kind === KINDS.pocket).slice(0, HOLES).map(t => ({ x: t.x, z: t.z, r: t.hx }));
+    this.holes.forEach((h, i) => holes.set([h.x, h.z, h.r, (h.r + 0.012) ** 2], i * 4));
+    for (const t of list) if (t.kind === KINDS.pocket) { t.hz = t.corner = t.hx; t.y = t.hy = rail ? rail.hy : 0; } else if (t.kind === KINDS.cue) this.raise(t, rail ? 2 * rail.hy : 0);
     list.forEach(t => { const m = this.now && this.thing(this.now, t.form || t.kind); t.mesh = m && m.solid.concat(m.clear).every(([k]) => this.made(this.now, k).ready(this.parallel)) ? m : null; });
+    if (rail) rail.cut = fits(rail.mesh);
+    this.parted = this.bare && fits(this.now && this.now.arena); // the line around an arena without a platform
+  }
+
+  // A cue as it comes: the tip, half its length and its radius, and the direction (cos, sin) of its turn, in which it strikes.
+  // As the mesh wants it: along z from the tip backwards, as high as the butt stands above the tip.
+  lean(t) { t.turn = Math.PI / 2 - t.turn; t.hz = t.hx; t.hx = t.hy; t.corner = 0; t.grow = t.hx / 0.02; }
+  raise(t, high) {
+    const [hx, hz, c] = this.values.arena, dx = Math.sin(t.turn), dz = Math.cos(t.turn);
+    let far = 0;
+    for (let i = 0; i < 24; i++) { const d = -beyond(t.x - dx * far, t.z - dz * far, hx, hz, c); if (d < 0.004) break; far += d; }
+    const slope = Math.min(0.9, Math.max(0.07, (high + 1.8 * t.hx - t.y) / Math.max(far, 0.05))), k = 1 / Math.hypot(1, slope);
+    t.hy = 2 * t.hz * slope * k; t.hz *= k;
   }
 
   // Puts a mark on its owner's ball, or on the ground at its place. False: its owner has no ball to be seen.
@@ -651,12 +691,14 @@ export class Look {
 
   // What is made of one material, of several things.
   pieces(o, list, which, own) {
+    const cut = list.filter(t => t.cut), made = k => (cut.length && k !== FLOOR ? this.program('cut', o.level, o.theme, k) : this.made(o, k)); // boards with gaps for the pockets
+    if (cut.length && cut.length < list.length) { this.pieces(o, list.filter(t => !t.cut), which, own); this.pieces(o, cut, which, own); return; }
     const all = new Set(list.flatMap(t => t.mesh[which].map(([k]) => k)));
     for (const k of all) {
-      if (k === FLOOR) this.use(this.made(o, k), { ...this.sheet(o.floor), ...own }); else this.use(this.made(o, k), own);
+      if (k === FLOOR) this.use(this.made(o, k), { ...this.sheet(o.floor), ...own }); else this.use(made(k), own);
       for (const t of list) for (const [material, ...range] of t.mesh[which]) if (material === k) {
         if (t.closed && which === 'solid') this.gl.enable(this.gl.CULL_FACE); else this.gl.disable(this.gl.CULL_FACE); // a crown is seen from inside, too
-        this.part(this.made(o, k), t.mesh, t, range);
+        this.part(made(k), t.mesh, t, range);
       }
     }
   }
@@ -706,6 +748,7 @@ export class Look {
     V.dome = dome ? dome.dome : 0; V.ridge = dome && dome.ridge || 0;
     this.fill(g, me, now, aim, table, more);
     this.upload(this.balls); if (this.bladed.n) this.upload(this.bladed); this.upload(this.marks);
+    const sunk = [this.sunk, this.sunkBladed].filter(o => o.n); sunk.forEach(o => this.upload(o));
     const hill = this.standing.find(t => t.kind === KINDS.hill), slate = this.standing.find(t => t.kind === SLATE);
     if (slate) { Object.assign(V, this.slate.write(slate, V.right, table, this.standing, this.loose, now, !more.scores)); V.ink = [k[SCORE], this.slate.ink]; }
     if (hill) V.hot = [hill.x, hill.z, Math.min(hill.hx, hill.hz), Math.min(1, hill.hy * 20)];
@@ -720,7 +763,7 @@ export class Look {
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     if (N && this.next && this.next.whole) this.rehearse(this.next);
     const ball = ['ball', 'blade'].map(what => this.program(what, N ? N.level : 0)), mark = this.program('mark');
-    const mostly = ball.every(p => p.ready(this.parallel)) && mark.ready(this.parallel), clear = strength < 1, arena = N && { ...ground, mesh: this.bare && !more.still ? { ...N.arena, solid: N.arena.real } : N.arena, closed: true }; // on a real table no other one is drawn
+    const mostly = ball.every(p => p.ready(this.parallel)) && mark.ready(this.parallel), clear = strength < 1, arena = N && { ...ground, cut: this.parted, mesh: this.bare && !more.still ? { ...N.arena, solid: N.arena.real } : N.arena, closed: true }; // on a real table no other one is drawn
     // What is solid needs no blending, and hides what is drawn later: so what is near comes first, then the arena, then the
     // table. Only a ball that fades away while it falls needs what lies behind it.
     const balls = () => { if (mostly) { gl.enable(gl.BLEND); gl.enable(gl.CULL_FACE); this.marbled(ball, own); } };
@@ -734,7 +777,9 @@ export class Look {
       gl.cullFace(gl.BACK); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
       pieces(solid); balls();
     } else all();
-    gl.enable(gl.BLEND); gl.disable(gl.CULL_FACE);
+    gl.enable(gl.BLEND);
+    if (sunk.length) { gl.enable(gl.CULL_FACE); gl.depthMask(false); for (const o of sunk) { this.use(this.program(o === this.sunk ? 'sink' : 'sinkBlade', N.level), own); this.copies(o); } }
+    gl.disable(gl.CULL_FACE);
     if (N) { gl.depthMask(false); const t = this.bare && N.level ? this.program('live', N.level) : this.program('table'); this.use(t, this.sheet(N.table)); this.part(t, N.arena, ground, N.arena.table); }
     gl.depthMask(false);
     if (mostly) { this.use(mark); this.copies(this.marks); }

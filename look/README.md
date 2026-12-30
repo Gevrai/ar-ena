@@ -10,6 +10,8 @@ only hands the bytes to WebGL; shaders are GLSL.
 - `themes/`: one file for each theme, the list of them (`theme.blood`), plain shapes for all kinds of things (`plain.blood`).
 - `wasm/`: the exports. `./build.sh` writes `web/wasm/look.wasm`; `blood test` tests `shape`.
 
+The themes: Wooden toy, Garden court, Ice stadium, Neon, Birthday cake, Pop-up book, Haunted night, Schoolyard, Real world, Billiard table.
+
 `web/look.html` tries everything by hand, also on a phone. `node web/test/look.mjs` tests every listed theme by itself
 (`--models`: without a browser, `--drawn`: only with one), `node web/test/look-cost.mjs` what it costs; `node web/test/look-shoot.mjs <folder> "name=theme=ice&long=2&things=goals&dark=1"` takes
 pictures.
@@ -61,7 +63,7 @@ vec3 spill(vec2 p) { return vec3(0.); }
 - **Things**: `thing(kind, m)` builds the kinds it wants and returns `false` for the others, which get a plain shape in the
   theme's `main`, `trim` and `glow`. A thing is built once and fits every size: use `m.edge()`.
 - **Materials**: `MATT`, `GLOSS`, `GLOW`, `OWNER` (glowing in the owner's colour, or a clock), `OWNED` (solid in that
-  colour), `HALO`, `CLEAR`, and own ones from `OWN` on, in `surface`. `CLEAR_PART` holds what is see-through.
+  colour), `HALO`, `CLEAR`, and own ones from `OWN` (8) to 26, in `surface`. `CLEAR_PART` holds what is see-through.
 - **The floor** is the theme's first own material, `OWN`: a dome is built from it. It has two functions of its own instead of a
   piece in `surface`, see "What it costs".
 - **Detail**: `m.pick(weak phone, normal, strong)` for the number of sides.
@@ -175,7 +177,8 @@ Pixels cost, not triangles or draw calls: the arena fills most of the picture, a
   the platform throws a shadow. `paint` has to give the same at every level.
 - The solid faces of the arena and its decoration are drawn from their outside only: a sheet seen from both sides needs both.
   What is higher is drawn first and hides the rest, so nothing may lie in the very same place as something else.
-- No `discard`, no loops in what is worked out for every picture.
+- No `discard`, no loops in what is worked out for every picture. The only ones are the gaps at pockets (`CUT`, `POCKET`), in programs of
+  their own that no other minigame needs.
 - `node web/test/look-cost.mjs [theme ...]` compares every theme with a fixed drawing and fails when one costs far more.
 
 ## How the game uses it
@@ -202,9 +205,21 @@ look.draw(proj, view, strength, metres, g, me, now, aim, { things, n, walls, dar
 - **Kinds** (`KINDS`, `LOOKS` in `look.js`) are the core's: 1 hill, 2 loose ball (its owner's skin, rolls by its movement; ivory
   without an owner), 3 ring, 4 mark, 5 throwing line (on the table), 6 boards, 7 dome (the floor itself, curved), 8 wall,
   9 goal (open towards -z before its turn), 10 paddle, 11 clutter (`PIECE`; `stump` in `plain.blood` makes one of two colours), 12 a slim striped post (it holds up a ring). Value 11 of 8 to 10 is a turn about the upright axis.
+  13 a pocket and 14 a cue: see below.
   State 1 of a wall is a line on the ground (`CHALK`, 81), of a dome a roof that falls to the middle of its two short sides (`RIDGE`, 82); boards rise with it.
   A mark's look is its state: 0 a coin, 1 bomb, 2 crown, 3 "it", 4 zombie; on its owner's nearest ball, or lying at its place.
   Unknown kinds get a plain block, unknown looks a coin. In Blood a mark's number is 64 + its state, the hill's next place is 80.
+- **Paint** of a loose ball (2) is its value 9: 0 for none (its owner's skin, or ivory), else **1 + colour + 32 * kind of marble**, whoever owns
+  it. Colours 0 to 15 are the players' (`COLORS` in `skins.js`), 16 white, 17 black; the kinds are the 16 of `marbles/`. Marks lying
+  on the ground (a bomb) are kind 4 and have no paint.
+- **A pocket** (13), all twelve values: 13, 0, x, 0, z, r, 0, r, -1, 0, r, turn. `r` is the radius of the opening; the turn isn't needed for
+  the drawing. At most 8 are used. It lies on the edge or near it: the boards (6) and, in Real world, the line on the table get a gap
+  there, and beyond the arena's edge a cup as high as the boards closes it. A loose ball whose middle is lower than 0.9 of its radius, within `r` + 0.3 of
+  its radius from the pocket's middle, is drawn as falling in: its y goes below 0, it is seen through the opening and gets darker, at -0.6
+  hardly to be seen. The drawing keeps it inside the shaft. Not on a curved floor.
+- **A cue** (14): 14, 0, x, y, z of the **tip**, half its length, its radius, its radius, owner, 0, 0, turn. It strikes along
+  (cos turn, sin turn) in x and z, so `turn = atan2(dz, dx)` from the tip towards the ball, as `game/README.md` has the x side of a thing. A ring on
+  it has the owner's colour. The core gives only the tip: the drawing raises the butt as far as needed to clear the boards.
 - **Levels**: 0 without a shadow map, 1 with one, 2 with a larger one and the mirror. A phone begins with 0, later with what it
   managed the last time (`ar-ena.detail` in the browser's storage). It goes up only in the lobby or after a round, after two
   steady stretches of 0.7 s, and down when pictures take over 38 ms for 0.7 s; that needs only other shaders, which are there

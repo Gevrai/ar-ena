@@ -62,6 +62,7 @@ pub fn all() -> Vec<Theme> {
         haunt(),
         yard(),
         real(),
+        billiard(),
     ]
 }
 
