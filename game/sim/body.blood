@@ -71,6 +71,9 @@ pub struct Feel {
     /// For loose balls: share of the fall that comes back from the ground, and how strongly speed fades.
     pub loose_bounce: f32
     pub loose_drag: f32
+    /// Two loose balls hit each other where they touched first within the half step, not where it ends: so fast ones leave in
+    /// the true direction.
+    pub exact: bool = false
 }
 
 /// How far from the middle a ball can be, somewhat beyond the largest arena, and how high.

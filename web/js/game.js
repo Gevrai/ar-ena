@@ -8,7 +8,7 @@
 //                       CHARGE_BIT as long as the button is held
 //   place(p)            where this phone is and looks, six numbers in the arena's unit; not called while that isn't sure. For
 //                       who throws four more: how the phone is held (gm_hold)
-//   hand(p)             the ball in hand of a phone at these ten numbers, or null: {x, y, z, r, power, falls, missed, dots}
+//   hand(p)             the ball in hand of a phone at these ten numbers, or null: {x, y, z, r (0: nothing is in the hand, the ball at x, y, z is struck instead), power, falls, missed, dots}
 //   release(g, ms, hand) moves the loose balls of a view a little, so that a thrown one starts where it was seen
 //   view(t)             what to draw at the moment t (ms, any even clock): 272 numbers as gm_view gives them, then from THINGS on their number
 //                       and 12 for each as gm_things gives them. Reused.

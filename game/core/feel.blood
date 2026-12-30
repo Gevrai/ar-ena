@@ -94,10 +94,11 @@ fn Game.physics(g: Game) -> sim.Feel {
         climb: CLIMB,
         gravity: g.feel[GRAVITY],
         bounce: g.feel[BOUNCE],
-        wall_bounce: g.feel[WALL_BOUNCE],
+        wall_bounce: if throw.cushion > 0.0 { throw.cushion } else { g.feel[WALL_BOUNCE] },
         coast_weight: g.feel[DASH_WEIGHT],
         heavy_weight: g.feel[HEAVY],
         loose_bounce: throw.bounce,
         loose_drag: throw.drag,
+        exact: throw.exact,
     }
 }

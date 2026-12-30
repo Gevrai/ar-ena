@@ -9,6 +9,14 @@ Ideas and their state. Decisions go to `decisions.md`; a mode gets a plan of its
   row at most, but not after the very first shot of a round: with it, whoever began won 55 to 63 of 100 rounds of two. 15 s for a shot, 36 turns in
   all, an early end when nobody can catch up, draws are possible. Out is what leaves the arena, not what crosses the chalk line.
 
+- **Billiards** (2 to 6 players, in turns): nine coloured marbles, 1 point each, and a black one, 3, in a triangle; six pockets, cushions all
+  around, the table twice as long as wide at first. The white marble goes in the direction from the phone over it: one walks around
+  the table and looks over it, so what stands straight above it in the picture is the target. Not where the middle of the screen points: that
+  turns with every small turn of the wrist. The aim is steadied, more so while the power rises. Without AR the thumb turns the cue.
+  Who pots something shoots again, three times in a row at most, but not after the opening shot: with it, whoever began won 62 of 100 rounds
+  of two, without it 51 to 54. White in a pocket: minus a point, not below 0, and the turn is over. 30 s for a shot, 36 turns in all, an early
+  end when nobody can catch up. "Aim line" is off at first; it runs to the first marble, pocket or cushion.
+
 ## Walls and clutter, options of a minigame
 The host's, and each phone remembers them for every minigame. At first the walls are on wherever a minigame allows them (falling
 and coming back there is odd) and the clutter is off. **Walls** around the outside: king of the hill, hot bomb,

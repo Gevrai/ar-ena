@@ -26,6 +26,11 @@ learns that a ball hit a ring's tube, and one new kind of thing, a post.
 Petanque from one side, and Goals with a floor that falls from the sides and paddles that come out (Opus): 2026-12-29, 22:04 to
 22:47 UTC, Petanque done at 22:07, about 12 min of it waiting for the computer; tokens not known to the worker. About 280 lines of Blood and 160 of tests more.
 
+Billiards, first version (Opus): 2026-12-30, 03:47 to 04:15 UTC, waiting for the computer included and not measured apart; tokens not known to
+the worker. 735 lines in the core and 399 of tests, 48 to measure, 97 for the page and 60 of its tests; about 130 shared: striking without a
+ball in the hand, exact hits, cushions, a ball that sinks, paint for balls without an owner. What the guide lacked, now in it: all of
+those, and that a mode with `throws` is in the tests of the ball in hand. Half of the work went into speeds, pocket size, bots and who begins.
+
 Groundwork, once: core tools and guide 54 min and 316,000 tokens; four themes with their tools in Blood 82 min and 346,000
 tokens. A further theme: Birthday cake took 24 min, 15 of them waiting, so 9 min of work, 158,000 tokens, one file of 293 lines, 1 line
 in the list and 4 shared; 4.5 kB more to download. Pop-up book: 35 min, 17 of them waiting, 173,000 tokens, 433 lines and 1 in the

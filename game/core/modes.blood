@@ -14,6 +14,7 @@ pub fn mode_of(id: u32) -> Option<Mode> {
         7 => .Some(petanque())
         8 => .Some(goals())
         9 => .Some(ringer())
+        10 => .Some(billiard())
         _ => .None
     }
 }
@@ -63,6 +64,15 @@ pub struct Mode {
     pub lives: fn(Game) -> u32
     /// Throwing, and how loose balls move.
     pub throw: fn(Game) -> Throw
+    /// A throw by this player with a power of 0 to 1, for a mode in which nothing is in the hand: does with it what it likes, tells
+    /// `THROW`, and gives true. False: a ball leaves the hand.
+    pub strike: fn(mut Game, u64, f32) -> bool
+    /// For such a mode, what `Game.hand_of` tells this player: the place of the ball that would be struck, then the dots of its way,
+    /// at most `DOTS`, three numbers each. Nothing: a ball in the hand.
+    pub aims: fn(Game, u64, mut Vec<f32>) -> ()
+    /// What the page paints a loose ball without an owner with: 0 as ever, else 1 + a colour (0 to 15 the players', 16 white,
+    /// 17 black) + 32 times a kind of marble.
+    pub paint: fn(Loose) -> u32
     /// How many options the host can choose from, 0 included.
     pub options: u32
     /// Its numbers for `gm_tune`, from `100 * id` on; unused ones have the limits 0.
@@ -139,6 +149,10 @@ pub const PADDLE: u32 = 10
 pub const PIECE: u32 = 11
 /// A slim post that holds something up, striped so that the eye can count its height.
 pub const POST: u32 = 12
+/// A hole in the floor: `shape` a disc, 0 high, `turn` the direction to the arena's middle.
+pub const POCKET: u32 = 13
+/// A cue: `x`, `z` its tip, `shape.hx` half its length, `turn` the direction from the tip to the ball; its owner strikes next.
+pub const CUE: u32 = 14
 
 /// Controls.
 pub const USES_STICK: u32 = 1
@@ -184,6 +198,9 @@ fn plain(id: u32) -> Mode {
         ridge: false,
         lives: usual_lives,
         throw: no_throw,
+        strike: no_strike,
+        aims: no_aims,
+        paint: no_paint,
         options: 1,
         numbers: [UNUSED; 8],
         memo: 0,
@@ -208,6 +225,12 @@ fn plain(id: u32) -> Mode {
 fn no_name() -> About { About { key: "plain", name: "Plain", help: "" } }
 
 fn no_throw(_g: Game) -> Throw { Throw {} }
+
+fn no_strike(mut _g: Game, _i: u64, _power: f32) -> bool { false }
+
+fn no_aims(_g: Game, _i: u64, mut _shown: Vec<f32>) {}
+
+fn no_paint(_l: Loose) -> u32 { 0 }
 
 /// Smaller with many players: 1 for 2, 0.84 for 4, 0.71 for 8, 0.59 for 16.
 fn usual_ball(players: u32) -> f32 { std.f32.sqrt(std.f32.sqrt(2.0 / std.num.max(players, 2).to_f32())) }

@@ -813,6 +813,7 @@ fn Game.travel(mut g: Game) {
     for k in 0..g.loose.len() {
         g.bodies[SLOTS + k].fenced = walled && g.loose[k].landed
         g.bodies[SLOTS + k].met = 0
+        g.bodies[SLOTS + k].being = if g.loose[k].sunk { sim.Being.Gone } else { sim.Being.Solid }
         g.bodies[SLOTS + k].size = loose_size(g.loose[k])
     }
     g.touches.clear()

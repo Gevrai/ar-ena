@@ -4,7 +4,7 @@
 // Parts, all by default: sides, solo, view, missing, room, figures, version, phone, panel, theme, round-<key> (every minigame in its
 // theme, a whole round; about a minute each), and for bomb, crown and hoops with real play near-<key> (camera and WebXR), room-<key> and
 // phone-<key> (two phones, over the server and phone to phone). petanque and goals have the same, and xr-petanque, teams-petanque and roomteams-petanque (four
-// players in two teams, alone with bots and over the server), four-petanque, near-ringer, xr-ringer, room-ringer, phone-ringer, throw-<key>, throw-ar and throw-room (what is drawn when a ball leaves the hand), floor-goals and sides-goals (without a browser), paddle (from the phone's movement to the drawn paddle, from every side) and delay.
+// players in two teams, alone with bots and over the server), four-petanque, near-ringer, xr-ringer, room-ringer, phone-ringer, aim-billiard and flat-billiard (it goes where the cue shows), throw-<key>, throw-ar and throw-room (what is drawn when a ball leaves the hand), floor-goals and sides-goals (without a browser), paddle (from the phone's movement to the drawn paddle, from every side) and delay.
 import assert from 'node:assert/strict';
 import { readFile, writeFile, mkdir, rm, mkdtemp, cp } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
@@ -384,6 +384,7 @@ await test('phone', 'phone to phone: the same', async () => {
 const themeOf = p => p.eval(`document.getElementById('ar').dataset.theme || ''`);
 const dressed = (p, key, ms = 20000) => until('the theme ' + key, async () => (await themeOf(p)) === key, ms);
 const MODES = new LocalGame((await WebAssembly.instantiate(await readFile(join(here, '../wasm/game.wasm')), {})).instance.exports).modes;
+const FLUNG = MODES.filter(m => m.controls.includes('throw') && m.key !== 'billiard'); // there nothing leaves the hand
 const LOOKS = (await Models.load(await readFile(join(here, '../wasm/look.wasm')))).themes().map(t => t.key), ownTheme = m => (LOOKS.includes(m.theme) ? m.theme : 'neon');
 // The page's clock runs so many times faster, but never far from one picture to the next: the game would pause.
 const faster = k => `(() => { const real = performance.now.bind(performance), frame = window.requestAnimationFrame.bind(window); let last = real(), t = last, seen = -1; performance.now = () => t; window.requestAnimationFrame = f => frame(id => { if (id !== seen) { seen = id; const n = real(); t += Math.min(150, (n - last) * ${k}); last = n; } f(t); }); })();`;
@@ -456,7 +457,7 @@ for (const m of MODES) await test('round-' + m.key, `${m.name} in ${ownTheme(m)}
   await p.click('go');
   await is(p, 2);
   // Who doesn't throw loses every turn's 15 s: here a thumb throws whenever it can.
-  if (['petanque', 'ringer'].includes(m.key)) await p.eval(`(() => { let held = false; setInterval(() => { const b = document.getElementById('throwButton'), r = b.getBoundingClientRect(); if (!held && b.hidden) return; document.getElementById('pad').dispatchEvent(new PointerEvent(held ? 'pointerup' : 'pointerdown', { clientX: r.x + r.width / 2, clientY: r.y + r.height / 2, pointerId: 41 })); held = !held; }, 350); })()`);
+  if (['petanque', 'ringer', 'billiard'].includes(m.key)) await p.eval(`(() => { let held = false; setInterval(() => { const b = document.getElementById('throwButton'), r = b.getBoundingClientRect(); if (!held && b.hidden) return; document.getElementById('pad').dispatchEvent(new PointerEvent(held ? 'pointerup' : 'pointerdown', { clientX: r.x + r.width / 2, clientY: r.y + r.height / 2, pointerId: 41 })); held = !held; }, 350); })()`);
   for (let i = 0; i < 3; i++) { await sleep(500); await shot(p, `round-${m.key}-${i}`); }
   await until('the result', () => p.shown('card'), 90000); // it is short: the page may be back in the lobby already
   await shot(p, `round-${m.key}-end`);
@@ -764,6 +765,58 @@ if (RINGER) {
   });
 }
 
+// ---- Billiards: the white marble goes where the cue shows, and that is from the phone over it
+const BILLIARD = MODES.find(m => m.key === 'billiard');
+if (BILLIARD) {
+  const cueOf = async p => (await marks(p, 14))[0], whiteOf = async p => (await marks(p, BALLS)).find(t => t[1] === 0), turnBy = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b))) / D;
+  const strikes = async (p, power, name) => {
+    await until('my turn', () => myTurn(p), 60000); await until('the button', () => p.shown('throwButton')); await sleep(1500);
+    if (name) await shot(p, name);
+    const cue = await cueOf(p), from = await whiteOf(p);
+    // The first few places after the strike, before it touches anything.
+    await p.eval(`(() => { window.__way = []; const go = () => { const t = __gm.things; for (let i = 0; i < t.length; i += 12) if (t[i] === 2 && t[i + 1] === 0) __way.push([t[i + 2], t[i + 4]]); if (__way.length < 400) requestAnimationFrame(go); }; go(); })()`);
+    await release(p, power);
+    const to = await until('it rolls', () => p.eval(`__way.find(([x, z]) => Math.hypot(x - ${from[2]}, z - ${from[4]}) > 0.06)`), 6000);
+    const way = Math.atan2(to[1] - from[4], to[0] - from[2]);
+    console.log(`     ${name}: cue ${(cue[11] / D).toFixed(1)}, struck ${(way / D).toFixed(1)} degrees`);
+    assert.ok(cue[8] === await p.eval('__gm.me') && turnBy(way, cue[11]) < 2, `cue ${cue[11] / D}, way ${way / D}`);
+    return { cue, from };
+  };
+  await test('aim-billiard', 'Billiards in WebXR: from the phone over the white marble, also after walking around', async () => {
+    const inject = await XR(), more = [60, 200].map(a => Array.from(lookAt([0.2, -0.6, -0.4], 0.5, 45 * D, 0.6 + a * D)));
+    const p = await open(FILES + 'v/', { ...camera, mode: BILLIARD.mode, bots: 1, level: 1 }, { inject: inject.xr, width: 360, height: 640 });
+    await p.eval(`document.getElementById('playGame').click()`);
+    await arena(p); await until('the card', () => p.shown('card')); await shot(p, 'billiard-card');
+    await p.click('go'); await is(p, 1); await sleep(500); await shot(p, 'billiard-start'); await is(p, 2);
+    const conf = JSON.parse(inject.xr[2].replace(/^window.__xr = |;$/g, '')), views = [conf.views[0], ...more];
+    for (const [i, v] of views.entries()) {
+      await p.eval(`(() => { __xr.views[${i}] = ${JSON.stringify(Array.from(v))}; __xr.phase = ${i}; })()`);
+      if ((await phase(p)) !== 2) break;
+      const { cue, from } = await strikes(p, 0.5, `billiard-aim-${i}`), at = placeOf(M.mul(v, conf.table), 0.12, 0.1);
+      const want = Math.atan2(from[4] - at[2], from[2] - at[0]);
+      assert.ok(turnBy(cue[11], want) < 2, `the cue at ${cue[11] / D}, the phone at ${want / D}`);
+      await sleep(150); await shot(p, `billiard-roll-${i}`);
+    }
+    quiet(p);
+  });
+  await test('flat-billiard', 'Billiards without AR: the thumb turns the cue, upright and sideways, with the dotted line', async () => {
+    for (const [w, h, a] of [[360, 640, 0], [740, 360, 90]]) {
+      const p = await open(FILES + 's/', { mode: BILLIARD.mode, bots: 2, level: 1, extras: { billiard: { aim: true } } }, { width: w, height: h, angle: a, dpr: 1 });
+      await p.click('flat'); await until('the card', () => p.shown('card'), 15000);
+      await p.click('go'); await is(p, 2);
+      await until('my turn', () => myTurn(p), 60000); await sleep(1000);
+      const before = (await cueOf(p))[11], put = (kind, x) => p.eval(`document.getElementById('pad').dispatchEvent(new PointerEvent('pointer${kind}', { clientX: ${x}, clientY: ${h - 90}, pointerId: 9 }))`);
+      await put('down', 90); await put('move', 116); await sleep(700); await put('up', 116); await sleep(500);
+      const by = Math.atan2(Math.sin((await cueOf(p))[11] - before), Math.cos((await cueOf(p))[11] - before)) / D;
+      assert.ok(by > 4 && by < 45, `turned by ${by} degrees`);
+      await charging(p, 0.6, `billiard-flat-${w}-charge`);
+      await strikes(p, 0.6, `billiard-flat-${w}`);
+      await sleep(200); await shot(p, `billiard-flat-${w}-roll`);
+      quiet(p);
+    }
+  });
+}
+
 // ---- Throwing, the same for every minigame: the ball in hand is the one that flies
 // Keeps for every picture the own balls as they are drawn, [x, y, pixels in radius, place], and the dots of the line.
 // A picture brings its balls in two lots, those with blades apart, and then its marks.
@@ -808,7 +861,7 @@ const flies = (list, what, still, dotted = true) => { // dotted: false where the
   const far = Math.hypot(...[0, 1, 2].map(k => dots[dots.length - 1][k] - hand.own[0][k]));
   assert.ok(away < 0.3 * far, `${what}: a dot is ${away} from the way, the row ${far} long`);
 };
-for (const m of MODES.filter(m => m.controls.includes('throw'))) await test('throw-' + m.key, `${m.name}: the ball in hand flies, without AR, upright and sideways; held too long it shakes and stays`, async () => {
+for (const m of FLUNG) await test('throw-' + m.key, `${m.name}: the ball in hand flies, without AR, upright and sideways; held too long it shakes and stays`, async () => {
   const p = await open(FILES + 's/?look=0', { mode: m.mode, bots: 1, level: 1 }, { inject: [balls], width: 360, height: 640 });
   await p.click('flat'); await until('the card', () => p.shown('card')); await dressed(p, ownTheme(m));
   await p.click('go'); await is(p, 2);
@@ -847,7 +900,7 @@ if (has('hoops')) {
     }
   });
   await test('throw-sizes', 'the ball in hand flies on arenas with X the longer side and at other scales, without AR, in the camera view and in WebXR', async () => {
-    for (const m of MODES.filter(m => m.controls.includes('throw'))) for (const [x, y, scale] of [[90, 40, 1.5], [60, 120, 0.5], [150, 100, 3]]) {
+    for (const m of FLUNG) for (const [x, y, scale] of [[90, 40, 1.5], [60, 120, 0.5], [150, 100, 3]]) {
       const p = await open(FILES + 's/?look=0', { mode: m.mode, bots: 1, level: 1, arena: { x_cm: x, y_cm: y, scale } }, { inject: [balls], width: 360, height: 640 });
       await p.click('flat'); await until('the card', () => p.shown('card')); await dressed(p, ownTheme(m));
       await p.click('go'); await is(p, 2);

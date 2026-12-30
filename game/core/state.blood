@@ -121,12 +121,13 @@ pub fn Game.things_of(g: Game, mut out: [f32]) -> u32 {
     }
     let balls = std.num.min(g.loose.len(), out.len() / THING_SIZE - n)
     let loose_size = g.rules().loose_size
+    let paint = g.rules().paint
     for i in 0..balls {
         let l = g.loose[i]
         let o = g.bodies[SLOTS + i]
         let r = g.radius() * loose_size(l)
         let values: [f32; 12] = [
-            BALL_THING.to_f32(), l.state.to_f32(), o.x, o.y, o.z, r, r, r, number(l.owner).to_f32(), 0.0, r, l.id.to_f32(),
+            BALL_THING.to_f32(), l.state.to_f32(), o.x, o.y, o.z, r, r, r, number(l.owner).to_f32(), paint(l).to_f32(), r, l.id.to_f32(),
         ]
         for k in 0..THING_SIZE {
             out[(n + i) * THING_SIZE + k] = values[k]

@@ -2,7 +2,7 @@ namespace game
 
 // The ball in hand, the charge and the dotted line, for every minigame that throws.
 
-/// The lobby of every throwing mode with one person, whose phone looks at the middle from outside of any line.
+/// The lobby of every mode in which a ball leaves the hand, with one person, whose phone looks at the middle from outside of any line.
 fn throwing_games() -> Vec<Game> needs { std.test.Asserts } {
     let all: Vec<Game> = []
     for number in mode_numbers() {
@@ -12,6 +12,8 @@ fn throwing_games() -> Vec<Game> needs { std.test.Asserts } {
         assert g.choose(number, 0) && g.join(0) is .Some(_)
         g.step()
         assert g.phone(0, 0.4, 2.0, -3.2, -0.4, -2.0, 3.2) && g.hold(0, 0.0, 1.0, 0.0, 0.5) && g.may_throw(0)
+        let out: [f32; 64] = [0.0; 64]
+        if g.hand_of(0, SPOT[..], mut out[..]) == 0 || out[3] == 0.0 { continue }
         all.push(move g)
     }
     all
