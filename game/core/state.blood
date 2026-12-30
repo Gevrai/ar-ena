@@ -490,7 +490,7 @@ pub fn Game.load(mut g: Game, data: [u8]) -> bool {
     for k in 0..MODE_NUMBERS {
         own[k] = mode.numbers[k].start
     }
-    let memo: [u32; 33] = [0; 33]
+    let memo: [u32; 58] = [0; 58]
     if mode.has_block() {
         let own_changes = sim.get(data, mut at, 1).to_u64()
         if own_changes > MODE_NUMBERS { return false }

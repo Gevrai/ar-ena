@@ -29,7 +29,7 @@ fn billiard_pool_goal(_g: Game) -> f32 { 8.0 }
 
 /// Full marbles are all of one colour, striped ones white with a band of the same seven colours.
 fn billiard_pool_paint(l: Loose) -> u32 {
-    let n = billiard_number(l)
+    let n = billiard_number(l) % 16
     if n == 0 { return 1 + 16 + 32 * BILLIARD_PEARL }
     if n == 8 { return 1 + 17 + 32 * BILLIARD_PEARL }
     let color = 18 + (if n > 8 { n - 9 } else { n - 1 })

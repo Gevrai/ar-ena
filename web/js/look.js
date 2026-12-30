@@ -18,7 +18,7 @@ export const LOOKS = { plain: 0, bomb: 1, crown: 2, it: 3, zombie: 4 };
 // The paint of a loose ball, its value 9: 0 for none, else 1 + colour + 32 * kind of marble, + 512 for white with a band in that colour. Colours as COLORS, then white and
 // black, then nine that can be told apart on green cloth, by their lightness too: yellow, blue, red, purple, orange, green, brown, light blue, pink.
 const PAINTS = [...COLORS, [0.98, 0.97, 0.93], [0.05, 0.05, 0.06],
-  [1, 0.8, 0.08], [0.08, 0.25, 0.85], [0.85, 0.08, 0.08], [0.42, 0.13, 0.62], [1, 0.45, 0.05], [0.02, 0.36, 0.16], [0.4, 0.14, 0.08], [0.3, 0.75, 0.95], [1, 0.5, 0.68]];
+  [1, 0.8, 0.08], [0.08, 0.25, 0.85], [0.85, 0.08, 0.08], [0.42, 0.13, 0.62], [1, 0.45, 0.05], [0.02, 0.36, 0.16], [0.4, 0.14, 0.08], [0.3, 0.75, 0.95], [1, 0.5, 0.68], [0, 0.66, 0.22], [0.42, 0.21, 0.07]];
 export const THING = 12; // numbers of one, as gm_things gives them; the last one of a goal, wall, paddle, pocket or cue is its turn about the upright axis
 const USUAL = 'neon'; // the theme for a minigame that names none, or one that isn't there
 // Meshes that have a number of their own in look/themes/plain.blood.

@@ -438,7 +438,7 @@ fn Game.set_scene(mut g: Game) {
     if g.has_walls() {
         let rail = rules.rail
         let wide = rail(g)
-        things.push(Thing { kind: BOARDS, state: if wide > 0.0 { 1 } else { 0 }, shape: g.field(), x: 0.0, z: 0.0, high: g.radius() * 1.5, progress: wide, solid: false })
+        things.push(Thing { kind: BOARDS, state: if wide > 0.0 { 1 } else { 0 }, shape: g.field(), x: 0.0, z: 0.0, high: g.radius() * 1.5, progress: wide, turn: rules.line, solid: false })
     }
     if g.uses(USES_THROW) && g.throwing().clear > 0.0 {
         things.push(Thing { kind: LINE, state: 0, shape: platform.inset(-g.throwing().clear), x: 0.0, z: 0.0, high: 0.0, solid: false })

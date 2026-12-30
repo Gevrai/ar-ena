@@ -64,6 +64,8 @@ pub struct Mode {
     /// With `walled`: how wide the rail is from the cushion's nose outwards, where there is more than boards on the edge. The balls then
     /// have less room than the platform (`Game.field`). 0: boards.
     pub rail: fn(Game) -> f32
+    /// With a rail: a line across the table with snooker's D, so far from the middle as a share of half the length. 0: as the look has it.
+    pub line: f32
     /// The pockets in that rail, at most `MOST_POCKETS` (`sim.Shape.pocket`). What falls into one is up to `play`.
     pub pockets: fn(Game, mut Vec<sim.Pocket>) -> ()
     /// What the host may add, `WALLS | CLUTTER | AIM` (`core/extras.blood`).
@@ -202,7 +204,7 @@ pub const USES_PICK: u32 = 64
 pub const MOST_THINGS: u64 = 24
 pub const MOST_SHOWN: u64 = MOST_THINGS + MOST_LOOSE
 /// Room for the numbers in `memo`, and for each mode in `tuned`.
-pub const MEMO: u64 = 33
+pub const MEMO: u64 = 58
 pub const MODE_NUMBERS: u64 = 8
 const MOST_MODES: u32 = 32
 pub const MOST_POCKETS: u64 = 8
@@ -229,6 +231,7 @@ fn plain(id: u32) -> Mode {
         enough: never,
         walled: false,
         rail: no_time,
+        line: 0.0,
         pockets: no_pockets,
         allows: 0,
         preset: 0,

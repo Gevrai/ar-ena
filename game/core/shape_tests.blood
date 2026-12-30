@@ -146,7 +146,7 @@ test "rounds of every mode end on every arena, and loaded games go on the same" 
                 }
                 assert a.start()
                 let steps: u32 = 0
-                while !(a.phase is .Over) {
+                while !(a.phase is .Over) && (steps < A_WHILE || !a.rules().two_sides) {
                     a.step()
                     steps += 1
                     assert steps < 60 * 310

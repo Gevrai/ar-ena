@@ -105,6 +105,9 @@ test "rounds of every mode end on every size, and loaded games go on the same, p
 
 test "rounds of every mode end on every size, and loaded games go on the same, part 4 of 4" { ends_on(11, SIZES.len()) }
 
+/// Frames of games for two sides take many minutes: that they end is in their own tests, and here they go on for so many steps.
+const A_WHILE: u32 = 60 * 60
+
 /// In parts, or it would take too long for one test.
 fn ends_on(from: u64, to: u64) needs { std.test.Asserts } {
     let played: u64 = 0
@@ -116,10 +119,10 @@ fn ends_on(from: u64, to: u64) needs { std.test.Asserts } {
                 let g = sized(mode, option, SIZES[at], if at % 3 == 0 { 1.0 } else { 0.2 }, bots)
                 if !g.start() { std.test.fail_msg("mode $mode.$option with $bots on ${SIZES[at].0} ${SIZES[at].1} ${SIZES[at].2} doesn't start") }
                 let steps: u32 = 0
-                while !(g.phase is .Over) {
+                while !(g.phase is .Over) && (steps < A_WHILE || !g.rules().two_sides) {
                     g.step()
                     steps += 1
-                    if steps > 60 * 1200 * g.rounds() { std.test.fail_msg("mode $mode.$option with $bots on ${SIZES[at].0} ${SIZES[at].1} ${SIZES[at].2} doesn't end") }
+                    if steps > 60 * 310 * g.rounds() { std.test.fail_msg("mode $mode.$option with $bots on ${SIZES[at].0} ${SIZES[at].1} ${SIZES[at].2} doesn't end") }
                     if steps % 2000 != 300 { continue }
                     let b = Game.new(1)
                     assert b.load(bytes_of(g)) && bytes_of(b) == bytes_of(g)

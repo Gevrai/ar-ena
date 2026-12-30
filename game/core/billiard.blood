@@ -41,12 +41,12 @@ fn billiard() -> Mode {
     m.left = billiard_left
     m.show = billiard_show
     m.wish = billiard_wish
-    m.options = 2
+    m.options = 4
     m.variant = billiard_variant
     m
 }
 
-fn billiard_variant(_option: u32, mut m: Mode) { billiard_pool(mut m) }
+fn billiard_variant(option: u32, mut m: Mode) { if option == 1 { billiard_pool(mut m) } else { billiard_snooker(mut m, option) } }
 
 const BILLIARD_TURN: u64 = 0
 /// Speed of the white marble at no and at full power, on the usual table.
@@ -115,8 +115,10 @@ fn billiard_about() -> About {
     About {
         key: "billiard", name: "Billiards", help: "Pot the marbles with the white one: 1 point each, the black one 3. Pot one to shoot again.",
         long: 1.8, corner: 0.1, theme: "billiard",
-        options: ["8-ball"],
-        helps: ["Two sides: full or striped marbles. Pot yours, each in the marked pocket, then the black one. Whoever pots the black one too early loses."],
+        options: ["8-ball", "Snooker", "Snooker, 6 reds"],
+        helps: ["Two sides: full or striped marbles. Pot yours, each in the marked pocket, then the black one. Whoever pots the black one too early loses.",
+            "Two sides. Pot a red one, 1 point, then any colour, 2 to 7, and so on. Colours come back until the reds are gone, then go in order. The most points win.",
+            "Snooker with six reds, for a shorter frame: a red one, 1 point, then any colour, 2 to 7, and so on. The most points win."],
     }
 }
 
@@ -240,9 +242,16 @@ fn billiard_put(mut g: Game) {
     billiard_white_back(mut g)
 }
 
+/// Where the white marble lies at first.
+fn billiard_home(g: Game) -> f32 {
+    if !billiard_is_snooker(g) { return g.field().hz * 0.5 }
+    let (line, wide) = billiard_d(g)
+    line + wide * 0.5
+}
+
 /// The white marble to its place, or to the nearest one that is free.
 fn billiard_white_back(mut g: Game) {
-    let home = g.field().hz * 0.5
+    let home = billiard_home(g)
     let r = g.radius()
     let x: f32 = 0.0
     let z = home
@@ -750,7 +759,9 @@ fn billiard_plan(mut g: Game, i: u64) {
 fn billiard_goes_behind(mut g: Game, i: u64, w: sim.Body, x: f32, z: f32, best_power: f32) {
     let level = (g.balls[i].level - 1).to_u64()
     let power = best_power * (1.0 + (g.random() * 2.0 - 1.0) * BILLIARD_DOSE[level])
-    let off = (g.random() * 2.0 - 1.0) * BILLIARD_MISS[level]
+    // Snooker's marbles are smaller, and a miss costs points: there it takes more care.
+    let care: f32 = if billiard_is_snooker(g) { 0.65 } else { 1.0 }
+    let off = (g.random() * 2.0 - 1.0) * BILLIARD_MISS[level] * care
     let dx = x - w.x - (z - w.z) * off
     let dz = z - w.z + (x - w.x) * off
     let size = sim.length(dx, dz).max(0.001)
