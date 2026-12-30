@@ -235,6 +235,8 @@ const IS_TURNED: u32 = 16
 const HAS_WALLS: u32 = 32
 const HAS_CLUTTER: u32 = 64
 const HAS_AIM: u32 = 128
+/// In the byte of the phase: the host has taken `CALLS` away where the mode allows it. So a state without it has them.
+const NO_CALLS: u32 = 16
 const TEAMS: u64 = 4
 const TURNS: u64 = 6
 const MOST_MORE: u64 = TEAMS + 2 + SLOTS * PHONE_SIZE + TURNS + 1 + MOST_LOOSE * LOOSE_SIZE + 1 + MOST_PIECES * PIECE_SIZE
@@ -301,7 +303,7 @@ pub fn Game.save(g: Game, mut out: [u8]) -> u32 {
     if out.len() < size { return 0 }
     let at: u64 = 0
     sim.put(mut out, mut at, 1, VERSION)
-    sim.put(mut out, mut at, 1, phase_code(g.phase))
+    sim.put(mut out, mut at, 1, phase_code(g.phase) | (if g.rules().allows & ~g.extras & CALLS != 0 { NO_CALLS } else { 0 }))
     sim.put(mut out, mut at, 2, g.left)
     sim.put(mut out, mut at, 4, g.tick)
     sim.put(mut out, mut at, 4, g.chance)
@@ -427,7 +429,8 @@ pub fn Game.load(mut g: Game, data: [u8]) -> bool {
     if data.len() < HEAD || data.len() > MAX_STATE { return false }
     let at: u64 = 0
     if sim.get(data, mut at, 1) != VERSION { return false }
-    let .Some(phase) = phase_of(sim.get(data, mut at, 1)) else { return false }
+    let first = sim.get(data, mut at, 1)
+    let .Some(phase) = phase_of(first & ~NO_CALLS) else { return false }
     let left = sim.get(data, mut at, 2)
     let tick = sim.get(data, mut at, 4)
     let chance = sim.get(data, mut at, 4)
@@ -445,8 +448,8 @@ pub fn Game.load(mut g: Game, data: [u8]) -> bool {
     let option = kind >> 5
     let .Some(mode) = mode_as(kind & 31, option) else { return false }
     let extras = (if more & HAS_WALLS != 0 { WALLS } else { 0 }) | (if more & HAS_CLUTTER != 0 { CLUTTER } else { 0 })
-        | (if more & HAS_AIM != 0 { AIM } else { 0 })
-    if extras & ~mode.allows != 0 { return false }
+        | (if more & HAS_AIM != 0 { AIM } else { 0 }) | (if first & NO_CALLS == 0 { mode.allows & CALLS } else { 0 })
+    if extras & ~mode.allows != 0 || first & NO_CALLS != 0 && mode.allows & CALLS == 0 { return false }
     if option >= mode.options || !(wide >= NARROWEST - 0.001 && long >= wide && long <= LARGEST && corner >= SHARPEST * wide - 0.001 && corner <= wide) { return false }
     if unit < 1.0 { return false }
     let arena = sim.Shape { hx: wide, hz: long, corner }

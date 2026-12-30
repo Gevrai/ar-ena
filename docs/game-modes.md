@@ -31,6 +31,9 @@ no team gets one at the start. Partners take turns shot by shot, also while a si
   is allowed), whether a marble at a cushion left it and came back, whether the called one fell in the called pocket. What is called is what
   the aim shows: the marble hit first, or one it sends straight into a pocket, and the pocket nearest to its way. It is marked, another one
   takes a tap, and the strike fixes it.
+- **Without calling** ("Call pockets" among the extras, on at first): the user's wish, not in the book. Nothing is marked or called, and there is no
+  safety shot. Any pot of one's own marbles after a legal hit counts and one shoots on; the first such pot gives the groups (when both kinds
+  fall, the kind that was hit first, if one of it fell); the black one may fall anywhere once the group is gone. All fouls stay.
 - **Left out**, since a phone can't have it: foot on the floor, touched marbles, double hit and push shot, playing out of turn or before
   all lie still, wrong placing, marbles off the table, jump shots, time-outs, conduct.
 - **Simpler**: chance instead of the lag decides who breaks, in every round, since a round doesn't know the one before. After the white one is

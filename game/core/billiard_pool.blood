@@ -1,7 +1,7 @@
 namespace game
 
 // 8-ball by the rules of the World Pool-Billiard Association (Rules of Play, September 2025, section 4; the numbers in brackets are
-// theirs). docs/game-modes.md lists what is left out or simpler. Numbers 1 to 7 are full, 9 to 15 striped, 8 is black.
+// theirs). docs/game-modes.md lists what is left out or simpler. The host may take calling away (`CALLS`): then any pot after a legal hit counts. Numbers 1 to 7 are full, 9 to 15 striped, 8 is black.
 
 /// The groups' bits: full, striped; and the black one's.
 const BILLIARD_KINDS: [u32; 2] = [0xfe, 0xfe00]
@@ -22,6 +22,8 @@ fn billiard_pool(mut m: Mode) {
     m.play = billiard_pool_play
     m.pick = billiard_pool_pick
     m.show = billiard_pool_show
+    m.allows = AIM | CALLS
+    m.preset = CALLS
     m.wish = billiard_pool_wish
 }
 
@@ -152,11 +154,14 @@ fn billiard_pool_rules(mut g: Game) {
     let legal = billiard_pool_legal(g)
     let foul = billiard_pool_foul(g, legal)
     let call = g.memo[BILLIARD_CALL]
-    let made = g.memo[BILLIARD_MADE] == 1
+    let calls = billiard_calls(g)
+    // Without calling: any marble of one's own, on an open table of either group.
+    let own = potted & if billiard_group(g, side) is .Some(kind) { BILLIARD_KINDS[kind.to_u64()] } else { BILLIARD_KINDS[0] | BILLIARD_KINDS[1] }
+    let made = if calls { g.memo[BILLIARD_MADE] == 1 } else { own != 0 }
     let slot = g.turn
     if potted & BILLIARD_EIGHT != 0 {
         // The frame is over, one way or the other (4.5, 4.8).
-        let lost = if foul != 0 { BILLIARD_NOT_CLEAN } else if legal & BILLIARD_EIGHT == 0 { BILLIARD_NOT_YET } else if !made || call & 31 != 8 || call & BILLIARD_SAFE != 0 { BILLIARD_NOT_THERE } else { 0 }
+        let lost = if foul != 0 { BILLIARD_NOT_CLEAN } else if legal & BILLIARD_EIGHT == 0 { BILLIARD_NOT_YET } else if calls && (!made || call & 31 != 8 || call & BILLIARD_SAFE != 0) { BILLIARD_NOT_THERE } else { 0 }
         if lost != 0 { billiard_foul(mut g, lost) } else if slot < NOBODY { g.award(slot.to_u64(), 1) }
         billiard_frame_ends(mut g, if lost != 0 { other } else { side })
         return
@@ -172,7 +177,10 @@ fn billiard_pool_rules(mut g: Game) {
         return
     }
     if g.memo[BILLIARD_GROUP] == 0 {
-        let kind: u32 = if call & 31 < 8 { 0 } else { 1 }
+        // Without calling: what was hit first, if one of those fell, else what fell.
+        let first = if calls { call & 31 } else { g.memo[BILLIARD_FIRST] }
+        let hit: u32 = if first < 8 { 0 } else { 1 }
+        let kind = if calls || own & BILLIARD_KINDS[hit.to_u64()] != 0 { hit } else { 1 - hit }
         g.memo[BILLIARD_GROUP] = if side == 1 { 1 + kind } else { 2 - kind }
         g.tell(BILLIARD_TAKES, slot, kind, 1.0)
     }
@@ -315,7 +323,7 @@ fn billiard_pool_play(mut g: Game) {
 
 /// What is called now or was at the strike: the marble, the pocket + 1.
 fn billiard_pool_called(g: Game) -> (u32, u32) {
-    if !(g.phase is .Play) || g.memo[BILLIARD_RESULT] != 0 || g.memo[BILLIARD_BREAK] == 1 || g.memo[BILLIARD_STAGE] != BILLIARD_AIM { return (0, 0) }
+    if !billiard_calls(g) || !(g.phase is .Play) || g.memo[BILLIARD_RESULT] != 0 || g.memo[BILLIARD_BREAK] == 1 || g.memo[BILLIARD_STAGE] != BILLIARD_AIM { return (0, 0) }
     if g.memo[BILLIARD_STRUCK] == 1 { return (g.memo[BILLIARD_CALL] & 31, (g.memo[BILLIARD_CALL] >> 5) & 7) }
     billiard_call(g, billiard_pool_legal(g))
 }
@@ -332,7 +340,7 @@ fn billiard_pool_show(g: Game, mut things: Vec<Thing>) {
 /// For the page: the stage, the question, the side that has the turn, the groups' number of the first side (0 open, 1 full, 2
 /// striped), the marbles left of each group, the called marble, its pocket + 1, a safety shot?, the reason of the last foul, where the
 /// white marble may be put, the break?, the side that has won, shots until a stalemate once that is near, else 0, and is the black
-/// one on?
+/// one on? Is calling on?
 fn billiard_told(g: Game, mut out: Vec<f32>) {
     let there = billiard_present(g)
     let (ball, pocket) = billiard_pool_called(g)
@@ -344,6 +352,7 @@ fn billiard_told(g: Game, mut out: Vec<f32>) {
         g.memo[BILLIARD_REASON], g.memo[BILLIARD_ZONE], g.memo[BILLIARD_BREAK], g.memo[BILLIARD_RESULT],
         if dry >= BILLIARD_DRY_SOON { BILLIARD_DRY_MOST.saturating_sub(dry) } else { 0 },
         if g.memo[BILLIARD_SIDE] > 0 && billiard_pool_legal(g) == BILLIARD_EIGHT { 1 } else { 0 },
+        if billiard_calls(g) { 1 } else { 0 },
     ] {
         out.push(v.to_f32())
     }

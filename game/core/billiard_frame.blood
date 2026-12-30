@@ -278,7 +278,7 @@ fn billiard_picks(mut g: Game, i: u64, n: u32, legal: u32) {
         g.memo[BILLIARD_STAGE] = BILLIARD_HAND
         return
     }
-    if g.memo[BILLIARD_BREAK] == 1 { return }
+    if g.memo[BILLIARD_BREAK] == 1 || !billiard_calls(g) { return }
     if n == 2 { g.memo[BILLIARD_WISH] = g.memo[BILLIARD_WISH] ^ BILLIARD_SAFE }
     if n == 1 {
         let (ball, pocket) = billiard_call(g, legal)
@@ -289,6 +289,9 @@ fn billiard_picks(mut g: Game, i: u64, n: u32, legal: u32) {
 }
 
 // Where a shot goes, for the call.
+
+/// Are marble and pocket called before the shot?
+fn billiard_calls(g: Game) -> bool { g.extras & CALLS != 0 }
 
 /// What a rolling marble meets first: another one, as its place in `loose`, or a pocket; and where it is then and which way it goes.
 @derive(Copy)
@@ -386,7 +389,7 @@ fn billiard_call(g: Game, legal: u32) -> (u32, u32) {
 
 fn billiard_frame_strike(mut g: Game, i: u64, power: f32) -> bool {
     if g.phase is .Play && billiard_white(g) is .Some(white) {
-        if g.memo[BILLIARD_BREAK] == 0 {
+        if g.memo[BILLIARD_BREAK] == 0 && billiard_calls(g) {
             let (ball, pocket) = billiard_call(g, billiard_pool_legal(g))
             g.memo[BILLIARD_CALL] = ball | (pocket << 5) | (g.memo[BILLIARD_WISH] & BILLIARD_SAFE)
         }

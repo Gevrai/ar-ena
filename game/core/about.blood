@@ -39,6 +39,15 @@ fn Mode.control_names(m: Mode) -> Vec<str> {
     controls
 }
 
+fn extra_names(which: u32) -> Vec<str> {
+    let names: Vec<str> = []
+    if which & WALLS != 0 { names.push("walls") }
+    if which & CLUTTER != 0 { names.push("clutter") }
+    if which & AIM != 0 { names.push("aim") }
+    if which & CALLS != 0 { names.push("calls") }
+    names
+}
+
 /// Written by hand: `std.json` alone would double the size of the WebAssembly file. The texts are our own; a test sees to
 /// it that they need no escapes.
 fn Mode.card(m: Mode) -> str {
@@ -56,15 +65,9 @@ fn Mode.card(m: Mode) -> str {
     put_list(mut out, "controls", m.control_names())
     put_text(mut out, "score", score)
     put_flag(mut out, "teams", m.teams)
-    let extras: Vec<str> = []
-    if m.allows & WALLS != 0 { extras.push("walls") }
-    if m.allows & CLUTTER != 0 { extras.push("clutter") }
-    if m.allows & AIM != 0 { extras.push("aim") }
-    put_list(mut out, "extras", extras)
+    put_list(mut out, "extras", extra_names(m.allows))
     // Those on by itself.
-    let preset: Vec<str> = []
-    if m.preset & WALLS != 0 { preset.push("walls") }
-    put_list(mut out, "preset", preset)
+    put_list(mut out, "preset", extra_names(m.preset))
     put_number(mut out, "rounds", m.rounds)
     put_hundredths(mut out, "long", a.long)
     put_hundredths(mut out, "corner", a.corner)
@@ -82,6 +85,8 @@ fn Mode.card(m: Mode) -> str {
             put_number(mut one, "most", v.most)
             put_flag(mut one, "teams", v.teams)
             put_list(mut one, "controls", v.control_names())
+            put_list(mut one, "extras", extra_names(v.allows))
+            put_list(mut one, "preset", extra_names(v.preset))
             out.push(one)
             out.push("}")
         }

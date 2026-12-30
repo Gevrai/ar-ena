@@ -92,7 +92,9 @@ test "a minigame begins with its own extras, walls at most, and the host's choic
         assert m.card().contains(if m.preset == WALLS { "\"preset\":[\"walls\"]" } else { "\"preset\":[]" })
         let copy = Game.new(4)
         assert copy.load(bytes_of(g)) && copy.extras == m.preset
-        // Taken away, they stay away while the minigame is the same.
+        // Taken away, they stay away while the minigame is the same; an option begins with what only it allows.
+        let last = mode_as(mode, m.options - 1) ?? m
+        assert g.add_extras(0) && g.choose(mode, m.options - 1) && g.extras == last.preset & ~m.allows
         assert g.add_extras(0) && g.choose(mode, m.options - 1) && g.extras == 0
     }
 }

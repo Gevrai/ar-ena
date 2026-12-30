@@ -80,6 +80,7 @@ priv fn nothing_listed() -> Listing {
         walls: false,
         clutter: false,
         aim: false,
+        calls: false,
         x_cm: 0.0,
         y_cm: 0.0,
         scale: 0.0,
@@ -770,4 +771,13 @@ test "the host adds walls and clutter; another minigame begins with its own, unl
     assert !list_of(mut t, 2).aim
     say(mut t, 1, WISH, "{\"aim\":true}")
     assert list_of(mut t, 2).aim
+    // Calling pockets is 8-ball's alone, and on unless somebody says no.
+    say(mut t, 1, WISH, "{\"mode\":10,\"aim\":true,\"calls\":false}")
+    assert !list_of(mut t, 2).calls && list_of(mut t, 2).aim
+    say(mut t, 1, WISH, "{\"mode\":10,\"option\":1,\"walls\":false,\"clutter\":false,\"aim\":true}")
+    assert list_of(mut t, 2).calls && list_of(mut t, 2).aim
+    say(mut t, 1, WISH, "{\"calls\":false}")
+    assert !list_of(mut t, 2).calls && list_of(mut t, 2).aim
+    say(mut t, 1, WISH, "{\"aim\":false}")
+    assert !list_of(mut t, 2).calls && !list_of(mut t, 2).aim
 }

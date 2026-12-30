@@ -1,5 +1,5 @@
 // The game on the screen: joins a source of the game (game.js), the thumbs, the drawing and the words around them.
-import { LocalGame, HEAD, EACH, SLOTS, LOBBY, COUNTDOWN, PLAY, OVER, PLAYING, PROTECTED, HIT, DASH, FALL, GONE, WON, START, JUMP, LAND, MISS, DASH_BIT, JUMP_BIT, CHARGE_BIT, TURN, ROUND, THINGS, THING, LOOSE, PLACE, floorAt } from './game.js';
+import { LocalGame, formOf, HEAD, EACH, SLOTS, LOBBY, COUNTDOWN, PLAY, OVER, PLAYING, PROTECTED, HIT, DASH, FALL, GONE, WON, START, JUMP, LAND, MISS, DASH_BIT, JUMP_BIT, CHARGE_BIT, TURN, ROUND, THINGS, THING, LOOSE, PLACE, floorAt } from './game.js';
 import { Controls, Heading } from './controls.js';
 import { Look } from './look.js';
 import { dress } from './dress.js';
@@ -185,8 +185,8 @@ export class GameScreen {
 
   ofChoice() { const f = this.local.fit(this.choice); return { mode: this.choice.mode, option: this.option, size: [f.x, f.y, this.choice.scale, f.corners], quarter: f.quarter, extras: this.added(this.local) }; }
 
-  // Walls, clutter and the line for aiming, for the chosen minigame.
-  added(source) { return extrasOf(source.modes.find(m => m.mode === this.choice.mode), this.extras); }
+  // Walls, clutter, the line for aiming and calling, for the chosen minigame.
+  added(source) { return extrasOf(formOf(source.modes.find(m => m.mode === this.choice.mode), this.option), this.extras); }
 
   // The chosen option as it can be played here. Without AR (flat) some play only one; the choice itself stays remembered.
   get still() { return this.root.dataset.what === 'flat'; }
@@ -210,7 +210,7 @@ export class GameScreen {
       this.extras[key] = { ...this.extras[key], ...Object.fromEntries(add.map(([k]) => [k, what[k]])) };
       save('extras', this.extras);
     }
-    if (remote) remote.wish('mode' in what || 'option' in what ? { ...what, option: this.option, ...('mode' in what ? this.added(remote) : {}) } : what);
+    if (remote) remote.wish('mode' in what || 'option' in what ? { ...what, option: this.option, ...('mode' in what || 'option' in what ? this.added(remote) : {}) } : what);
     save('mode', c.mode); save('option', c.option); save('theme', c.theme);
     save('arena', kept(c));
     if (remote) { this.lobby.show(remote); this.on.room(); } else { this.local.choose(this.ofChoice()); this.choose(this.bots); }

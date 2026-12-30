@@ -11,7 +11,7 @@ const HURRY = 15, LAST = 5; // seconds left, from when on they are shown, and la
 const SLIDES = 1.1; // units a second with the thumb all the way out
 
 // The numbers of gm_told (`billiard_told`).
-const read = t => ({ stage: t[0], question: t[1], side: t[2], group: t[3], left: [t[4], t[5]], ball: t[6], pocket: t[7], safe: t[8] > 0, reason: t[9], zone: t[10], breaks: t[11] > 0, won: t[12], dry: t[13], black: t[14] > 0 });
+const read = t => ({ stage: t[0], question: t[1], side: t[2], group: t[3], left: [t[4], t[5]], ball: t[6], pocket: t[7], safe: t[8] > 0, reason: t[9], zone: t[10], breaks: t[11] > 0, won: t[12], dry: t[13], black: t[14] > 0, calls: t[15] > 0 });
 const KIND = ['Full', 'Striped'];
 // Why a shot was a foul, or lost the frame.
 const WHY = ['', 'white potted', 'no marble hit', 'full one hit first', 'striped one hit first', 'black one hit first', 'no cushion after the hit', 'one behind the line hit first', 'time is up', 'weak break', 'black one too early', 'black one in the wrong pocket', 'black one with a foul'];
@@ -62,7 +62,7 @@ export const frame = {
     if (t.stage === HAND) return { small: `${still ? 'Move the white one with your thumb' : 'Look where the white one should lie'}${t.zone === BEHIND ? ', behind the line' : ''}.`, big };
     if (t.breaks) return { small: still ? 'Your break: turn the cue, hold Strike, let go.' : 'Your break: look over the white one, hold Strike.', big };
     if (t.safe) return { small: 'Safety: the others are on after this shot.', big };
-    if (!t.ball) return { small: t.black ? 'Aim at the black one.' : t.group ? `Aim at a ${KIND[kindOf(t, t.side)].toLowerCase()} one.` : 'Aim at any but the black one.', big };
+    if (!t.ball) return { small: !t.calls ? '' : t.black ? 'Aim at the black one.' : t.group ? `Aim at a ${KIND[kindOf(t, t.side)].toLowerCase()} one.` : 'Aim at any but the black one.', big };
     return { small: t.black || t.ball === 8 ? 'Black one: only in the marked pocket it wins.' : 'Into the marked pocket.', big };
   },
 
@@ -72,7 +72,7 @@ export const frame = {
     if (t.stage === ASK && ASKED[t.question]) return { ask: true, buttons: ASKED[t.question].buttons.map((b, i) => [b, null, i === 0]) };
     if (t.stage === HAND) return { buttons: [['Put it here', null, true]] };
     if (t.stage !== AIM) return null;
-    const list = [!t.breaks && t.ball && !t.safe ? ['Other pocket'] : null, t.breaks ? null : ['Safety', t.safe], t.zone ? ['Move white'] : null];
+    const list = [!t.breaks && t.ball && !t.safe ? ['Other pocket'] : null, t.breaks || !t.calls ? null : ['Safety', t.safe], t.zone ? ['Move white'] : null];
     return list.some(b => b) ? { buttons: list } : null;
   },
 

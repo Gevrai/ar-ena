@@ -1,5 +1,5 @@
 // The panels where a minigame and the arena are chosen: in the lobby by the host, and alone before a round. Everything about the minigames comes from the core (gm_about), and about the themes from the looks. act(what)
-// gets the same words as the room's wishes: {mode}, {option}, {walls}, {clutter}, {aim}, {theme}, {x_cm}, {y_cm}, {scale}, {rotation}, {fill}, {own_size: true}.
+// gets the same words as the room's wishes: {mode}, {option}, {walls}, {clutter}, {aim}, {calls}, {theme}, {x_cm}, {y_cm}, {scale}, {rotation}, {fill}, {own_size: true}.
 import { LEAST, MOST, LEAST_SCALE, MOST_SCALE, OWN, ROUND, SQUARE, arenaOf, differs } from './sides.js';
 import { swatch } from './dress.js';
 import { pageOf } from './modes/list.js';
@@ -51,7 +51,7 @@ export class Minigames {
   // The theme of a minigame: its own, or Neon for one that names none (as in look.js).
   themeOf(m) { return this.themes.find(t => t.key === m.theme) || this.themes.find(t => t.key === 'neon'); }
 
-  // now: {mode, option, walls, clutter, aim, theme}; modes: from the core. A room of an older version doesn't tell the extras.
+  // now: {mode, option, walls, clutter, aim, calls, theme}; modes: from the core. A room of an older version doesn't tell the extras.
   show(modes, now) {
     if (this.built !== modes) {
       this.built = modes;
@@ -76,7 +76,7 @@ export class Minigames {
     // Some play only one of them here.
     const { only } = about ? pageOf(about.key) : {}, one = only && only(still());
     for (const b of this.options.querySelectorAll('[data-option]')) { const i = +b.dataset.option; b.hidden = one !== undefined && i !== one; b.setAttribute('aria-pressed', String((one ?? now.option) === i)); }
-    for (const b of this.extras) { const k = b.dataset.extra; b.hidden = !(k in now) || !about || !(about.extras || []).includes(k); b.setAttribute('aria-pressed', String(!!now[k])); }
+    for (const b of this.extras) { const k = b.dataset.extra; b.hidden = !(k in now) || !about || !(formOf(about, now.option).extras || []).includes(k); b.setAttribute('aria-pressed', String(!!now[k])); }
     const t = chosen || (about && this.themeOf(about));
     text(this.theme, `Theme: ${t ? t.name : '…'}`);
     if (this.lookButtons) this.lookButtons.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.theme === this.chosen)));

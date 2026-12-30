@@ -116,7 +116,7 @@ fn billiard_about() -> About {
         key: "billiard", name: "Billiards", help: "Pot the marbles with the white one: 1 point each, the black one 3. Pot one to shoot again.",
         long: 1.8, corner: 0.1, theme: "billiard",
         options: ["8-ball"],
-        helps: ["Two sides: full or striped marbles. Pot yours, each in the marked pocket, then the black one. Whoever pots the black one too early loses."],
+        helps: ["Two sides: full or striped marbles. Pot yours, then the black one. Whoever pots the black one too early loses."],
     }
 }
 

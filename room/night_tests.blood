@@ -317,3 +317,15 @@ test "each minigame of a night has its own walls and clutter" {
     wish(mut t, "{\"start\":true}")
     assert is_playing(t.hub.rooms[0].game) && mode_now(t) == 9 && aim_of(t.hub.rooms[0].game)
 }
+
+test "pockets are called in a night's 8-ball unless the list says no, and nowhere else" {
+    let (t, _) = full_table(3)
+    wish(mut t, "{\"night\":[{\"mode\":10,\"option\":1},{\"mode\":10,\"option\":1,\"calls\":false},{\"mode\":10,\"calls\":true},{\"mode\":4}]}")
+    let n = night_of(t, 2)
+    assert n.list[0].calls && !n.list[1].calls && !n.list[2].calls && !n.list[3].calls
+    wish(mut t, "{\"start\":true}")
+    assert mode_now(t) == 10 && calls_of(t.hub.rooms[0].game)
+    wish(mut t, "{\"skip\":0}")
+    wish(mut t, "{\"start\":true}")
+    assert mode_now(t) == 10 && !calls_of(t.hub.rooms[0].game)
+}

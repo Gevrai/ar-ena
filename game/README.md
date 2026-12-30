@@ -333,7 +333,7 @@ What `docs/plan.md` leaves to the core:
   in modes with `throw`; `gm_phones` shows them too.
 - **Saves** are version 8. Walls, clutter and the line are three bits in one of its bytes, the pieces follow at the end, 9 bytes each:
   without them a save is what it was.
-- **`gm_extras(h, bits: u32) -> u32`**, in the lobby: 1 walls, 2 clutter, 4 the dotted line, all at once; what the mode doesn't allow
+- **`gm_extras(h, bits: u32) -> u32`**, in the lobby: 1 walls, 2 clutter, 4 the dotted line, 8 calling pockets, all at once; what the mode doesn't allow
   stays off, and outside the lobby it gives 0. `extras` in `gm_about` names those allowed. `gm_mode` of another mode begins with its `preset` (also in `gm_about`), else without any. The clutter (at most
   12 pieces) is laid anew for every round, after the starting places; the lobby has one to look at. A piece is low enough to
   jump onto; the walls hold at every height.
