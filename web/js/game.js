@@ -19,7 +19,8 @@
 //   quarter             the same of the arena that the core has now
 //   fits(sides)         the scale that is used there
 //   scores, phones      17 and 96 numbers, as gm_scores and gm_phones give them; kept up by view()
-//   modes, about        what every minigame says about itself, in the order of the list, and the present one (gm_about)
+//   modes, about        what every minigame says about itself, in the order of the list, and the present one with its option (gm_about)
+//   told                the present one's own numbers for its module (gm_told)
 //   events()            [{kind, slot, other, strength, x, y, z, tick}] since the last call
 //   knows(what, value): has this core that number for gm_tune?
 // Only from the one on this phone: start(bots, level), pause(on), tune(what, value), choose(what). For the others see remote.js.
@@ -84,6 +85,15 @@ export const floorAt = (g, x, z) => {
   return y;
 };
 
+// A minigame as one of its options has it, where those are games of their own (`variants` in gm_about); always the same object.
+const forms = new WeakMap();
+export const formOf = (about, option) => {
+  if (!about || !about.variants || !about.variants[option - 1]) return about;
+  if (!forms.has(about)) forms.set(about, about.variants.map(v => ({ ...about, ...v })));
+  return forms.get(about)[option - 1];
+};
+
+const MOST_TOLD = 24;
 const TEXT = 4096; // bytes; the longest description of a minigame
 
 // A copy of the core and the places in its memory where it writes.
@@ -119,7 +129,10 @@ export class CoreGame {
     return list;
   }
 
-  get about() { return this.modes.find(m => m.mode === this.new[10]) || this.modes[0]; }
+  get about() { return formOf(this.modes.find(m => m.mode === this.new[10]) || this.modes[0], this.new[11]); }
+
+  // The minigame's own numbers for its module (gm_told).
+  get told() { const n = this.x.gm_told(this.h, this.textPtr, MOST_TOLD); return new Float32Array(this.x.memory.buffer, this.textPtr, n).slice(); }
 
   // Numbers that a call of the core writes: gm_scores, gm_phones.
   fetch(call, into) { if (call(this.h, this.textPtr, into.length)) into.set(new Float32Array(this.x.memory.buffer, this.textPtr, into.length)); }

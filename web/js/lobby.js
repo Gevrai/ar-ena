@@ -4,6 +4,7 @@ import { Minigames } from './choice.js';
 import { wordsOf } from './sides.js';
 import { TeamRow, known, mark } from './teams.js';
 import { Picker } from './picker.js';
+import { formOf } from './game.js';
 
 const $ = id => document.getElementById(id);
 const text = (e, t) => { if (e.textContent !== t) e.textContent = t; };
@@ -78,7 +79,7 @@ export class Lobby {
     this.bots = bots.length; this.bot_level = room.bot_level; this.lives = game.lives;
     text($('roomCode'), this.code);
     text($('peopleCount'), String(room.players.length));
-    this.about = game.modes.find(m => m.mode === room.mode) || game.about;
+    this.about = formOf(game.modes.find(m => m.mode === room.mode), room.option) || game.about;
     text($('gameName'), this.about.name); text($('gameHelp'), this.about.help);
     document.querySelectorAll('#tabs .hostOnly').forEach(b => { b.hidden = !game.isHost; });
     $('startRound').hidden = !game.isHost;

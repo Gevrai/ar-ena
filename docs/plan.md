@@ -331,7 +331,16 @@ themselves, except in the one page module that a minigame may have.
 - **The phone's place**: `gm_phone(h, slot: u32, x, y, z, ax, ay, az: f32) -> u32`, in arena units, `a` the direction it looks
   in. The page sends it with the inputs, about 10 times a second, in every minigame. `gm_phones(h, out: [f32]) -> u32` gives
   6 values for each of the 16 slots, all 0 where unknown. Old for 2 s: unknown. It is checked like all that comes in.
-- **Teams**: `gm_team(h, slot: u32, team: u32) -> u32` in the lobby, 0 none, 1 or 2; `gm_teams(h, out: [u32]) -> u32` gives 16.
+- **Teams**: `gm_team(h, slot: u32, team: u32) -> u32` in the lobby, 0 none, 1 or 2; `gm_teams(h, out: [u32]) -> u32` gives 16. In a round of
+  a game that always has two sides (8-ball) it gives the sides, also for who has no team.
+- **Options that are games of their own**: `"variants":[{"help":..,"least":..,"most":..,"teams":..,"controls":[..]}]` in `gm_about`, one for each
+  option from 1 on; the page puts it over the rest (`formOf` in `game.js`).
+- **Buttons for choosing**: the control `pick`, up to three. They go out as the presses of dash (1), jump (2) and both (3), so the messages are the
+  same as ever.
+- **`gm_told(h, out: [f32]) -> u32`**: the minigame's own numbers for its module, 24 at most. 8-ball (`billiard_told`): stage (0 aim, 1 white in
+  hand, 2 question, 3 rolls), question, side at the table, group of the first side (0 open, 1 full, 2 striped), left of the full, of the striped,
+  called marble, called pocket + 1, safety, reason of the last foul, where white may go (0 nowhere, 1 anywhere, 2 behind the line), break, side
+  that has won, shots until a stalemate, black on. State 1 of a pocket: called, 2: for the black one.
 - **Series**: a minigame may play several rounds in a row, with scores kept; the core counts them.
 
 **Room**: wishes of the host `mode`, `option`, `length_cm`, `width_cm`, `corners` (0.1 to 1) in place of `diameter_cm`; of
@@ -448,7 +457,7 @@ drawn again. While a night runs, `mode`, `option` and (during a minigame) `lobby
 The winner of the night has the most points; between equal ones, who won more minigames; else they share. A person who lost
 the seat (20 s) and comes back with the same token has the points again; who joins late starts at 0.
 
-**Teams** count in minigames with `teams` (today Petanque). Wishes are taken in the lobby with such a minigame chosen. The
+**Teams** count in minigames with `teams` (today Petanque, and Billiards with 8-ball). Wishes are taken in the lobby with such a minigame chosen. The
 core keeps them while other minigames are played. While anybody has a team, newcomers join the smaller side and bots fill
 the smaller side (the host can't move bots); without any, bots have none. A night that would not start because all are on
 one side mixes them.

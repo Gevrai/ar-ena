@@ -5,6 +5,7 @@ import { pageOf, optionOf } from './modes/list.js';
 import { wordCss } from './skins.js';
 import { load, save } from './net.js';
 import { allowed, extrasOf, named } from './extras.js';
+import { formOf } from './game.js';
 
 const $ = id => document.getElementById(id);
 const make = (tag, box, className, text) => { const e = document.createElement(tag); if (className) e.className = className; if (text !== undefined) e.textContent = text; box.append(e); return e; };
@@ -66,7 +67,7 @@ export class Night {
     this.draw();
   }
 
-  about(mode) { return this.game.modes.find(m => m.mode === mode) || { mode, key: '', name: 'Unknown', help: '', least: 1, most: 16 }; }
+  about(mode, option = 0) { return formOf(this.game.modes.find(m => m.mode === mode), option) || { mode, key: '', name: 'Unknown', help: '', least: 1, most: 16 }; }
   // The name of a minigame with its option and extras.
   title(e) {
     const a = this.about(e.mode), more = [e.option ? (a.options || [])[e.option - 1] : '', ...named(e)].filter(Boolean).join(', ');
@@ -242,7 +243,7 @@ export class Night {
       const e = n.list[n.at];
       set(this.when, `Next in ${n.wait} s: ${this.title(e)}`);
       const no = !n.random && unfit(this.about(e.mode), this.balls);
-      set(this.help, no ? `It ${no}: it is skipped unless that changes.` : this.about(e.mode).help);
+      set(this.help, no ? `It ${no}: it is skipped unless that changes.` : this.about(e.mode, e.option).help);
     }
     const boss = this.game.room.players.find(p => p.slot === this.game.room.host);
     set(this.wait, host ? '' : over ? '' : boss ? `${boss.name} can start it sooner.` : '');

@@ -415,3 +415,24 @@ h1 { margin: 0; font-size: 44px; line-height: 1.1; letter-spacing: 1px; color: #
   .nightNext p { font-size: 13px; }
   .nightTitle { font-size: 19px; }
 }
+/* Buttons for choosing in a round, above the round button; alone in its place; as a question in the middle. */
+#picks { position: absolute; right: calc(26px + var(--edge-right)); bottom: calc(172px + var(--edge-bottom)); display: flex; flex-direction: column; align-items: flex-end; pointer-events: none; }
+#picks[hidden] { display: none; }
+#picks button { pointer-events: auto; margin: 6px 0 0; min-height: 40px; padding: 6px 14px; font-size: 15px; touch-action: manipulation; }
+#picks button[aria-pressed=true] { background: #dffaff; color: #001016; }
+#picks button.main:only-child { min-height: 64px; padding: 10px 24px; font-size: 20px; margin-bottom: -96px; }
+#picks.ask { left: 16px; right: 16px; bottom: calc(60px + var(--edge-bottom)); align-items: center; }
+#picks.ask button { min-width: 220px; min-height: 48px; font-size: 17px; }
+#game.left #picks:not(.ask) { right: auto; left: calc(26px + var(--edge-left)); align-items: flex-start; }
+#board .foul { color: #ffb36b; font-weight: 700; }
+#board .dots.striped i { background: linear-gradient(90deg, #f4f1e4 28%, #ff5a4d 28% 72%, #f4f1e4 72%); }
+#board .dots i { background: #ff5a4d; }
+#board .dots i.black { background: #0b0b10; border: 1px solid #fff; }
+@media (max-height: 480px) {
+  #picks:not(.ask) { right: calc(144px + var(--edge-right)); bottom: calc(54px + var(--edge-bottom)); }
+  #game.left #picks:not(.ask) { left: calc(144px + var(--edge-left)); }
+  #picks button.main:only-child { margin-bottom: 0; }
+  #picks.ask { flex-direction: row; justify-content: center; bottom: calc(20px + var(--edge-bottom)); }
+  #picks.ask button { min-width: 0; margin: 0 5px; }
+  #board .low { padding: 0 6px; border-width: 1px; font-size: 14px; line-height: 1.15; } /* or it hides a pocket */
+}

@@ -291,6 +291,7 @@ export class GameScreen {
     this.variant = option;
     const has = c => about.controls.includes(c), { page } = this;
     this.hits = has('hit'); // the same button and the same bit as the dash, but the moment counts: nothing is kept for later
+    this.picking = has('pick'); this.picked = 0;
     this.controls.offer(page.stick ? page.stick(option, this.still) : has('stick'), [has('dash') || this.hits, has('jump'), has('throw')]);
     text($('dashButton').firstElementChild, this.hits ? 'Hit' : 'Dash');
     text($('throwButton').firstElementChild, page.button || 'Throw');
@@ -479,7 +480,7 @@ export class GameScreen {
     // Without AR there is no true place, only the one a throw needs.
     const throws = source.about.controls.includes('throw'), page = pageOf(source.about.key), unit = page.steers || metres;
     let spot = throws && f.view ? heldAt(f.view, f.projection, metres, this.drawing.tall) : null;
-    if (spot && f.flat && page.walks && this.g) spot = page.walks(spot, this.g, source.me, this.thumb || 0, now - (this.drawnAt || now));
+    if (spot && f.flat && page.walks && this.g) spot = page.walks(spot, this.g, source.me, this.thumb || 0, now - (this.drawnAt || now), this.way || [0, 0], source.told);
     if (this.charging || this.charged || page.steers || (page.aims && this.g && this.g[15] === source.me) || now - (this.placedAt || 0) >= PLACED) {
       this.placedAt = now;
       if (this.there && f.state === 1 && (!f.flat || throws)) { this.knownAt = now; source.place(spot || placeOf(f.view, unit, this.drawing.tall * metres / unit)); } else if (this.remote) source.place(null);
@@ -496,6 +497,7 @@ export class GameScreen {
       const c = controls.read();
       this.charging = c.held[2];
       this.thumb = controls.enabled ? c.x : 0;
+      this.way = controls.enabled ? this.heading.turn(c.x, c.y) : null;
       if (controls.enabled) this.act(c); else source.input(0, 0, 0);
     } else { controls.rest(); this.wish = this.thumb = 0; }
     // A thrown ball starts where it was seen in the hand.
@@ -524,7 +526,7 @@ export class GameScreen {
     if (f.view) {
       this.drawing.draw(f.projection, f.view, f.strength, metres, g, source.me, now, controls.enabled && about.controls.includes('dash') ? this.aim : null, {
         things: g.subarray(THINGS + 1), n: g[THINGS], arena: source.arena, hand: hand && hand.r > 0 ? hand : null, aimed: hand, port: f.port, still: f.flat, tag: this.on.tag ? this.on.tag() : undefined, turn: this.turn - (source.quarter ? Math.PI / 2 : 0),
-        scores: about.score === 'lives' ? null : source.scores, phones: $('figures').checked ? this.places(source.phones, unit / metres) : null, page: this.page, teams });
+        scores: about.score === 'lives' ? null : source.scores, phones: $('figures').checked ? this.places(source.phones, unit / metres) : null, page: this.page, teams, told: this.picking ? source.told : null });
       this.draws.push(performance.now() - t);
       this.keepOff(throws && this.drawing.clearance < 0 && this.there);
     }
@@ -578,6 +580,27 @@ export class GameScreen {
 
   taken(g) { const list = []; for (let i = 0; i < SLOTS; i++) if (g[HEAD + i * EACH]) list.push(i); return list; }
 
+  // The buttons for choosing (`USES_PICK` in the core), as the minigame's module words them: [text, is it on?, is it the main one?], up
+  // to three; null in place of one that isn't there now. The number of the button is the pick.
+  offerPicks(list) {
+    const box = $('picks'), key = JSON.stringify(list);
+    if (key === this.offered) return;
+    this.offered = key;
+    this.picked = 0;
+    box.hidden = !list;
+    box.textContent = '';
+    box.classList.toggle('ask', !!list && !!list.ask);
+    if (list) list.buttons.forEach((b, i) => {
+      if (!b) return;
+      const e = document.createElement('button');
+      e.textContent = b[0]; e.dataset.pick = i + 1;
+      if (b[1] !== undefined && b[1] !== null) e.setAttribute('aria-pressed', String(!!b[1]));
+      e.classList.toggle('main', !!b[2]);
+      e.onclick = () => { this.picked = i + 1; };
+      box.append(e);
+    });
+  }
+
   // Passes on what the thumbs want.
   act(c) {
     const play = this.phase !== COUNTDOWN, { now } = this;
@@ -590,7 +613,8 @@ export class GameScreen {
     // dash along its movement and not where the thumb points. So the direction counts in full for that moment.
     const full = this.aimed > now, { page } = this, [x, z] = page && page.steer ? page.steer(c.x, c.y, this.heading.turn(1, 0), this.g, this.source.me) : this.heading.turn(full ? c.dx : c.x, full ? c.dy : c.y);
     this.aim = c.dx || c.dy ? this.heading.turn(c.dx, c.dy) : null;
-    this.source.input(x, z, (dash || hit ? DASH_BIT : 0) | (c.pressed[1] && play ? JUMP_BIT : 0) | ((c.held[2] || c.pressed[2]) && play ? CHARGE_BIT : 0));
+    this.source.input(x, z, (dash || hit ? DASH_BIT : 0) | (c.pressed[1] && play ? JUMP_BIT : 0) | ((c.held[2] || c.pressed[2]) && play ? CHARGE_BIT : 0) | (play ? this.picked : 0));
+    this.picked = 0;
   }
 
   pause(why, seen) {
@@ -632,7 +656,8 @@ export class GameScreen {
     else if (this.watching && round && phase !== OVER) small = 'You watch this round and play in the next one.';
     else if (this.remote && this.result && phase === PLAY && now >= this.wordUntil) small = `You are out: place ${this.result.place} of ${this.playing + 1}`;
     if (this.paused) { /* said above */ } else if (phase === COUNTDOWN) big = String(Math.ceil(g[2])); else if (now < this.wordUntil) big = this.word;
-    const { page } = this, said = { g, me, phase, names: this.names, colors: this.colors, scores: this.source.scores, teams, about, metres, clear: this.clear, still: this.still, lost: now - (this.knownAt || 0) > 400 };
+    const { page } = this, said = { g, me, phase, names: this.names, colors: this.colors, scores: this.source.scores, teams, about, metres, clear: this.clear, still: this.still, lost: now - (this.knownAt || 0) > 400, told: this.picking ? this.source.told : null };
+    this.offerPicks(phase === PLAY && this.controls.enabled && !this.paused && page.picks ? page.picks(said) : null);
     const tells = page.tells && round && !this.paused && !small && !this.result && !this.watching ? page.tells(said) : null;
     if (tells) { small = tells.warn || now >= this.wordUntil ? tells.small || '' : ''; big = big || tells.big || ''; warn = !!tells.warn; }
     $('small').classList.toggle('warn', warn);

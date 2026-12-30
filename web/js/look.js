@@ -15,7 +15,7 @@ import * as glsl from './look-shaders.js';
 // Kinds of things and looks of a mark, as the core numbers them ("Things, settled" in docs/plan.md).
 export const KINDS = { hill: 1, loose: 2, ring: 3, mark: 4, line: 5, boards: 6, dome: 7, wall: 8, goal: 9, paddle: 10, piece: 11, post: 12, pocket: 13, cue: 14 };
 export const LOOKS = { plain: 0, bomb: 1, crown: 2, it: 3, zombie: 4 };
-// The paint of a loose ball, its value 9: 0 for none, else 1 + colour + 32 * kind of marble. Colours as COLORS, then white and
+// The paint of a loose ball, its value 9: 0 for none, else 1 + colour + 32 * kind of marble, + 512 for white with a band in that colour. Colours as COLORS, then white and
 // black, then nine that can be told apart on green cloth, by their lightness too: yellow, blue, red, purple, orange, green, brown, light blue, pink.
 const PAINTS = [...COLORS, [0.98, 0.97, 0.93], [0.05, 0.05, 0.06],
   [1, 0.8, 0.08], [0.08, 0.25, 0.85], [0.85, 0.08, 0.08], [0.42, 0.13, 0.62], [1, 0.45, 0.05], [0.02, 0.36, 0.16], [0.4, 0.14, 0.08], [0.3, 0.75, 0.95], [1, 0.5, 0.68]];
@@ -418,7 +418,7 @@ export class Look {
     data[o] = x; data[o + 1] = y; data[o + 2] = z; data[o + 3] = size; data[o + 4] = c[0]; data[o + 5] = c[1]; data[o + 6] = c[2]; data[o + 7] = a; data[o + 8] = kind; data[o + 9] = param; data[o + 10] = wide;
   }
 
-  // q: how it is turned, 4 numbers from `at` on.
+  // q: how it is turned, 4 numbers from `at` on. heavy: 1 a cage of steel, 2 white with a band around it.
   putBall(x, y, z, r, q, at, color, pattern, seen, own, hit, heavy, sinks) {
     const all = this.values['kinds[0]'][pattern * 16 + 9] ? (sinks ? this.sunkBladed : this.bladed) : sinks ? this.sunk : this.balls, { data } = all, o = all.n * BALL;
     if (o + BALL > data.length) return;
@@ -495,7 +495,7 @@ export class Look {
       if (!seen(b.y)) continue;
       const pattern = b.slot >= 0 ? this.patterns[b.slot] : b.kind ?? PLAIN;
       const y = lies(b.y, b.r);
-      this.putBall(b.x, y, b.z, b.r, b.q, 0, color, pattern, seen(b.y), own ? 1 : 0, 0, 0);
+      this.putBall(b.x, y, b.z, b.r, b.q, 0, color, pattern, seen(b.y), own ? 1 : 0, 0, b.band ? 2 : 0);
       this.below(b.x, y, b.z, b.r, color, own, pattern);
     }
     // A cue's shadow where there is no shadow map.
@@ -528,7 +528,7 @@ export class Look {
     const h = this.now && b.y < b.r * 0.9 && this.holes.find(h => Math.hypot(b.x - h.x, b.z - h.z) < h.r + b.r * 0.3);
     if (!h || !['sink', 'sinkBlade'].map(what => this.program(what, this.now.level)).every(p => p.ready(this.parallel))) return false;
     const dx = b.x - h.x, dz = b.z - h.z, d = Math.hypot(dx, dz), k = Math.min(1, Math.max(0, -b.y / b.r)), most = Math.max(0, h.r - b.r), s = d > most ? 1 + k * (most / d - 1) : 1;
-    this.putBall(h.x + dx * s, b.y, h.z + dz * s, b.r, b.q, 0, b.color || (b.slot >= 0 ? COLORS[this.colors[b.slot]] : IVORY), b.slot >= 0 ? this.patterns[b.slot] : b.kind ?? PLAIN, 1, 0, 0, 0, true);
+    this.putBall(h.x + dx * s, b.y, h.z + dz * s, b.r, b.q, 0, b.color || (b.slot >= 0 ? COLORS[this.colors[b.slot]] : IVORY), b.slot >= 0 ? this.patterns[b.slot] : b.kind ?? PLAIN, 1, 0, 0, b.band ? 2 : 0, true);
     return true;
   }
 
@@ -594,7 +594,7 @@ export class Look {
       if (things[o] !== KINDS.loose) continue;
       const [x, y, z, size] = things.slice(o + 2, o + 6);
       const paint = things[o + 9] - 1, color = paint >= 0 && PAINTS[paint % 32];
-      loose.push({ x, y, z, r: size, slot: color ? -1 : things[o + 8], q: this.roll(things[o + 11], x, y, z, size), ...(color && { color, kind: (paint >> 5) % SLOTS }) });
+      loose.push({ x, y, z, r: size, slot: color ? -1 : things[o + 8], q: this.roll(things[o + 11], x, y, z, size), ...(color && { color, kind: (paint >> 5) % SLOTS, band: paint >= 512 }) });
     }
     for (const [id, b] of this.rolling) if (!b.seen) this.rolling.delete(id);
     if (walls > 0 && !boards && numbers) list.push({ kind: KINDS.boards, x: 0, y: numbers[2] * walls / 2, z: 0, hx: box[0], hy: numbers[2] * walls / 2, hz: box[1], corner: box[2], turn: 0, grow: 1, dome: 0, owner: [...glow, -1] });

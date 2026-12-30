@@ -4,6 +4,7 @@ import { LEAST, MOST, LEAST_SCALE, MOST_SCALE, OWN, ROUND, SQUARE, arenaOf, diff
 import { swatch } from './dress.js';
 import { pageOf } from './modes/list.js';
 import { EXTRAS } from './extras.js';
+import { formOf } from './game.js';
 
 const still = () => document.getElementById('ar').dataset.what === 'flat'; // no AR here
 
@@ -64,7 +65,7 @@ export class Minigames {
     this.buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(modes[i].mode === now.mode)));
     // Shown for the first time, or changed: the chosen card is in sight.
     if (this.list.clientWidth && this.shown !== now.mode) { this.shown = now.mode; this.middle(this.list); }
-    text(this.help, about ? about.help : '');
+    text(this.help, about ? formOf(about, now.option).help : '');
     if (this.of !== about) {
       this.of = about;
       this.options.querySelectorAll('[data-option]').forEach(b => b.remove());

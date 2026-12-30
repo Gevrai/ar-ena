@@ -377,6 +377,7 @@ export const BALL_FS = `#define BALL
     vec3 shine = .5 + .5 * cos(6.2832 * (vec3(0., .33, .67) + t.b * 1.4 + nv * 1.5));
     if (fine.x > 0.) k = mix(k, (k + .12) * (.35 + 1.9 * shine * shine), fine.x * .6);
     #endif
+    if (l.z > 1.5) { float b = 1. - smoothstep(.5 - 1.5 * size.x, .5 + 1.5 * size.x, abs(O.x)); k = mix(vec3(.93, .92, .87), k, b); t.a = max(t.a, 1. - b); } // white with a band
     float rim = 1. - nv; rim *= rim; float to = max(0., dot(N, sunDir));
     vec3 body = clear * (skyCol * .6 * a + sunCol * (.2 + .16 * to + 2.2 * caught) * mix(.45, 1., s)), r = two.a > .5 ? k * (skyCol * .65 * a + sunCol * (.4 + .35 * to + .5 * caught) * mix(.45, 1., s)) : lit(k, N, s, a);
     if (two.a > .5) r = mix(body, r, t.a);
@@ -385,7 +386,7 @@ export const BALL_FS = `#define BALL
     if (fine.y > .5) r = ((k * .93 + .04) * mix(.22 + .6 * smoothstep(.1, .9, -q.y), 1.3 - .6 * q.y, smoothstep(-.3, .15, q.y)) + .3 * smoothstep(.7, 1., sunny)) * (skyCol * .7 + sunCol * .6 * mix(.5, 1., s)); // the room in it: floor, a dark horizon, sky
     #endif
     float edgeW = size.x * 1.5;
-    if (l.z > .5) { // heavy: a cage of steel, the marble stays to be seen in its windows
+    if (l.z > .5 && l.z < 1.5) { // heavy: a cage of steel, the marble stays to be seen in its windows
       vec3 g = abs(O); float cage = 1. - smoothstep(-edgeW, edgeW, max(max(g.x, g.y), g.z) - .84);
       r = mix(r, lit(vec3(.3, .34, .4) + .5 * smoothstep(.1, .9, sunny), N, s, a), cage);
     }

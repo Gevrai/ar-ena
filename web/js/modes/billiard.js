@@ -1,5 +1,6 @@
 // Billiards: what only this minigame says, draws and steers. The marbles, the pockets and the cue are drawn for all.
 import { COLORS, wordCss } from '../skins.js';
+import { frame } from './billiard-frame.js';
 import { HEAD, EACH, SLOTS, THINGS, THING, LOOSE, PLAY, TURN } from '../game.js';
 
 const POTTED = 10, WHITE_IN = 11, AGAIN = 12, LATE = 13, CUE = 14, ALL = 12;
@@ -19,15 +20,19 @@ export const billiard = {
   you: ' Look over the white marble at your target, hold Strike, let go.',
   button: 'Strike',
   aims: true,
+  first: 'Points',
 
   // Without AR, on a wide screen, the table lies across it.
   heading: () => (window.innerWidth > window.innerHeight ? Math.PI / 2 : 0),
 
   // Without AR the thumb turns the cue: the phone counts as standing behind the white marble, looking over it.
-  stick: (option, still) => (still ? 'sideways' : ''),
-  walks(spot, g, me, thumb, ms) {
+  // In the games with the white marble in hand it moves that first, to all sides.
+  stick(option, still) { this.option = option; return still ? (option ? 'all' : 'sideways') : ''; },
+  walks(spot, g, me, thumb, ms, way, told) {
     const white = whiteOf(g);
     if (!white) return this.stood || spot;
+    if (g[11] && told[0] === 1 && g[15] === me) { this.turned = -1; return this.stood = frame.walks(spot, white, ms, way, me); }
+    frame.putDown();
     const [x, z] = white, turn = g[15];
     // Each turn begins towards the middle of the table.
     if (turn !== this.turned) { this.turned = turn; if (turn === me || this.angle === undefined) this.angle = Math.hypot(x, z) > 0.2 ? Math.atan2(-z, -x) : this.angle ?? -Math.PI / 2; }
@@ -37,7 +42,8 @@ export const billiard = {
     return this.stood = [x - c * BACK, HIGH, z - s * BACK, c * BACK, -HIGH, s * BACK, ...spot.slice(6)];
   },
 
-  says(e, me, name) {
+  says(e, me, name, g) {
+    if (g[11]) return frame.says(e, me, name);
     const mine = e.slot === me;
     if (e.kind === LATE) this.first = mine ? 'Too late. ' : `${name(e.slot)} was too late. `; // said together with whose turn it is
     if (e.kind === AGAIN) this.again = true;
@@ -56,7 +62,11 @@ export const billiard = {
     leave(700, (k, mark) => mark(x, 0.02, z, 0.12 + 0.22 * k, own, 1 - k, 1, 0.75));
   },
 
-  tells({ g, me, phase, names, still }) {
+  picks: said => (said.g[11] ? frame.picks(said) : null),
+
+  tells(said) {
+    const { g, me, phase, names, still } = said;
+    if (g[11]) return frame.tells(said);
     const turn = g[15], left = Math.ceil(g[12]);
     if (phase !== PLAY || !some(turn) || !mayStrike(g, turn)) return null;
     if (turn !== me) return { small: `${names[turn]} shoots` };
@@ -64,7 +74,10 @@ export const billiard = {
   },
 
   // In place of the lives: a line for each player with the points, one's own first.
-  board(box, { g, me, names, colors, scores, phase }) {
+  board(box, said) {
+    const { g, me, names, colors, scores, phase } = said;
+    if (g[11]) { frame.board(box, said); return; }
+    frame.shown = '';
     const turn = phase === PLAY ? g[15] : -1, left = Math.ceil(g[12]), rows = [];
     let rest = 0;
     for (let i = 0, s = THINGS + 1; i < g[THINGS]; i++, s += THING) if (g[s] === LOOSE && g[s + 1] > 0 && g[s + 3] > 0) rest++;
@@ -86,6 +99,7 @@ export const billiard = {
 
   // The power as a clock around the white marble, the line where the host wants it, and whose turn it is as a ring.
   marks(scene, mark) {
+    if (scene.told) frame.marks(scene, mark);
     const { hand } = scene, cue = scene.things.find(t => t.kind === CUE), white = scene.things.find(t => t.kind === LOOSE && t.state === 0 && t.y > 0);
     if (cue && white) mark(white.x, 0.008, white.z, white.hx * 1.8, COLORS[scene.colors[cue.owner]] || WHITE, 1, 1, 0.72);
     if (!hand || !white) return;

@@ -211,7 +211,8 @@ look.draw(proj, view, strength, metres, g, me, now, aim, { things, n, walls, dar
   Unknown kinds get a plain block, unknown looks a coin. In Blood a mark's number is 64 + its state, the hill's next place is 80.
 - **Paint** of a loose ball (2) is its value 9: 0 for none (its owner's skin, or ivory), else **1 + colour + 32 * kind of marble**, whoever owns
   it. Colours 0 to 15 are the players' (`COLORS` in `skins.js`), 16 white, 17 black, and 18 to 26 nine that can be told apart on green cloth:
-  yellow, blue, red, purple, orange, green, brown, light blue, pink. An unknown colour is no paint. The kinds are the 16 of `marbles/`. Marks lying
+  yellow, blue, red, purple, orange, green, brown, light blue, pink. An unknown colour is no paint. The kinds are the 16 of `marbles/`.
+  **+ 512**: a white marble with a band in that colour, around it so that one sees it from above (`l.z` 2 in `BALL_FS`). Marks lying
   on the ground (a bomb) are kind 4 and have no paint.
 - **Boards of state 1** (6) are the rail of a billiard table (`RAIL`, 87): the box is the playing field, whose edge is the cushions' nose, and
   value 9 is how wide cushion and wood are together, outwards from there. Offsets in its mesh are for a width of 0.25. The shaders get
