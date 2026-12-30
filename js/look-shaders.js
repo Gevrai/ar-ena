@@ -2,7 +2,7 @@
 // `spill` for its light on the table; all may use everything in LIGHT. Lengths: the arena's half width is 1, y = 0 is the platform's top.
 
 const LIGHT = `
-  uniform vec3 eye, sunDir, sunCol, skyCol, gndCol; uniform vec3 arena; uniform vec4 hot; uniform vec4 full; uniform float time, dark, high, strength, bare, nose, rail; // nose: how far inside the edge a billiard table's cushions end, rail: how wide they are with the wood
+  uniform vec3 eye, sunDir, sunCol, skyCol, gndCol; uniform vec3 arena; uniform vec4 hot; uniform vec4 full; uniform float time, dark, high, strength, bare, nose, rail, baulk; // baulk: where a snooker table has its line, as a share of the field's half length, 0 for another table; nose: how far inside the edge a billiard table's cushions end, rail: how wide they are with the wood
   uniform mat3 frame;
   uniform sampler2D noiseT, tileT;
   vec3 S(vec3 c) { return pow(c, vec3(2.2)); }

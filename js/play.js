@@ -662,7 +662,7 @@ export class GameScreen {
     if (tells) { small = tells.warn || now >= this.wordUntil ? tells.small || '' : ''; big = big || tells.big || ''; warn = !!tells.warn; }
     $('small').classList.toggle('warn', warn);
     text($('big'), big);
-    $('big').classList.toggle('word', big.length > 6);
+    $('big').classList.toggle('word', big.length > 6); $('big').classList.toggle('long', big.length > 24);
     const before = phase === COUNTDOWN && !this.paused;
     if (before && !small) small = `${about.name}: ${about.help}${page.you && about.controls.includes('throw') ? page.you : ''}`; // what it is about, for the last time
     text($('small'), small);

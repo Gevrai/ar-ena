@@ -1,6 +1,7 @@
 // Billiards: what only this minigame says, draws and steers. The marbles, the pockets and the cue are drawn for all.
 import { COLORS, wordCss } from '../skins.js';
 import { frame } from './billiard-frame.js';
+import { snooker } from './billiard-snooker.js';
 import { HEAD, EACH, SLOTS, THINGS, THING, LOOSE, PLAY, TURN } from '../game.js';
 
 const POTTED = 10, WHITE_IN = 11, AGAIN = 12, LATE = 13, CUE = 14, ALL = 12;
@@ -11,6 +12,7 @@ const BACK = 3, HIGH = 2; // without AR: where the phone counts as being, behind
 
 const some = slot => slot >= 0 && slot < SLOTS;
 const make = (tag, box, className, text) => { const e = document.createElement(tag); e.className = className; if (text !== undefined) e.textContent = text; box.append(e); return e; };
+const real = option => (option >= 2 ? snooker : frame); // the games for two sides
 const mayStrike = (g, slot) => g[HEAD + slot * EACH + 7] > 0;
 // The white marble's state is 0 in the core.
 const whiteOf = g => { for (let i = 0, s = THINGS + 1; i < g[THINGS]; i++, s += THING) if (g[s] === LOOSE && g[s + 1] === 0 && g[s + 3] > 0) return [g[s + 2], g[s + 4]]; return null; };
@@ -43,7 +45,7 @@ export const billiard = {
   },
 
   says(e, me, name, g) {
-    if (g[11]) return frame.says(e, me, name);
+    if (g[11]) return real(g[11]).says(e, me, name);
     const mine = e.slot === me;
     if (e.kind === LATE) this.first = mine ? 'Too late. ' : `${name(e.slot)} was too late. `; // said together with whose turn it is
     if (e.kind === AGAIN) this.again = true;
@@ -62,11 +64,11 @@ export const billiard = {
     leave(700, (k, mark) => mark(x, 0.02, z, 0.12 + 0.22 * k, own, 1 - k, 1, 0.75));
   },
 
-  picks: said => (said.g[11] ? frame.picks(said) : null),
+  picks: said => (said.g[11] ? real(said.g[11]).picks(said) : null),
 
   tells(said) {
     const { g, me, phase, names, still } = said;
-    if (g[11]) return frame.tells(said);
+    if (g[11]) return real(g[11]).tells(said);
     const turn = g[15], left = Math.ceil(g[12]);
     if (phase !== PLAY || !some(turn) || !mayStrike(g, turn)) return null;
     if (turn !== me) return { small: `${names[turn]} shoots` };
@@ -76,8 +78,8 @@ export const billiard = {
   // In place of the lives: a line for each player with the points, one's own first.
   board(box, said) {
     const { g, me, names, colors, scores, phase } = said;
-    if (g[11]) { frame.board(box, said); return; }
-    frame.shown = '';
+    if (g[11]) { const game = real(g[11]); game.board(box, said); (game === frame ? snooker : frame).shown = ''; return; }
+    frame.shown = snooker.shown = '';
     const turn = phase === PLAY ? g[15] : -1, left = Math.ceil(g[12]), rows = [];
     let rest = 0;
     for (let i = 0, s = THINGS + 1; i < g[THINGS]; i++, s += THING) if (g[s] === LOOSE && g[s + 1] > 0 && g[s + 3] > 0) rest++;
@@ -99,7 +101,7 @@ export const billiard = {
 
   // The power as a clock around the white marble, the line where the host wants it, and whose turn it is as a ring.
   marks(scene, mark) {
-    if (scene.told) frame.marks(scene, mark);
+    if (scene.told) real(this.option).marks(scene, mark);
     const { hand } = scene, cue = scene.things.find(t => t.kind === CUE), white = scene.things.find(t => t.kind === LOOSE && t.state === 0 && t.y > 0);
     if (cue && white) mark(white.x, 0.008, white.z, white.hx * 1.8, COLORS[scene.colors[cue.owner]] || WHITE, 1, 1, 0.72);
     if (!hand || !white) return;
