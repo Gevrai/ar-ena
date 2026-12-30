@@ -323,3 +323,8 @@ decided. Never delete an entry; write a new one that replaces it.
     proportions and corners and lies in the middle of that place as large as it fits, turned by 90° if it fits better so. "Round"
     and "Square" are the override: for this minigame only, the arena fills the whole place with such corners; "Own shape" takes
     that back. Everybody sees the same, as before.
+- Billiards, answers: full power is good as it is. Aiming by walking around the table is "actually fun haha bit tiring but thats the
+  point! the game is part of the world": so it stays, no shortcut for it in AR. 8-ball and snooker: yes; the points game stays for
+  evenings with 3, 4 or 5 players.
+- Fouls in 8-ball and snooker (orchestrator, open to change): simple at first. Pool: the other side places the white one anywhere.
+  Snooker: the other side gets the penalty points.
