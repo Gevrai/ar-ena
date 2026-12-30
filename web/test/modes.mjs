@@ -258,7 +258,7 @@ const together = async (a, b, name) => {
   await tab(a, 'game');
   await mode(a, 1, 'roomGames');
   await until('the minigame at the guest', async () => (await b.text('gameName')) === 'King of the hill' && /^Jump onto/.test(await b.text('gameHelp')));
-  await until('its hill at the guest', async () => (await things(b)).length === 12 && (await view(b))[10] === 1);
+  await until('its hill at the guest', async () => (await things(b)).length === 24 && (await view(b))[10] === 1);
   assert.equal(await a.shown('livesRow'), false);
   await a.eval(`document.querySelectorAll('#roomGames .modes')[1].firstChild.click()`);
   await until('the variant at the guest', async () => (await view(b))[11] === 1);
