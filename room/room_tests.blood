@@ -702,7 +702,7 @@ test "the places of the phones are in the game's state and are forgotten after t
     assert !t.hub.rooms[0].game.phones[slot].is_known()
 }
 
-test "the host adds walls and clutter; another minigame begins without them, unless they come with it" {
+test "the host adds walls and clutter; another minigame begins with its own, unless they come with it" {
     let (t, _) = full_table(3)
     say(mut t, 1, WISH, "{\"mode\":4,\"walls\":true}")
     let list = list_of(mut t, 2)
@@ -716,8 +716,12 @@ test "the host adds walls and clutter; another minigame begins without them, unl
     // Sumo would never end behind walls.
     say(mut t, 1, WISH, "{\"mode\":0,\"walls\":true,\"clutter\":true}")
     assert list_of(mut t, 2).mode == 0 && !list_of(mut t, 2).walls && !list_of(mut t, 2).clutter
+    // Tag begins with walls; off stays off, also when the option is chosen again.
     say(mut t, 1, WISH, "{\"mode\":4}")
-    assert !list_of(mut t, 2).walls && !list_of(mut t, 2).clutter
+    assert list_of(mut t, 2).walls && !list_of(mut t, 2).clutter
+    say(mut t, 1, WISH, "{\"walls\":false}")
+    say(mut t, 1, WISH, "{\"mode\":4,\"option\":0}")
+    assert !list_of(mut t, 2).walls
     // Ringer's line, which tag hasn't.
     say(mut t, 1, WISH, "{\"aim\":true}")
     assert !list_of(mut t, 2).aim

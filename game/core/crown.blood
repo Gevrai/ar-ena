@@ -8,6 +8,7 @@ fn crown() -> Mode {
     let m = plain(3)
     m.about = crown_about
     m.allows = WALLS | CLUTTER
+    m.preset = WALLS
     m.ball = crown_ball
     m.numbers = [
         // Seconds with the crown that win with two players; with n it is 4 / (n + 2) of that.

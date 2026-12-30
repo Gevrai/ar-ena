@@ -287,9 +287,19 @@ test "nonsense about nights and teams changes nothing and stops nothing" {
     assert night_of(t, 2).stage == "ready"
 }
 
+test "a night entry that says nothing about walls begins as its minigame does, a drawn one too" {
+    let (t, _) = full_table(3)
+    wish(mut t, "{\"night\":[{\"mode\":4},{\"mode\":2},{\"mode\":5,\"walls\":false}]}")
+    let n = night_of(t, 2)
+    assert n.list[0].walls && !n.list[1].walls && !n.list[2].walls
+    wish(mut t, "{\"night_end\":true}")
+    wish(mut t, "{\"night_random\":8}")
+    for e in night_of(t, 2).list { assert e.walls == (e.mode == 3 || e.mode == 4 || e.mode == 5) }
+}
+
 test "each minigame of a night has its own walls and clutter" {
     let (t, _) = full_table(3)
-    wish(mut t, "{\"night\":[{\"mode\":4,\"clutter\":true},{\"mode\":4,\"walls\":true},{\"mode\":0,\"walls\":true},{\"mode\":9,\"aim\":true}]}")
+    wish(mut t, "{\"night\":[{\"mode\":4,\"walls\":false,\"clutter\":true},{\"mode\":4,\"walls\":true},{\"mode\":0,\"walls\":true},{\"mode\":9,\"aim\":true}]}")
     let n = night_of(t, 2)
     assert n.list[0].clutter && !n.list[0].walls && n.list[1].walls && !n.list[1].clutter && !n.list[0].aim && n.list[3].aim
     wish(mut t, "{\"start\":true}")

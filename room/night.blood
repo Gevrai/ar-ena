@@ -79,7 +79,7 @@ priv fn draw_list(mut r: Room, n: u64) -> Vec<NightEntry> {
             }
         }
         let mode = left.pop() catch { std.NotFound {} => return out }
-        out.push(NightEntry { mode, option: 0, done: 0 })
+        out.push(NightEntry { mode, option: 0, walls: starts_walled(mode), done: 0 })
     }
     out
 }
@@ -91,7 +91,7 @@ priv fn redraw(mut r: Room, at: u64) {
     let unused: Vec<u32> = [m for m in kinds if (r.night.list.find_index { e => e.mode == m }) is .None]
     let from = if unused.is_empty() { kinds.clone() } else { unused }
     let k = pick(mut r, from.len())
-    r.night.list[at] = NightEntry { mode: from[k], option: 0, done: 0 }
+    r.night.list[at] = NightEntry { mode: from[k], option: 0, walls: starts_walled(from[k]), done: 0 }
 }
 
 /// The host's list, or nothing when a minigame in it doesn't exist or there are too few or too many.
@@ -102,7 +102,7 @@ priv fn listed(picks: Vec<Pick>) -> Vec<NightEntry> {
         let .Some(mode) = whole(.Some(p.mode), 0, 1000) else { return [] }
         let .Some(option) = whole(.Some(p.option), 0, 1000) else { return [] }
         if !exists(mode, option) { return [] }
-        out.push(NightEntry { mode, option, walls: p.walls, clutter: p.clutter, aim: p.aim, done: 0 })
+        out.push(NightEntry { mode, option, walls: p.walls ?? starts_walled(mode), clutter: p.clutter, aim: p.aim, done: 0 })
     }
     out
 }

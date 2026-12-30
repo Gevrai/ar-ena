@@ -161,7 +161,7 @@ What happens in several phases at once, or a round that never ends, is the usual
 | Something carried | its owner in `memo`, and `things.push(g.mark(i, state, progress))` in `show`. `state` is the look: 0 plain, 1 bomb, 2 crown, 3 "it", 4 zombie |
 | Things | `Thing` in `show`: `kind` is what the page draws; `solid` ones are walls and platforms with `bounce` |
 | Boards around, a dome | `m.walled`, `m.dome`; `m.ridge`: a roof instead, which falls to the middle of the two short sides from everywhere, `m.dome` high for each unit of half the length (its thing has state 1); `g.blocks[0].falls(x, z)` is its slope |
-| Walls and clutter that a host may add | `m.allows = WALLS \| CLUTTER` in the mode's file, nothing more: the page shows the switches, `core/extras.blood` does the rest. Only where a round also ends when nobody falls: score or time must end it. What lies on the ground stays out of the clutter with `g.beside_pieces(..)`; a bot's own score for a direction can take `g.in_the_way(..)` off, `chase`, `flee` and `go_to` do it by themselves |
+| Walls and clutter that a host may add | `m.allows = WALLS \| CLUTTER` in the mode's file, nothing more: the page shows the switches, `core/extras.blood` does the rest. `m.preset = WALLS` has them on until the host takes them away. Only where a round also ends when nobody falls: score or time must end it. What lies on the ground stays out of the clutter with `g.beside_pieces(..)`; a bot's own score for a direction can take `g.in_the_way(..)` off, `chase`, `flee` and `go_to` do it by themselves |
 | The dotted line of a throw only when the host wants it | `AIM` in `m.allows`; without it a mode that throws always shows the line |
 | A stick, but no ball of one's own | `m.controls = USES_STICK \| NO_BALL`: the joystick stays in `g.bodies[i].sx sz`, and bots' `intend` steers it too |
 | A button whose moment counts | `m.controls` with `USES_HIT`, never together with the dash: the page shows one button "Hit" in the dash's place, with its rest. `m.press_rest`: seconds until the next press. `g.since_press(i)`: steps since the press, 1 in its first step, 0 when it is ready again. `g.balls[i].rest` may be made shorter after a success; `g.balls[i].tired` (60 at most, counts down) is free, for example for "it touched so long ago". Tell a success as `STRIKE` with its strength: the page forecasts that event, all others of a mode come late over the network. Bots: `g.balls[i].rest = g.press_rest() - 1` in `play`, or button 1 in `intend`. Example: `goals_meets` |
@@ -316,7 +316,7 @@ What `docs/plan.md` leaves to the core:
 - **Saves** are version 8. Walls, clutter and the line are three bits in one of its bytes, the pieces follow at the end, 9 bytes each:
   without them a save is what it was.
 - **`gm_extras(h, bits: u32) -> u32`**, in the lobby: 1 walls, 2 clutter, 4 the dotted line, all at once; what the mode doesn't allow
-  stays off, and outside the lobby it gives 0. `extras` in `gm_about` names those allowed. `gm_mode` begins without any. The clutter (at most
+  stays off, and outside the lobby it gives 0. `extras` in `gm_about` names those allowed. `gm_mode` of another mode begins with its `preset` (also in `gm_about`), else without any. The clutter (at most
   12 pieces) is laid anew for every round, after the starting places; the lobby has one to look at. A piece is low enough to
   jump onto; the walls hold at every height.
 

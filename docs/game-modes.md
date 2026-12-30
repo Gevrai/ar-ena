@@ -10,7 +10,8 @@ Ideas and their state. Decisions go to `decisions.md`; a mode gets a plan of its
   all, an early end when nobody can catch up, draws are possible. Out is what leaves the arena, not what crosses the chalk line.
 
 ## Walls and clutter, options of a minigame
-The host's, both off at first, and each phone remembers them for every minigame. **Walls** around the outside: king of the hill, hot bomb,
+The host's, and each phone remembers them for every minigame. Both are off at first, but tag, zombies and crown begin with
+walls (falling and coming back there is odd). **Walls** around the outside: king of the hill, hot bomb,
 crown, tag, zombies. Not sumo, which ends by falling. **Clutter**, a few low solid pieces laid anew each round: hot bomb, crown, tag, zombies.
 Not king of the hill, whose hill moves and needs the room. One can jump onto a piece, never over a wall.
 

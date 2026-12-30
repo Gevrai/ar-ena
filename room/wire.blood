@@ -33,7 +33,8 @@ priv struct Hello {
 priv struct Pick {
     mode: f64
     option: f64 = 0.0
-    walls: bool = false
+    /// Left out: as the minigame begins.
+    walls: Option<bool> = .None
     clutter: bool = false
     aim: bool = false
 }
@@ -56,7 +57,7 @@ priv struct Wish {
     skip: Option<f64> = .None
     mode: Option<f64> = .None
     option: Option<f64> = .None
-    /// Walls around the arena, clutter on it, the line for aiming. Another minigame begins without, unless they come with it.
+    /// Walls around the arena, clutter on it, the line for aiming. Another minigame begins with its own, unless they come with it.
     walls: Option<bool> = .None
     clutter: Option<bool> = .None
     aim: Option<bool> = .None

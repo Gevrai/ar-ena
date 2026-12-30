@@ -115,6 +115,14 @@ priv fn exists(mode: u32, option: u32) -> bool {
     option < m.options
 }
 
+/// Has it walls until the host takes them away?
+priv fn starts_walled(mode: u32) -> bool {
+    match game.mode_of(mode) {
+        .Some(m) => m.preset & game.WALLS != 0
+        .None => false
+    }
+}
+
 /// Can so many play it?
 priv fn fits(mode: u32, balls: u32) -> bool {
     let .Some(m) = game.mode_of(mode) else { return false }
