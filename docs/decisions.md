@@ -312,3 +312,14 @@ decided. Never delete an entry; write a new one that replaces it.
   the power rises. Nine coloured marbles give 1 point, the black one 3. Who pots something goes on, three shots in a row at
   most. The white one in a pocket costs a point and comes back to its place. The dotted line is the option "Aim line", off at first.
 - Its own theme "Billiard table": green cloth, wooden rails, brass at the pockets; other minigames can use it too.
+
+## 2026-12-30 — After playing billiards: pockets, real pool, sizes (user)
+- "The pockets (holes) are not at the right place, they should be offset into the rim (look at an image)."
+- Variants beside today's game, which "is good at more than 2": the real game of pool (8-ball) and snooker, "nice with duo or teams".
+- **Sizes, for all games**: "the size setup is for setting up the play area, but minigames can (and should) have their own size based
+  on the game (for example pool is squared but sumo is round, UNLESS they are overriden when selected they should play to their own
+  dimmension". This changes "x and y stay as set over all minigames": they stay, but as the play area, not as every arena's shape.
+  - How (orchestrator, open to change): X and Y are the free place on the table, set once for all minigames. A minigame has its own
+    proportions and corners and lies in the middle of that place as large as it fits, turned by 90° if it fits better so. "Round"
+    and "Square" are the override: for this minigame only, the arena fills the whole place with such corners; "Own shape" takes
+    that back. Everybody sees the same, as before.
