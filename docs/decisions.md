@@ -331,3 +331,8 @@ decided. Never delete an entry; write a new one that replaces it.
 - 8-ball, after playing: solids and stripes are easy to tell apart, the break is strong enough, the proposed pocket "seems good".
   Wanted: "an option to not call/mark the pocket in the game options". On at first (official rules); off, no pocket is marked or
   called: every pot of one's own marbles counts, and the black one may go into any pocket (orchestrator).
+
+## 2026-12-30 — Published on GitHub Pages (user)
+- "deploy it on gh pages, as a pwa downloadable, so that i can play with friends today. i'll make ar-ena repo public". Before
+  that the whole history was searched for addresses, keys, private names and pictures: nothing found.
+- A release goes there by changing `.github/published` on `main`, not with every push (orchestrator).
