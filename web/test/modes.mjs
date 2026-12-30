@@ -780,9 +780,9 @@ if (BILLIARD) {
     const way = Math.atan2(to[1] - from[4], to[0] - from[2]);
     console.log(`     ${name}: cue ${(cue[11] / D).toFixed(1)}, struck ${(way / D).toFixed(1)} degrees`);
     // A picture can come late, after it has met a marble or a cushion that lay in the way: then its way says nothing.
-    const far = Math.hypot(to[0] - from[2], to[1] - from[4]), c = Math.cos(cue[11]), s = Math.sin(cue[11]), r = from[5], [, , , , wide, , , , long] = await view(p);
+    const far = Math.hypot(to[0] - from[2], to[1] - from[4]), c = Math.cos(cue[11]), s = Math.sin(cue[11]), r = from[5], [, , , , , wide, , long] = (await marks(p, 6))[0]; // the noses of the cushions
     const near = others.filter(t => { const x = t[2] - from[2], z = t[4] - from[4], on = x * c + z * s; return on > 0 && on < far + 3 * r && Math.abs(z * c - x * s) < 2.05 * r; });
-    const met = near.length > 0 || Math.abs(from[2] + c * far) > wide - 1.1 * r || Math.abs(from[4] + s * far) > (long || wide) - 1.1 * r;
+    const met = near.length > 0 || Math.abs(from[2] + c * far) > wide - 1.1 * r || Math.abs(from[4] + s * far) > long - 1.1 * r;
     if (met) console.log(`     ${name}: seen first after ${(far / r).toFixed(1)} radii, ${near.length} marbles in the way`);
     assert.ok(cue[8] === await p.eval('__gm.me') && (met || turnBy(way, cue[11]) < 2), `cue ${cue[11] / D}, way ${way / D}, seen after ${far / r} radii`);
     return { cue, from };

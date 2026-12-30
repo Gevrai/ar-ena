@@ -42,8 +42,9 @@ const CARRIES: f32 = 0.7
 
 /// Half a step: everybody moves, then contacts are resolved, a few rounds because pushing one ball away may push it
 /// into the next. The order turns around with every `turn`, so that no slot has an advantage. The first block is the
-/// ground. With a wall no fenced ball gets out of that shape. `reports` needs room for `MOST_REPORTS`; it isn't cleared.
-pub fn travel(mut bodies: Vec<Body>, blocks: Vec<Block>, rings: Vec<Ring>, wall: Option<Shape>, feel: Feel, turn: u32, mut reports: Vec<Report>) {
+/// ground. With a wall no fenced ball gets its centre out of that shape; where there are pockets, the wall is the line of the cushions'
+/// noses instead, for loose balls. `reports` needs room for `MOST_REPORTS`; it isn't cleared.
+pub fn travel(mut bodies: Vec<Body>, blocks: Vec<Block>, rings: Vec<Ring>, wall: Option<Shape>, pockets: Vec<Pocket>, feel: Feel, turn: u32, mut reports: Vec<Report>) {
     let n = bodies.len()
     for i in 0..n {
         let b = bodies[i]
@@ -52,7 +53,12 @@ pub fn travel(mut bodies: Vec<Body>, blocks: Vec<Block>, rings: Vec<Ring>, wall:
         b.climbs = b.flying && b.is_beside(blocks, feel.radius * b.size)
         if touching && blocks[0].dome > 0.0 { b.run_down(blocks[0], feel) }
         let high = b.y
+        let was_x = b.x
+        let was_z = b.z
         b.move_on(feel, touching, HALF_STEP)
+        if wall is .Some(field) && !pockets.is_empty() && b.fenced && b.loose && b.being is .Solid {
+            b.along_cushion(was_x, was_z, HALF_STEP, field, pockets, feel.radius * b.size, feel.wall_bounce)
+        }
         for k in 0..rings.len() {
             let ring = rings[k]
             // The whole ball, so that one on the rim doesn't count yet.
@@ -83,7 +89,11 @@ pub fn travel(mut bodies: Vec<Body>, blocks: Vec<Block>, rings: Vec<Ring>, wall:
                     reports.push(Report { what: .Rim, one: i, other: k, speed: -into, x: bodies[i].x, y: bodies[i].y, z: bodies[i].z })
                 }
             }
-            if wall is .Some(shape) && bodies[i].fenced { bodies[i].fence(shape, feel.wall_bounce) }
+            if wall is .Some(shape) && bodies[i].fenced {
+                if pockets.is_empty() || !bodies[i].loose { bodies[i].fence(shape, feel.wall_bounce) } else {
+                    bodies[i].leave_cushion(shape, pockets, feel.radius * bodies[i].size, feel.wall_bounce)
+                }
+            }
         }
     }
     for i in 0..n {

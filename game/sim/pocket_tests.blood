@@ -1,0 +1,147 @@
+namespace sim
+
+const EVEN: Feel = Feel {
+    radius: 0.06, accel: 0.0, drag: 0.0, brake: 1.0, air: 0.0, climb: 0.0, gravity: 8.0, bounce: 0.9, wall_bounce: 0.75, coast_weight: 1.0,
+    heavy_weight: 1.0, loose_bounce: 0.0, loose_drag: 0.0, exact: true,
+}
+
+fn six(field: Shape, mouth: f32) -> Vec<Pocket> {
+    let all: Vec<Pocket> = []
+    for sx in [1.0f32, -1.0] {
+        for sz in [1.0f32, 0.0, -1.0] {
+            all.push(field.pocket(sx, sz, mouth))
+        }
+    }
+    all
+}
+
+/// Rolls a ball until it is over a hole or lies still, slowing down as in Billiards: where it ends, and in which pocket.
+fn shot(field: Shape, pockets: Vec<Pocket>, radius: f32, x: f32, z: f32, vx: f32, vz: f32) -> (f32, f32, Option<u64>) needs { std.test.Asserts } {
+    let ground = Shape { hx: field.hx + 0.2, hz: field.hz + 0.2, corner: field.corner + 0.2 }
+    let bodies: Vec<Body> = [Body { being: .Solid, x, y: radius, z, vx, vz, loose: true, fenced: true, size: radius / EVEN.radius }]
+    let reports: Vec<Report> = []
+    for _ in 0u32..1500 {
+        for _ in 0u32..2 {
+            reports.clear()
+            travel(mut bodies, [Block { shape: ground }], [], .Some(field), pockets, EVEN, 0, mut reports)
+        }
+        let b = bodies[0]
+        b.settle()
+        if !(b.x.abs() < field.hx + radius * 3.0 && b.z.abs() < field.hz + radius * 3.0) { std.test.fail_msg("${b.x} ${b.z} is outside") }
+        for k in 0..pockets.len() {
+            if pockets[k].takes(b.x, b.z) { return (b.x, b.z, .Some(k)) }
+        }
+        if dent(field, pockets, radius, b.x, b.z) is .Some(d) && d.deep > 0.002 { std.test.fail_msg("${d.deep} deep in a cushion at ${b.x} ${b.z}") }
+        let speed = length(b.vx, b.vz)
+        let keep = if speed > 0.03 { (speed - 0.027) / speed } else { 0.0 }
+        b.vx *= keep
+        b.vz *= keep
+        if keep == 0.0 { return (b.x, b.z, .None) }
+        bodies[0] = b
+    }
+    std.test.fail_msg("it never lies still")
+    (0.0, 0.0, .None)
+}
+
+test "holes lie beyond the noses, in every corner and side of every table, and the mouths don't meet" {
+    for (long, corner) in [(2.0f32, 0.0f32), (1.0, 1.0), (1.0, 0.0), (2.0, 0.3), (1.5, 0.12), (3.0, 1.0), (1.05, 0.7), (1.3, 0.2)] {
+        let field = Shape { hx: 0.8, hz: 0.8 * long, corner: 0.8 * corner }
+        let all = six(field, 0.14)
+        for i in 0..all.len() {
+            let p = all[i]
+            assert !field.holds(p.x, p.z) && !p.takes(p.middle().0, p.middle().1)
+            // Both noses' ends are on the edge.
+            let (mx, mz) = p.middle()
+            for turn in [1.0f32, -1.0] {
+                let e = field.edge(mx - p.uz * p.mouth * turn, mz + p.ux * p.mouth * turn)
+                if (e.out - field.hx).abs() > 0.001 { std.test.fail_msg("an end is ${e.out - field.hx} beside the edge, $long $corner, pocket $i") }
+            }
+            for j in 0..i {
+                let (ox, oz) = all[j].middle()
+                assert length(ox - mx, oz - mz) > p.mouth + all[j].mouth
+            }
+        }
+    }
+}
+
+test "through the mouth it falls, beside it it comes back, off a jaw it rattles, and along the cushion it passes the side pocket" {
+    let field = Shape { hx: 0.8, hz: 1.6, corner: 0.0 }
+    let r: f32 = 0.06
+    let all = six(field, 0.13)
+    let side = all[1]
+    assert side.ux == 1.0 && side.x - side.hole > 0.8 && side.x - side.hole < 0.81
+    for speed in [1.8f32, 3.0, 11.9] {
+        assert shot(field, all, r, 0.0, 0.0, speed, 0.0).2 is .Some(k) && k == 1
+        // As far beside the middle as it just passes the nose's end.
+        assert shot(field, all, r, 0.0, side.mouth - r - 0.004, speed, 0.0).2 is .Some(k) && k == 1
+        // The whole cushion.
+        assert !(shot(field, all, r, 0.4, side.mouth + 0.03, speed.min(1.2), 0.0).2 is .Some(_))
+        // Into the corner, along the diagonal.
+        assert shot(field, all, r, 0.0, 0.8, speed, speed).2 is .Some(k) && k == 0
+        // Along the cushion past the side pocket, into the corner beyond.
+        assert shot(field, all, r, 0.8 - r - 0.001, -0.6, 0.0, speed + 1.2).2 is .Some(k) && k == 0
+        assert shot(field, all, r, 0.8 - r - 0.02, -0.6, 0.0, speed + 1.2).2 is .Some(k) && k == 0
+    }
+    // Soft, it lies still where it went past.
+    let (x, z, _) = shot(field, all, r, 0.8 - r, -0.3, 0.0, 1.1)
+    assert (x - 0.8 + r).abs() < 0.002 && z > 0.0 && z < 0.5
+    // On a nose's end: off it to the side.
+    let bodies: Vec<Body> = [Body { being: .Solid, x: 0.6, y: r, z: side.mouth - 0.03, vx: 2.0, vz: 0.0, loose: true, fenced: true, size: 1.0 }]
+    let reports: Vec<Report> = []
+    let turned = false
+    for _ in 0u32..60 {
+        travel(mut bodies, [Block { shape: disc(3.0) }], [], .Some(field), all, EVEN, 0, mut reports)
+        turned = turned || bodies[0].vz < -0.3
+    }
+    assert turned
+}
+
+test "at any speed, from anywhere, on any table and with any ball nothing gets out, and none is stuck in a mouth" {
+    let c = seeded(5)
+    let fell: u32 = 0
+    for (long, corner, radius, mouth) in [
+        (2.0f32, 0.0f32, 0.06f32, 0.13f32), (1.0, 1.0, 0.06, 0.13), (2.0, 0.3, 0.04, 0.08), (1.0, 0.0, 0.075, 0.13), (3.0, 1.0, 0.05, 0.12), (1.2, 0.15, 0.03, 0.09),
+    ] {
+        let field = Shape { hx: 0.8, hz: 0.8 * long, corner: 0.8 * corner }
+        let all = six(field, mouth)
+        for _ in 0u32..250 {
+            let x = (share(mut c) - 0.5) * 0.9
+            let z = (share(mut c) - 0.5) * 0.9 * long
+            let (s, k) = std.f32.sin_cos(share(mut c) * std.f32.TAU)
+            let speed = 2.0 + 9.9 * share(mut c)
+            let (ex, ez, hole) = shot(field, all, radius, x, z, s * speed, k * speed)
+            if hole is .Some(_) {
+                fell += 1
+                continue
+            }
+            // Wherever it lies it can be got out again, or into the hole.
+            assert dent(field, all, radius + 0.001, ex, ez) is .None || dent(field, all, radius - 0.001, ex, ez) is .None
+        }
+    }
+    assert fell > 200
+}
+
+test "the forecast of a straight way is what the ball does" {
+    let c = seeded(8)
+    let field = Shape { hx: 0.8, hz: 1.5, corner: 0.05 }
+    let r: f32 = 0.06
+    let all = six(field, 0.13)
+    for _ in 0u32..400 {
+        let x = (share(mut c) - 0.5) * 1.4
+        let z = (share(mut c) - 0.5) * 2.8
+        let (s, k) = std.f32.sin_cos(share(mut c) * std.f32.TAU)
+        let (way, hole) = rolls(field, all, r, x, z, s, k, 9.0)
+        assert way < 4.0
+        let b = Body { being: .Solid, x, y: r, z, vx: s * 5.0, vz: k * 5.0, loose: true, fenced: true, size: 1.0 }
+        // Until it no longer goes straight on, or is over the hole.
+        let went: f32 = 0.0
+        for _ in 0u32..200 {
+            let was = b
+            b.along_cushion(b.x, b.z, HALF_STEP, field, all, r, 0.75)
+            if b.vx != was.vx || b.vz != was.vz { break }
+            went = length(b.x - x, b.z - z)
+            if hole < all.len() && all[hole].takes(b.x, b.z) { break }
+        }
+        if (went - way).abs() > 5.0 * HALF_STEP + 0.002 || went > way + 0.05 { std.test.fail_msg("$went instead of $way, from $x $z towards $s $k, hole $hole") }
+    }
+}

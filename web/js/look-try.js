@@ -56,13 +56,20 @@ const things = t => {
   const mark = (look, owner, x, y, z, k) => list.push([KINDS.mark, look, x, y, z, k * 0.6, k * 0.4, k * 0.6, owner, 0.5 + 0.5 * Math.sin(t), k * 0.6]);
   if (what === 'rings') { list.push([KINDS.ring, 1, 0, 0.83, 0, 0.37, 0.03, 0.37, -1, 0, 0.37]); for (const a of [-1.571, 0.524, 2.618]) list.push([KINDS.post, 0, Math.cos(a) * 0.34, 0.4, Math.sin(a) * 0.34, 0.026, 0.4, 0.026, -1, 0, 0.026]); line(); ball(1, 0.4, 0.3 + Math.abs(Math.sin(t * 2)), 0.5, 2); }
   if (what === 'boules') { list.push([KINDS.wall, 1, 0, 0.003, 0.4 * long, wide, 0.003, 0.012, -1, 0, 0]); boards(); list.push([KINDS.loose, 0, 0.1, r * 0.6, -0.5 * long, r * 0.6, r * 0.6, r * 0.6, -1, 0, r * 0.6, 0]); for (let i = 0; i < 9; i++) { const u = Math.min(1, t / 3 + i * 0.1); ball(i + 1, Math.sin(i * 2.4) * 0.6, r, long * (0.8 - u * (0.7 + 0.09 * i)), i % 3); } }
-  // A table as the minigame has it: pockets at the corners and halfway, the set of balls, one of them on its way down (deep), a cue.
+  // A table as the minigame has it (sim/pocket.blood, core/billiard.blood): pockets in the rail, the set of balls, two of them on their
+  // way down (deep), a cue.
   if (what === 'billiard') {
-    const R = r * 1.5, PAINT = [16, ...(args.has('players') ? [7, 2, 6, 4, 1, 0, 8, 5, 11] : [18, 19, 20, 21, 22, 23, 24, 25, 26]), 17].map(v => 1 + v + 32 * (v === 16 || v === 17 ? 7 : 3)), set = (n, x, y, z) => list.push([KINDS.loose, 0, x, y, z, r, r, r, -1, PAINT[n], r, 20 + n]), aim = +(args.get('cue') || 100) * Math.PI / 180, c = g[9] * 0.29, white = [0.1, -0.55 * long], back = r * 1.5 + 0.1 * (1 + Math.sin(t * 3));
-    for (const s of [-1, 1]) { for (const e of [-1, 0, 1]) { const x = s * (wide - (e ? c : 0)), z = e * (long - c); list.push([KINDS.pocket, 0, x, 0, z, R, 0, R, -1, 0, R, Math.atan2(-z, -x)]); } }
-    boards(); set(0, white[0], r, white[1]);
-    for (let n = 1; n <= 10; n++) { const a = n * 2.4, k = 0.2 + 0.055 * n; set(n, Math.sin(a) * k * wide, r, (0.2 + Math.cos(a) * k * 0.75) * long); }
-    if (args.has('deep')) list.push([KINDS.loose, 0, wide - 0.03, r - args.get('deep'), 0.02, r, r, r, -1, PAINT[3], r, 40], [KINDS.loose, 0, -(wide - c), r - args.get('deep') * 0.6, long - c, r, r, r, 4, 0, r, 41]);
+    const m = Math.min(r * 2.4, wide * 0.22), rail = m * 1.85, by = rail - Math.min(0.092, rail * 0.35), hx = wide - by, hz = long - by, c = Math.max(0, g[9] - by), hole = m * 0.814, q = Math.SQRT1_2;
+    const PAINT = [16, ...(args.has('players') ? [7, 2, 6, 4, 1, 0, 8, 5, 11] : [18, 19, 20, 21, 22, 23, 24, 25, 26]), 17].map(v => 1 + v + 32 * (v === 16 || v === 17 ? 7 : 3)), set = (n, x, y, z) => list.push([KINDS.loose, 0, x, y, z, r, r, r, -1, PAINT[n], r, 20 + n]), aim = +(args.get('cue') || 100) * Math.PI / 180, white = [0.1, -0.55 * hz], back = r * 1.5 + 0.1 * (1 + Math.sin(t * 3));
+    for (const s of [-1, 1]) for (const e of [-1, 0, 1]) {
+      const k = e ? Math.max(0, 1 - c * q / m) : 0, half = m * (1.1 - 0.1 * k), iz = hz - c, over = e ? half : Math.max(0, half - iz), arc = Math.sqrt(Math.max(0, c * c - over * over)), line = !e || half <= c * q ? arc : c / q - half;
+      const flat = Math.max(0, c - line) + 0.025 * m, deep = flat + (0.465 * m - flat) * k + hole, far = (line + deep) * (e ? q : 1), x = s * (hx - c + far), z = e * (iz + far);
+      list.push([KINDS.pocket, 0, x, 0, z, hole + deep, 0, half, -1, 0, hole, Math.atan2(-e, -s)]);
+      if (args.has('deep') && s === 1 && e < 1) list.push([KINDS.loose, 0, x - 0.02, r - args.get('deep') * (e ? 0.6 : 1), z, r, r, r, -1, PAINT[e ? 3 : 6], r, 40 + e]);
+    }
+    list.push([KINDS.boards, 1, 0, r * 0.75, 0, hx, r * 0.75, hz, -1, rail, c]);
+    set(0, white[0], r, white[1]);
+    for (let n = 1; n <= 10; n++) { const a = n * 2.4, k = 0.2 + 0.055 * n; set(n, Math.sin(a) * k * hx, r, (0.2 + Math.cos(a) * k * 0.75) * hz); }
     list.push([KINDS.cue, 0, white[0] - Math.cos(aim) * back, r, white[1] - Math.sin(aim) * back, r * 13, r * 0.22, r * 0.22, 1, 0, 0, aim]);
   }
   if (what === 'goals') { // the floor is a roof

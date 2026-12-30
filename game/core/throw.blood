@@ -333,7 +333,7 @@ pub fn Game.hand_of(g: Game, slot: u32, spot: [f32], mut out: [f32]) -> u32 {
         let was = bodies[0]
         for _ in 0u32..2 {
             reports.clear()
-            sim.travel(mut bodies, g.blocks, g.rings, .None, feel, 0, mut reports)
+            sim.travel(mut bodies, g.blocks, g.rings, .None, g.pockets, feel, 0, mut reports)
         }
         let now = bodies[0]
         now.settle()

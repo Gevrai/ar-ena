@@ -21,7 +21,7 @@ pub const PADDLE: u32 = 10
 pub const PIECE: u32 = 11
 /// Slim and upright, from the ground to what it holds.
 pub const POST: u32 = 12
-/// A hole in the floor: the box is as wide as its opening. It gets the height of the boards, if there are any.
+/// A pocket in the rail (87), as high as that: see `pocket`.
 pub const POCKET: u32 = 13
 /// Its tip at the middle of the box, from there against z for the whole length; the butt is as high above the tip as the half
 /// height. The page works that out (`lean` and `raise` in look.js). Offsets are for a radius of 0.02.
@@ -47,6 +47,8 @@ pub const SLATE: u32 = 83
 pub const PIECE_ROUND: u32 = 84
 pub const PIECE_LONG: u32 = 85
 pub const PIECE_CRATE: u32 = 86
+/// Boards of state 1: the rail of a billiard table, from the box outwards. Offsets are for a width of 0.25.
+pub const RAIL: u32 = 87
 
 pub fn plain(t: Theme, kind: u32, mut m: shape.Mesh) {
     match kind {
@@ -56,7 +58,8 @@ pub fn plain(t: Theme, kind: u32, mut m: shape.Mesh) {
         COIN => coin(mut m)
         RING => hoop(mut m)
         POST => post(mut m)
-        POCKET => pocket(mut m, shape.color(0xa8864c), shape.color(0x3a2a20), if t.bare { 0.0 } else { (t.high * 0.6).min(0.1) })
+        POCKET => pocket(plain_rail(t), mut m)
+        RAIL => rail(plain_rail(t), mut m)
         CUE => cue(mut m, shape.GLOSS, shape.color(0xd9b27c), shape.color(0x4a2a1c))
         GOAL => goal(t, mut m)
         PADDLE => paddle(mut m)
@@ -168,19 +171,95 @@ fn post(mut m: shape.Mesh) {
     m.sweep(edge, [shape.high_step(0.025, 0.0, -1.0), shape.high_step(0.025, 0.012, -1.0), shape.high_step(0.0, 0.02, -1.0)], false)
 }
 
-/// A black shaft with a ring around it, flat on the floor, and beyond the arena's edge a cup that closes the gap in the boards and
-/// goes down `low` below the floor.
-fn pocket(mut m: shape.Mesh, ring: shape.Color, cup: shape.Color, low: f32) {
+/// What a rail and its pockets are made of: colour, material and extra number.
+@derive(Copy)
+struct Rail {
+    cloth: (shape.Color, u32)
+    wood: (shape.Color, u32)
+    /// Extra numbers of the wood's side and of its top.
+    side: f32 = 0.0
+    top: f32 = 0.0
+    metal: shape.Color
+    /// How far it goes down below the floor.
+    low: f32
+}
+
+fn plain_rail(t: Theme) -> Rail {
+    Rail {
+        cloth: (t.main.mix(shape.color(0), 0.12), shape.MATT), wood: (t.trim.mix(t.main, 0.35), shape.GLOSS), metal: shape.color(0xa8864c),
+        low: if t.bare { 0.0 } else { (t.high * 0.6).min(0.1) },
+    }
+}
+
+/// The share of a rail's width that is cushion, and the width for which its offsets are; the page scales them.
+const CUSHION: f32 = 0.34
+const RAIL_WIDE: f32 = 0.25
+
+/// The rail of a billiard table around the field, whose edge is the cushion's nose. The gaps at the pockets are cut by the shader.
+fn rail(r: Rail, mut m: shape.Mesh) {
     let edge = m.edge()
+    let back = RAIL_WIDE * CUSHION
+    m.ink(r.wood.0, r.wood.1, r.side)
+    m.sweep(edge, [shape.high_step(RAIL_WIDE, -r.low, -1.0), shape.high_step(RAIL_WIDE, -0.012, 1.0), shape.high_step(RAIL_WIDE - 0.01, 0.0, 1.0)], false)
+    m.extra = r.top
+    m.sweep(edge, [shape.high_step(RAIL_WIDE - 0.01, 0.0, 1.0), shape.high_step(back, 0.0, 1.0)], false)
+    m.ink(r.cloth.0, r.cloth.1, 0.0)
+    m.sweep(edge, [shape.high_step(back, 0.0, 1.0), shape.high_step(back - 0.005, -0.003, 1.0), shape.high_step(0.012, -0.007, 1.0), shape.high_step(0.0, -0.016, 1.0), shape.high_step(0.0, -0.024, 1.0)], false)
+    // Below the nose it goes back into its own shadow.
+    m.color = r.cloth.0.mix(shape.color(0), 0.2)
+    m.sweep(edge, [shape.high_step(0.0, -0.024, 1.0), shape.high_step(0.008, 0.0, -1.0)], false)
+}
+
+/// Around the hole's middle, x into the field: a black shaft, the cushions' slanted ends from the noses to the hole's sides, and behind
+/// it leather with a metal edge. The box: half its height, the hole's radius as its corner, half the mouth as its z, and from the
+/// line between the noses to the hole's farther side as its x.
+fn pocket(r: Rail, mut m: shape.Mesh) {
+    let bend = m.pick(10, 16, 24)
+    let around: Vec<shape.Station> = []
+    for i in 0..=bend * 2 {
+        let (s, c) = std.f32.sin_cos((0.25 + i.to_f32() / (bend * 2).to_f32()) * std.f32.TAU)
+        around.push(shape.Station { fx: 0.0, fz: 0.0, ux: c, uz: s })
+    }
     m.ink(shape.color(0x57473a), shape.POCKET, 0.0)
-    m.cap(edge, shape.high_step(0.001, 0.004, -1.0))
-    m.ink(ring, shape.POCKET, 0.6)
-    m.sweep(edge, [shape.high_step(0.024, 0.0005, -1.0), shape.high_step(0.017, 0.007, -1.0), shape.high_step(0.006, 0.008, -1.0), shape.high_step(0.0, 0.004, -1.0)], false)
-    m.ink(cup, shape.POCKET, 1.0)
-    m.sweep(edge, [shape.high_step(0.024, -low, -1.0), shape.high_step(0.026, -0.006, 1.0)], false)
-    m.sweep(edge, [shape.high_step(0.0, -0.006, 1.0), shape.high_step(0.0, 0.0, -1.0)], false)
-    m.color = ring
-    m.sweep(edge, [shape.high_step(0.026, -0.006, 1.0), shape.high_step(0.02, 0.004, 1.0), shape.high_step(0.006, 0.004, 1.0), shape.high_step(0.0, -0.006, 1.0)], false)
+    m.cap(around, shape.high_step(0.001, 0.004, -1.0))
+    let behind = around.clone()
+    behind.truncate(bend.to_u64() + 1)
+    m.ink(shape.color(0x3a2a20), shape.POCKET, 1.0)
+    m.sweep(behind, [shape.high_step(0.0, -0.004, 1.0), shape.high_step(0.0, 0.0, -1.0)], false)
+    m.color = r.metal
+    m.sweep(behind, [
+        shape.high_step(0.026, -0.006, 1.0), shape.high_step(0.024, 0.005, 1.0), shape.high_step(0.007, 0.006, 1.0), shape.high_step(0.0, -0.004, 1.0),
+    ], false)
+    for turn in [1.0f32, -1.0] {
+        // From the hole's side (0) to the nose (1), as high as the cushion is there.
+        m.ink(r.metal, shape.POCKET, 1.0)
+        jaw(mut m, turn, (0.0, 0.004), (0.22, 0.002), 1.0)
+        m.ink(r.cloth.0, r.cloth.1, 0.0)
+        jaw(mut m, turn, (0.22, 0.0), (0.9, -0.005), 0.0)
+        jaw(mut m, turn, (0.9, -0.005), (1.0, -0.015), 0.0)
+    }
+}
+
+/// A place on a jaw: a share of the way from the hole's side to the nose, how far beside it in the rail, how high.
+fn on_jaw(turn: f32, k: f32, out: f32, y: f32, share: f32) -> shape.Spot {
+    shape.Spot { fx: k, fz: k * turn, uz: turn, off: shape.at(0.0, y, out * turn), share }
+}
+
+/// A piece of a cushion's end: its face towards the opening, and a narrow strip on top that hides where the rail is cut.
+fn jaw(mut m: shape.Mesh, turn: f32, a: (f32, f32), b: (f32, f32), wide: f32) {
+    let face = shape.at(0.12, 0.0, -turn)
+    let up = shape.at(0.0, 1.0, 0.0)
+    let out = 0.012 + 0.014 * wide
+    let low = m.spot(on_jaw(turn, a.0, 0.0, 0.0, -1.0), face)
+    let low2 = m.spot(on_jaw(turn, b.0, 0.0, 0.0, -1.0), face)
+    let high = m.spot(on_jaw(turn, a.0, 0.0, a.1, 1.0), face)
+    let high2 = m.spot(on_jaw(turn, b.0, 0.0, b.1, 1.0), face)
+    if turn > 0.0 { m.face4(low, high, high2, low2) } else { m.face4(low, low2, high2, high) }
+    let p = m.spot(on_jaw(turn, a.0, 0.0, a.1 + 0.001, 1.0), up)
+    let p2 = m.spot(on_jaw(turn, b.0, 0.0, b.1 + 0.001, 1.0), up)
+    let q = m.spot(on_jaw(turn, a.0, out, a.1 + 0.001, 1.0), up)
+    let q2 = m.spot(on_jaw(turn, b.0, out, b.1 + 0.001, 1.0), up)
+    if turn > 0.0 { m.face4(p, q, q2, p2) } else { m.face4(p, p2, q2, q) }
 }
 
 /// A place along a cue: the share of its length, a distance from there, its radius.

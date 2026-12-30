@@ -144,6 +144,10 @@ fn billiard_rack(mut m: shape.Mesh) {
     m.tube(out, y, y, m.pick(4, 6, 8))
 }
 
+fn billiard_rail() -> Rail {
+    Rail { cloth: (BILLIARD_GREEN, BILLIARD_CLOTH), wood: (BILLIARD_WALNUT, BILLIARD_WOOD), side: 0.5, top: 1.0, metal: BILLIARD_BRASS, low: 0.05 }
+}
+
 fn billiard_thing(kind: u32, mut m: shape.Mesh) -> bool {
     match kind {
         BOARDS => {
@@ -159,7 +163,11 @@ fn billiard_thing(kind: u32, mut m: shape.Mesh) -> bool {
             true
         }
         POCKET => {
-            pocket(mut m, BILLIARD_BRASS, shape.color(0x46301f), 0.11)
+            pocket(billiard_rail(), mut m)
+            true
+        }
+        RAIL => {
+            rail(billiard_rail(), mut m)
             true
         }
         CUE => {
@@ -206,12 +214,12 @@ vec3 cloth(vec3 k, vec2 q) {
   return k * (.86 + .2 * t.b + .14 * (u.g - .5) + .16 * (tile(q * 2.9).a - .5));
 }
 vec4 paint(vec2 p) {
-  float in_ = -edge(p), aa = max(fwidth(p.x), fwidth(p.y)); vec4 big = tile(p * .23 + .4), mid = tile(p * .9 + .2);
+  float in_ = -edge(p) - nose, aa = max(fwidth(p.x), fwidth(p.y)); vec4 big = tile(p * .23 + .4), mid = tile(p * .9 + .2);
   vec3 k = cloth(S(.30, .45, .36), p);
   // the weave, where there are dots enough for it
   vec2 w = sin(p * 6.2832 / .017); k *= 1. + .055 * w.x * w.y * (1. - smoothstep(.2, .45, aa / .017));
   // worn: paler and greyer in some places, where balls run and at the spots
-  float half_ = arena.y * .5, spot = min(length(p), min(length(p - vec2(0., half_)), length(p + vec2(0., half_))));
+  float half_ = (arena.y - nose) * .5, spot = min(length(p), min(length(p - vec2(0., half_)), length(p + vec2(0., half_))));
   float worn = smoothstep(.5, .72, big.b * .7 + mid.b * .3) * .5 + .3 * exp(-spot * 9.) + .22 * exp(-in_ * 16.) * mid.b;
   k = mix(k, S(.45, .54, .465), min(worn, .7) * .55);
   // short pale strokes that cues and balls left
@@ -233,6 +241,12 @@ vec3 surface(int m, vec3 N, vec3 v) {
     vec4 t = tile(w); vec3 k = c * (.62 + .5 * t.r + .3 * (t.g - .5) + .1 * t.b);
     if (e > .8) { // a diamond at even steps of every quarter, but not at the corner
       float n = max(1., floor(way.y / .5 + .5)), step_ = way.y / n, u = (fract(way.x / step_ + .5) - .5) * step_; vec2 bend = abs(p.xz) - arena.xy + arena.z;
+      vec2 F = arena.xy - nose; bool side = bend.x > bend.y;
+      if (nose > 0.) { // four steps from pocket to pocket
+        float st = side ? F.y * .25 : F.x * .5, al = side ? p.z : p.x, w1 = abs((fract(al / st + .5) - .5) * st) / .014 + abs(out_ + nose - rail * .67) / .026, f1 = fwidth(w1);
+        if ((side ? F.y : F.x) - abs(al) > st * .5) k = mix(k, S(.84, .82, .74) * (.85 + .3 * t.b), 1. - smoothstep(1. - f1, 1. + f1, w1));
+        return lit(k, N, s, mix(a, 1., .5)) + (window(reflect(-v, N)) * .1 + fres(N, v) * .08) * sunCol * s;
+      }
       float d = abs(u) / .026 + abs(out_ - .059) / .013, f = fwidth(d);
       if (min(bend.x, bend.y) < 0. || arena.z > .3) k = mix(k, S(.84, .82, .74) * (.85 + .3 * t.b), 1. - smoothstep(1. - f, 1. + f, d));
     }

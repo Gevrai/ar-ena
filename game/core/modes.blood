@@ -51,6 +51,11 @@ pub struct Mode {
     pub enough: fn(Game) -> bool
     /// Boards around the platform that no ball gets over.
     pub walled: bool
+    /// With `walled`: how wide the rail is from the cushion's nose outwards, where there is more than boards on the edge. The balls then
+    /// have less room than the platform (`Game.field`). 0: boards.
+    pub rail: fn(Game) -> f32
+    /// The pockets in that rail, at most `MOST_POCKETS` (`sim.Shape.pocket`). What falls into one is up to `play`.
+    pub pockets: fn(Game, mut Vec<sim.Pocket>) -> ()
     /// What the host may add, `WALLS | CLUTTER | AIM` (`core/extras.blood`).
     pub allows: u32
     /// Which of those are on until the host takes them away. Walls only: nothing else is laid out for it.
@@ -133,7 +138,8 @@ pub struct Thing {
 }
 
 /// Kinds of things. A raised place; a loose ball; a ring in the air; something that a player's ball carries or is; the
-/// line nobody may cross to throw; the boards around the platform; the platform's dome (state 1: a roof); a
+/// line nobody may cross to throw; the boards around the platform (state 1: a rail so wide
+/// as `progress` says, from the edge of `shape` outwards); the platform's dome (state 1: a roof); a
 /// wall; a goal; a paddle.
 pub const HILL: u32 = 1
 pub const BALL_THING: u32 = 2
@@ -149,10 +155,17 @@ pub const PADDLE: u32 = 10
 pub const PIECE: u32 = 11
 /// A slim post that holds something up, striped so that the eye can count its height.
 pub const POST: u32 = 12
-/// A hole in the floor: `shape` a disc, 0 high, `turn` the direction to the arena's middle.
+/// A pocket in the rail, around its hole's middle, 0 high: `shape.corner` the hole's radius, `shape.hz` half its mouth, `shape.hx` how
+/// far its farther side is from the line between the noses, `turn` the direction into the field. `pocket_thing` makes one.
 pub const POCKET: u32 = 13
 /// A cue: `x`, `z` its tip, `shape.hx` half its length, `turn` the direction from the tip to the ball; its owner strikes next.
 pub const CUE: u32 = 14
+
+/// How a pocket is told to the page.
+fn pocket_thing(p: sim.Pocket) -> Thing {
+    let shape = sim.Shape { hx: p.hole + p.deep, hz: p.mouth, corner: p.hole }
+    Thing { kind: POCKET, state: 0, shape, x: p.x, z: p.z, high: 0.0, turn: std.f32.atan2(-p.uz, -p.ux), solid: false }
+}
 
 /// Controls.
 pub const USES_STICK: u32 = 1
@@ -172,6 +185,7 @@ pub const MOST_SHOWN: u64 = MOST_THINGS + MOST_LOOSE
 pub const MEMO: u64 = 33
 pub const MODE_NUMBERS: u64 = 8
 const MOST_MODES: u32 = 32
+pub const MOST_POCKETS: u64 = 8
 
 const UNUSED: Tunable = Tunable { start: 0.0, least: 0.0, most: 0.0 }
 
@@ -192,6 +206,8 @@ fn plain(id: u32) -> Mode {
         extra: 0,
         enough: never,
         walled: false,
+        rail: no_time,
+        pockets: no_pockets,
         allows: 0,
         preset: 0,
         dome: 0.0,
@@ -252,6 +268,8 @@ fn no_loss(mut _g: Game, _i: u64) {}
 fn nobody_yet(_g: Game) -> Option<u32> { .None }
 
 fn no_time(_g: Game) -> f32 { 0.0 }
+
+fn no_pockets(_g: Game, mut _pockets: Vec<sim.Pocket>) {}
 
 fn no_things(_g: Game, mut _things: Vec<Thing>) {}
 

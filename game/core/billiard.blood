@@ -11,6 +11,8 @@ fn billiard() -> Mode {
     m.controls = USES_THROW
     m.ball = billiard_ball
     m.walled = true
+    m.rail = billiard_rail
+    m.pockets = billiard_pockets
     m.throw = billiard_throw
     m.strike = billiard_strike
     m.aims = billiard_aims
@@ -21,7 +23,7 @@ fn billiard() -> Mode {
     m.numbers[BILLIARD_FAST] = Tunable { start: 9.0, least: 3.0, most: 11.5 }
     m.numbers[BILLIARD_ROUGH] = Tunable { start: 1.6, least: 0.5, most: 10.0 }
     m.numbers[BILLIARD_CUSHION] = Tunable { start: 0.75, least: 0.1, most: 0.95 }
-    m.numbers[BILLIARD_POCKET] = Tunable { start: 1.5, least: 1.2, most: 3.0 }
+    m.numbers[BILLIARD_POCKET] = Tunable { start: 2.4, least: 1.6, most: 3.5 }
     m.numbers[BILLIARD_TURNS] = Tunable { start: 36.0, least: 6.0, most: 200.0 }
     m.numbers[BILLIARD_ROW] = Tunable { start: 3.0, least: 1.0, most: 99.0 }
     m.memo = 12
@@ -47,7 +49,7 @@ const BILLIARD_FAST: u64 = 2
 const BILLIARD_ROUGH: u64 = 3
 /// Share of the speed that comes back from a cushion.
 const BILLIARD_CUSHION: u64 = 4
-/// A pocket's radius in radii of a marble, on tables up to the usual size.
+/// Half a corner pocket's mouth, between the noses, in radii of a marble, on tables up to the usual size.
 const BILLIARD_POCKET: u64 = 5
 /// So many turns in all, shared out evenly; shooting again isn't one.
 const BILLIARD_TURNS: u64 = 6
@@ -105,11 +107,12 @@ const BILLIARD_PAUSE: u32 = 30
 fn billiard_about() -> About {
     About {
         key: "billiard", name: "Billiards", help: "Pot the marbles with the white one: 1 point each, the black one 3. Pot one to shoot again.",
-        long: 2.0, corner: 0.1, theme: "billiard",
+        long: 1.8, corner: 0.1, theme: "billiard",
     }
 }
 
-fn billiard_ball(_players: u32) -> f32 { 0.5 }
+/// So the field between the cushions is as many marbles wide as a table of this size without a rail was.
+fn billiard_ball(_players: u32) -> f32 { 0.42 }
 
 fn billiard_paint(l: Loose) -> u32 {
     if l.state == BILLIARD_WHITE { return 1 + 16 + 32 * BILLIARD_PEARL }
@@ -156,20 +159,25 @@ fn billiard_trusts(memo: [u32]) -> bool {
 
 // The table.
 
-/// Larger on a large table, where every way is longer.
-fn billiard_hole(g: Game) -> f32 {
+/// Half a corner pocket's mouth. Larger on a large table, where every way is longer.
+fn billiard_mouth(g: Game) -> f32 {
     let larger = std.f32.sqrt(billiard_reach(g).max(1.0)).min(1.6)
-    (g.own(BILLIARD_POCKET) * larger * g.radius()).min(g.wide * 0.3)
+    (g.own(BILLIARD_POCKET) * larger * g.radius()).min(g.wide * 0.22)
 }
 
-/// The middle of pocket `k`, 0 to 5: the four corners, wherever the edge's bend has its middle, then the long sides.
-fn billiard_pocket(g: Game, k: u32) -> (f32, f32) {
-    let line = g.platform().inset(billiard_hole(g))
-    let sx: f32 = if k % 2 == 0 { 1.0 } else { -1.0 }
-    if k >= 4 { return (line.hx * sx, 0.0) }
-    let sz: f32 = if k < 2 { 1.0 } else { -1.0 }
-    let in_by = line.corner * (1.0 - std.f32.sqrt(0.5))
-    ((line.hx - in_by) * sx, (line.hz - in_by) * sz)
+/// From the noses outwards, in halves of a corner's mouth: the holes and some wood behind them.
+const BILLIARD_RAIL: f32 = 1.85
+
+fn billiard_rail(g: Game) -> f32 { billiard_mouth(g) * BILLIARD_RAIL }
+
+/// The four corners, then the middle of the long sides.
+fn billiard_pockets(g: Game, mut pockets: Vec<sim.Pocket>) {
+    let field = g.field()
+    for k in 0u32..6 {
+        let sx: f32 = if k % 2 == 0 { 1.0 } else { -1.0 }
+        let sz: f32 = if k >= 4 { 0.0 } else if k < 2 { 1.0 } else { -1.0 }
+        pockets.push(field.pocket(sx, sz, billiard_mouth(g)))
+    }
 }
 
 /// Marble `n` of the triangle, 0 its tip: how many rows behind it, and how far to the side in marbles.
@@ -186,12 +194,13 @@ fn billiard_row(n: u32) -> (f32, f32) {
 /// Where the triangle's tip is: well away from the white marble, but so that the whole triangle is inside.
 fn billiard_tip(g: Game) -> f32 {
     let r = g.radius()
-    let free = g.platform().inset(r * 1.5)
-    let tip = -(g.long * 0.35)
+    let free = g.field().inset(r * 1.5)
+    let long = g.field().hz
+    let tip = -(long * 0.35)
     let back = r * BILLIARD_APART * 3.0 * 0.866
     for _ in 0u32..40 {
         if free.holds(r * BILLIARD_APART * 1.5, tip - back) { break }
-        tip += g.long * 0.02
+        tip += long * 0.02
     }
     tip
 }
@@ -221,7 +230,7 @@ fn billiard_put(mut g: Game) {
 
 /// The white marble to its place, or to the nearest one that is free.
 fn billiard_white_back(mut g: Game) {
-    let home = g.long * 0.5
+    let home = g.field().hz * 0.5
     let r = g.radius()
     let x: f32 = 0.0
     let z = home
@@ -238,11 +247,7 @@ fn billiard_white_back(mut g: Game) {
 
 fn billiard_is_free(g: Game, x: f32, z: f32) -> bool {
     let r = g.radius()
-    if !g.platform().inset(r * 1.2).holds(x, z) { return false }
-    for k in 0u32..6 {
-        let (px, pz) = billiard_pocket(g, k)
-        if sim.length(px - x, pz - z) < billiard_hole(g) + r * 0.5 { return false }
-    }
+    if !g.field().inset(r * 1.2).holds(x, z) { return false }
     for k in 0..g.loose.len() {
         let o = g.bodies[SLOTS + k]
         if !g.loose[k].sunk && sim.length(o.x - x, o.z - z) < r * 2.05 { return false }
@@ -344,21 +349,10 @@ fn billiard_strike(mut g: Game, i: u64, power: f32) -> bool {
 fn billiard_way(g: Game, white: u64, ux: f32, uz: f32) -> f32 {
     let r = g.radius()
     let o = g.bodies[SLOTS + white]
-    let walls = g.walls()
-    // The walls bend nowhere inwards, so there is one place where it gets out.
-    let way = 2.0 * (g.wide + g.long)
-    let step = way
-    for _ in 0u32..18 {
-        step *= 0.5
-        if !walls.holds(o.x + ux * way, o.z + uz * way) { way -= step } else { way += step }
-    }
+    let (way, _) = sim.rolls(g.field(), g.pockets, r, o.x, o.z, ux, uz, 2.0 * (g.wide + g.long))
     for k in 0..g.loose.len() {
         if k == white || g.loose[k].sunk { continue }
         way = way.min(billiard_meets(o, g.bodies[SLOTS + k].x, g.bodies[SLOTS + k].z, ux, uz, r * 2.0))
-    }
-    for k in 0u32..6 {
-        let (x, z) = billiard_pocket(g, k)
-        way = way.min(billiard_meets(o, x, z, ux, uz, billiard_hole(g)))
     }
     way.max(0.0)
 }
@@ -408,51 +402,38 @@ fn billiard_slow_down(mut g: Game) {
     }
 }
 
-/// The pocket this marble has come over in this step. A fast one only falls when it crosses the hole's inner part.
-fn billiard_over(g: Game, o: sim.Body) -> Option<u32> {
-    let speed = sim.length(o.vx, o.vz)
-    let hole = billiard_hole(g) * (1.0 - 0.35 * (speed / g.own(BILLIARD_FAST)).min(1.0))
-    let way = speed / 60.0
-    for k in 0u32..6 {
-        let (x, z) = billiard_pocket(g, k)
-        let dx = x - o.x
-        let dz = z - o.z
-        // The nearest point of its way in this step.
-        let back = if speed > 0.0 { (-(dx * o.vx + dz * o.vz) / speed).max(0.0).min(way) / speed } else { 0.0 }
-        if sim.length(dx + o.vx * back, dz + o.vz * back) < hole { return .Some(k) }
+/// The pocket whose hole this marble is over, or which is the nearest: the hole a sunk one falls in.
+fn billiard_over(g: Game, o: sim.Body, sunk: bool) -> Option<sim.Pocket> {
+    let near: Option<sim.Pocket> = .None
+    let best: f32 = 99.0
+    for p in g.pockets {
+        let far = sim.length(p.x - o.x, p.z - o.z)
+        if p.takes(o.x, o.z) || sunk && far < best {
+            best = far
+            near = .Some(p)
+        }
     }
-    .None
+    near
 }
 
 fn billiard_count(mut g: Game) {
-    let hole = billiard_hole(g)
-    let deep = (hole - g.radius()).max(0.0) * 0.8
     for k in 0..g.loose.len() {
         let o = g.bodies[SLOTS + k]
         if g.loose[k].sunk {
             // From the hole's rim to where it has room to fall.
-            let px: f32 = 0.0
-            let pz: f32 = 0.0
-            let near: f32 = 99.0
-            for p in 0u32..6 {
-                let (x, z) = billiard_pocket(g, p)
-                let gap = sim.length(x - o.x, z - o.z)
-                if gap < near {
-                    near = gap
-                    px = x
-                    pz = z
-                }
-            }
-            if near > deep {
-                let share = ((near - deep) / near).min(0.35)
-                o.x += (px - o.x) * share
-                o.z += (pz - o.z) * share
+            let .Some(p) = billiard_over(g, o, true) else { continue }
+            let far = sim.length(p.x - o.x, p.z - o.z)
+            let deep = (p.hole - g.radius()).max(0.0) * 0.8
+            if far > deep {
+                let share = ((far - deep) / far).min(0.35)
+                o.x += (p.x - o.x) * share
+                o.z += (p.z - o.z) * share
                 o.settle()
                 g.bodies[SLOTS + k] = o
             }
             continue
         }
-        if o.flying || billiard_over(g, o) is .None { continue }
+        if o.flying || billiard_over(g, o, false) is .None { continue }
         g.loose[k].sunk = true
         o.vx = 0.0
         o.vz = 0.0
@@ -601,9 +582,8 @@ const BILLIARD_GAP: f32 = 0.5
 const BILLIARD_DRAW: f32 = 5.0
 
 fn billiard_show(g: Game, mut things: Vec<Thing>) {
-    for k in 0u32..6 {
-        let (x, z) = billiard_pocket(g, k)
-        things.push(Thing { kind: POCKET, state: 0, shape: sim.disc(billiard_hole(g)), x, z, high: 0.0, turn: std.f32.atan2(-z, -x), solid: false })
+    for p in g.pockets {
+        things.push(pocket_thing(p))
     }
     // In the lobby whoever is about to strike has the cue.
     let who = if g.phase is .Play && g.memo[BILLIARD_STRUCK] == 0 { g.turn } else { NOBODY }
@@ -670,6 +650,27 @@ fn billiard_blocked(g: Game, x: f32, z: f32, tx: f32, tz: f32, but: u64) -> bool
     false
 }
 
+/// Where a marble has to roll to for this pocket: through the middle between the jaws, or as near to that as it gets in from
+/// there. Nothing where a jaw is always in the way.
+fn billiard_opening(g: Game, p: sim.Pocket, x: f32, z: f32) -> Option<(f32, f32)> {
+    let (mx, mz) = p.middle()
+    // The more it comes from the side, the nearer to the nose on that side, so that it misses the jaw across.
+    let side: f32 = if (mx - x) * p.uz - (mz - z) * p.ux > 0.0 { 1.0 } else { -1.0 }
+    let free = (p.mouth - g.radius()).max(0.0) * side
+    for share in [0.0f32, 0.35, 0.7, 0.95] {
+        let tx = mx - p.uz * free * share
+        let tz = mz + p.ux * free * share
+        let far = sim.length(tx - x, tz - z)
+        if far < 0.001 { continue }
+        let ux = (tx - x) / far
+        let uz = (tz - z) / far
+        if ux * p.ux + uz * p.uz < 0.3 { continue }
+        let (_, k) = sim.rolls(g.field(), g.pockets, g.radius(), x, z, ux, uz, far + p.deep + p.hole)
+        if k < g.pockets.len() && g.pockets[k].x == p.x && g.pockets[k].z == p.z { return .Some((tx, tz)) }
+    }
+    .None
+}
+
 fn billiard_plan(mut g: Game, i: u64) {
     let .Some(white) = billiard_white(g) else { return }
     let level = (g.balls[i].level - 1).to_u64()
@@ -684,9 +685,9 @@ fn billiard_plan(mut g: Game, i: u64) {
     for k in 0..g.loose.len() {
         if k == white || g.loose[k].sunk { continue }
         let b = g.bodies[SLOTS + k]
-        for p in 0u32..6 {
+        for p in g.pockets {
             if g.random() >= BILLIARD_SEES[level] { continue }
-            let (px, pz) = billiard_pocket(g, p)
+            let .Some((px, pz)) = billiard_opening(g, p, b.x, b.z) else { continue }
             let far = sim.length(px - b.x, pz - b.z).max(0.001)
             let ux = (px - b.x) / far
             let uz = (pz - b.z) / far
