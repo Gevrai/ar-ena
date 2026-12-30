@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="version" content="2026-12-30 16:51 UTC, b918141">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sounds</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 12px 12px calc(24px + env(safe-area-inset-bottom, 0px)); background: #14121c; color: #fff; font: 16px/1.35 system-ui, sans-serif; }
+  main { max-width: 520px; margin: 0 auto; }
+  label { display: flex; align-items: center; gap: 10px; min-height: 48px; } label span { width: 90px; flex: none; }
+  select, input[type=range] { flex: 1; min-width: 0; font: inherit; }
+  button { min-height: 52px; font: inherit; color: #fff; background: #33304a; border: 0; border-radius: 10px; touch-action: manipulation; }
+  button:active { background: #6a5acd; }
+  #buttons { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
+  #mute { width: 100%; } #facts { color: #aaa9bd; min-height: 2.8em; }
+</style>
+</head>
+<body>
+<main>
+  <p id="facts">Rendering… Tap once to let the browser make sound.</p>
+  <button id="mute"></button>
+  <label><span>Theme</span><select id="theme"></select></label>
+  <label><span>Strength</span><input type="range" id="strength" min="0" max="1" step="0.05" value="0.8"></label>
+  <label><span>Rolling</span><input type="range" id="speed" min="0" max="1.4" step="0.01" value="0"></label>
+  <label><span>Bomb fuse</span><input type="range" id="fuse" min="-0.05" max="1" step="0.05" value="-0.05"></label>
+  <div id="buttons"></div>
+</main>
+<script type="module">
+import { Sound } from './js/sound.js';
+const $ = id => document.getElementById(id), sound = new Sound();
+const shown = () => { $('mute').textContent = sound.muted ? 'Sound is off: tap to turn it on' : 'Mute'; };
+const load = async key => {
+  const t = performance.now();
+  $('facts').textContent = 'Rendering…';
+  await sound.load(key);
+  if (sound.theme === key) $('facts').textContent = `${key}: rendered in ${Math.round(performance.now() - t)} ms. On an iPhone the mute switch silences it.`;
+};
+window.sound = sound; // for trying by hand
+shown();
+$('mute').onclick = () => { sound.mute(!sound.muted); shown(); };
+await load('neutral');
+for (const key of sound.about.themes) $('theme').add(new Option(key, key));
+for (const { name } of sound.about.sounds) {
+  if (name === 'roll') continue;
+  const b = document.createElement('button');
+  b.textContent = name;
+  b.onclick = () => sound.play(name, +$('strength').value);
+  $('buttons').append(b);
+}
+$('theme').onchange = () => load($('theme').value);
+setInterval(() => {
+  sound.roll([+$('speed').value]);
+  sound.fuse(+$('fuse').value < 0 ? null : +$('fuse').value);
+}, 30);
+</script>
+</body>
+</html>

@@ -1,0 +1,438 @@
+* { box-sizing: border-box; }
+/* What the phone covers at the edges: as far as the browser tells, or --bar, the guess of js/edges.js. Everything that
+   sits at an edge uses these four, and nothing else. */
+/* The colours of the game's theme: js/dress.js sets them on #ar. Only colours: no theme moves a button. */
+:root { --line: #2be8ff; --knob: rgba(43, 232, 255, .75); --accent: #0aa4bd; --charge: rgba(255, 38, 178, .8); --ink: #001016; --back: rgba(7, 8, 24, .88); --button: #0b1b2f; }
+:root { --bar: 0px; --edge-top: max(env(safe-area-inset-top, 0px), var(--bar)); --edge-right: env(safe-area-inset-right, 0px); --edge-bottom: env(safe-area-inset-bottom, 0px); --edge-left: env(safe-area-inset-left, 0px); }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; background: #070714; color: #eaf6ff; font: 17px/1.4 system-ui, -apple-system, sans-serif; -webkit-text-size-adjust: 100%; }
+body { -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+button, .button { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 48px; padding: 10px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--button); color: #dffaff; font: inherit; text-align: center; text-decoration: none; }
+button:active { background: #14405c; }
+button:disabled { opacity: .45; }
+button.big, .button.big { min-height: 72px; font-size: 22px; font-weight: 600; }
+button.main { background: var(--accent); color: var(--ink); }
+input[type=text], input[type=number], select { width: 100%; min-height: 48px; padding: 8px 12px; border: 1px solid #44567a; border-radius: 10px; background: #0d1122; color: inherit; font: inherit; }
+input[type=range] { width: 100%; height: 36px; margin: 0; accent-color: var(--line); }
+label { display: block; margin: 0 0 12px; }
+label b { float: right; margin-left: 10px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.quiet { color: #9fb3cc; font-size: 15px; margin: 0; }
+
+#start { min-height: 100%; max-width: 480px; margin: 0 auto; padding: calc(28px + var(--edge-top)) 20px calc(28px + var(--edge-bottom)); display: flex; flex-direction: column; justify-content: center; }
+#start > * + * { margin-top: 14px; }
+#start label { margin-bottom: 0; }
+/* Keeps its place, so that the other buttons don't move under a finger when the server answers. */
+#dash[hidden] { display: flex !important; visibility: hidden; }
+#homeHint { padding: 12px 14px; border: 1px solid #44567a; border-radius: 12px; background: #0d1122; }
+#homeHint button { margin-top: 10px; }
+h1 { margin: 0; font-size: 44px; line-height: 1.1; letter-spacing: 1px; color: #2be8ff; }
+
+#view { position: fixed; top: 0; left: 0; width: 100%; height: 100%; display: block; }
+#video { position: fixed; top: 0; left: 0; width: 2px; height: 2px; opacity: .01; pointer-events: none; }
+#ar { position: fixed; top: 0; right: 0; bottom: 0; left: 0; touch-action: none; overflow: hidden;
+  padding: var(--edge-top) var(--edge-right) var(--edge-bottom) var(--edge-left); }
+#ar::backdrop { background: transparent; }
+#stats { position: absolute; left: calc(8px + var(--edge-left)); top: calc(8px + var(--edge-top)); margin: 0; max-width: calc(100% - 84px); padding: 7px 10px; border-radius: 8px; background: var(--back); font: 13px/1.45 ui-monospace, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; pointer-events: none; }
+#menu { position: absolute; right: calc(8px + var(--edge-right)); top: calc(8px + var(--edge-top)); width: auto; min-width: 56px; background: var(--back); }
+#foot { position: absolute; left: 50%; bottom: calc(14px + var(--edge-bottom)); width: min(calc(100% - 28px), 440px); transform: translateX(-50%); }
+#hint { padding: 10px 14px; border-radius: 12px; background: var(--back); text-align: center; }
+#hint:empty { display: none; }
+#foot > * + * { margin-top: 10px; }
+#hand { padding: 10px 14px; border-radius: 12px; background: var(--back); }
+.row { display: flex; }
+.row > * + * { margin-left: 10px; }
+#panel, #tune { position: absolute; top: 0; right: 0; bottom: 0; width: min(100%, 360px); overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; padding: calc(16px + var(--edge-top)) 18px calc(16px + var(--edge-bottom)); background: rgba(7, 8, 24, .95); }
+#panel button, #panel p, #tune > button, #tune > p { margin-bottom: 12px; }
+#note { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; flex-direction: column; justify-content: center; padding: 24px; background: rgba(7, 7, 20, .94); }
+#note > * { width: 100%; max-width: 420px; margin: 0 auto 14px; }
+#note p { font-size: 19px; }
+
+/* The game. Only the pad and the card take touches; the rest lets them through to the arena. */
+#ar[data-what=track] .gameOnly, #ar[data-what=flat] .arOnly { display: none; }
+#ar { -webkit-touch-callout: none; overscroll-behavior: none; }
+#game, #pad { position: absolute; top: 0; right: 0; bottom: 0; left: 0; }
+#game { pointer-events: none; }
+#pad { pointer-events: auto; touch-action: none; }
+#pad.off { visibility: hidden; pointer-events: none; }
+/* Before the first touch the joystick shows where a thumb is comfortable; then it goes where the thumb is. */
+#stick { position: absolute; left: 0; top: 0; width: 0; height: 0; transform: translate(calc(100px + var(--edge-left)), calc(100vh - 120px - var(--edge-bottom))); opacity: .4; pointer-events: none; }
+#game.left #stick { transform: translate(calc(100vw - 100px - var(--edge-right)), calc(100vh - 120px - var(--edge-bottom))); }
+#stick.on { opacity: .85; }
+#stick::before, #stick i { content: ''; position: absolute; border-radius: 50%; }
+#stick::before { left: -56px; top: -56px; width: 112px; height: 112px; border: 2px solid var(--line); background: rgba(4, 6, 20, .35); box-shadow: 0 0 0 1px rgba(0, 0, 0, .5); }
+#stick i { left: -25px; top: -25px; width: 50px; height: 50px; background: var(--knob); }
+#dashButton { position: absolute; right: calc(26px + var(--edge-right)); bottom: calc(54px + var(--edge-bottom)); width: 104px; height: 104px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 20px; pointer-events: none;
+  background: conic-gradient(var(--charge) var(--k, 360deg), rgba(10, 10, 20, .7) 0); opacity: .75; }
+#dashButton::before { content: ''; position: absolute; top: 9px; right: 9px; bottom: 9px; left: 9px; border-radius: 50%; background: var(--back); }
+#dashButton span { position: relative; opacity: .5; }
+#dashButton.ready { opacity: .95; } #dashButton.ready span { opacity: 1; }
+#dashButton.on { transform: scale(.93); }
+/* Beside the dash and a little higher, on the arc of the same thumb. */
+#jumpButton { position: absolute; right: calc(122px + var(--edge-right)); bottom: calc(126px + var(--edge-bottom)); width: 84px; height: 84px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 18px; pointer-events: none;
+  border: 5px solid var(--line); background: var(--back); opacity: .35; }
+#jumpButton.ready { opacity: .95; }
+#jumpButton.on { transform: scale(.93); }
+#game.left #jumpButton { right: auto; left: calc(122px + var(--edge-left)); }
+#game.left #dashButton { right: auto; left: calc(26px + var(--edge-left)); }
+#lives { position: absolute; left: calc(12px + var(--edge-left)); top: calc(8px + var(--edge-top)); right: calc(92px + var(--edge-right)); display: flex; align-items: center; text-shadow: 0 0 6px #000, 0 0 2px #000; }
+#mine { display: flex; align-items: baseline; margin-right: 8px; padding: 2px 12px 4px; border-radius: 16px; background: var(--back); }
+#mine b { font-size: 58px; line-height: 1; font-weight: 800; margin-right: 6px; }
+#others { display: flex; flex-wrap: wrap; }
+#others span { margin: 2px 4px 2px 0; min-width: 30px; padding: 1px 6px; border: 2px solid; border-radius: 16px; background: var(--back); font-weight: 700; text-align: center; }
+#others .gone { opacity: .35; text-decoration: line-through; }
+#words { position: absolute; left: 0; right: 0; top: 17%; padding: 0 20px; text-align: center; text-shadow: 0 0 10px #000, 0 0 3px #000; }
+#big { display: block; font-size: 64px; line-height: 1.1; font-weight: 800; }
+#big.word { font-size: 32px; }
+#small:empty { display: none; }
+#small { display: inline-block; padding: 6px 14px; border-radius: 12px; background: var(--back); }
+#card { position: absolute; left: 50%; bottom: calc(16px + var(--edge-bottom)); width: min(calc(100% - 28px), 340px); transform: translateX(-50%); padding: 12px 16px 16px; border-radius: 16px; background: var(--back); text-align: center; pointer-events: auto; }
+#title { display: block; font-size: 24px; line-height: 1.2; }
+#place { color: #9fb3cc; font-size: 15px; }
+#card .row { align-items: center; margin: 8px 0 10px; }
+#card .row button { width: 64px; font-size: 24px; }
+#botCount { flex: 1; font-size: 19px; }
+#card #levels button { width: 33.4%; min-height: 44px; padding: 4px; font-size: 17px; text-transform: capitalize; }
+#card #levels { margin-top: 0; }
+#levels button[aria-pressed=true], #sheet #roomLevels button[aria-pressed=true] { background: #dffaff; color: #001016; }
+#card #go { position: sticky; bottom: 0; min-height: 60px; font-size: 21px; font-weight: 600; }
+/* Playing together. The panels keep to the top edge: the balls stay in sight and the thumbs free. */
+#ar:not(.together) .roomOnly, #ar.together .soloOnly { display: none; }
+#ar.together #levels { display: none; }
+#joinBox input { flex: 1; width: auto; min-width: 0; font-size: 22px; letter-spacing: 4px; text-transform: uppercase; }
+#joinBox input::placeholder { letter-spacing: 0; text-transform: none; }
+#joinBox button { width: 45%; }
+#lobby { position: absolute; left: calc(8px + var(--edge-left)); right: calc(8px + var(--edge-right)); top: calc(8px + var(--edge-top)); pointer-events: none; }
+#bar { display: flex; flex-wrap: wrap; align-items: center; margin: 0 72px 0 0; }
+#bar > * { margin: 0 8px 8px 0; pointer-events: auto; }
+#bar button { width: auto; min-height: 44px; padding: 6px 13px; font-size: 16px; background: var(--button); }
+#bar b { font-weight: 700; }
+#peopleCount { margin-left: 6px; }
+#room { display: flex; align-items: baseline; padding: 0 12px; border-radius: 12px; background: var(--back); line-height: 44px; }
+#room small { margin-right: 8px; color: #9fb3cc; }
+#roomCode { font: 700 30px/44px ui-monospace, Menlo, "Droid Sans Mono", monospace; letter-spacing: 4px; color: #ffe14d; }
+#tabs { display: flex; }
+#tabs button + button { margin-left: 8px; }
+#bar button[aria-expanded=true] { background: #dffaff; color: #001016; }
+#bar #startRound { min-width: 120px; background: var(--accent); color: var(--ink); font-size: 19px; font-weight: 700; }
+#waiting { padding: 0 12px; border-radius: 12px; background: var(--back); font-size: 15px; line-height: 34px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#lastResult { padding: 0 12px; border-radius: 12px; background: var(--back); line-height: 34px; }
+#waiting:empty, #lastResult:empty { display: none; }
+#sheet { width: min(100%, 408px); max-height: calc(100vh - 372px - var(--edge-top) - var(--edge-bottom)); padding: 10px 12px; overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; border-radius: 14px; background: var(--back); pointer-events: auto; }
+#sheet .row { align-items: center; margin-bottom: 8px; }
+#sheet .row > span { flex: 1; text-align: center; }
+#sheet .row button { width: 64px; min-height: 44px; padding: 4px; font-size: 22px; }
+#sheet #roomLevels button { width: 33.4%; font-size: 17px; text-transform: capitalize; }
+#sheet label { margin: 0; }
+#people { display: flex; flex-wrap: wrap; }
+#people > div { display: flex; align-items: center; width: 50%; min-height: 36px; padding-right: 8px; }
+#people canvas { flex: none; width: 28px; height: 28px; margin-right: 8px; }
+#people span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#people small { flex: none; margin-left: 6px; color: #9fb3cc; }
+#people .away { opacity: .45; }
+.cells { display: flex; flex-wrap: wrap; }
+.cells + .cells { margin-top: 8px; padding-top: 8px; border-top: 1px solid #2a3a5c; }
+#sheet .cells button, #soloSheet .cells button { position: relative; width: 12.5%; height: 46px; min-height: 0; padding: 0; border: 0; border-radius: 10px; background: none; }
+.cells i { width: 36px; height: 36px; border-radius: 50%; }
+.cells canvas { width: 50px; height: 50px; }
+#sheet .marbles button, #soloSheet .marbles button { width: 16.66%; height: 56px; }
+#soloSheet .cells button { width: 16.66%; } #soloSheet .cells canvas { width: min(50px, 100%); height: auto; } /* narrower than the lobby's */
+#soloSkin { margin: 4px 0 12px; } #soloSkin p { margin: 0 0 4px; }
+#sheet .cells button[aria-pressed=true], #soloSheet .cells button[aria-pressed=true] { box-shadow: inset 0 0 0 3px #fff; }
+#sheet .cells button:disabled, #soloSheet .cells button:disabled { opacity: 1; }
+/* Taken by somebody else: small, with a stroke through it. */
+.cells button:disabled i { width: 22px; height: 22px; opacity: .6; }
+.cells button:disabled::after { content: ''; position: absolute; left: 50%; top: 50%; width: 36px; height: 3px; margin: -1px 0 0 -18px; background: #eaf6ff; transform: rotate(-45deg); }
+/* Above the joystick's half a hand can still turn the arena, or tap to place it. */
+#ar.lobby #pad { -webkit-clip-path: inset(45% 0 0 0); clip-path: inset(45% 0 0 0); }
+@media (max-height: 480px) { #ar.lobby #pad { -webkit-clip-path: inset(38% 0 0 0); clip-path: inset(38% 0 0 0); } } /* the jump button is higher up there */
+#ar.lobby #words { top: 40%; }
+#card #toLobby { margin-top: 10px; }
+/* Hints move out of the way of the thumbs while the arena stands. */
+#ar[data-what=game].arena #foot, #ar[data-what=flat] #foot { bottom: auto; top: calc(80px + var(--edge-top)); pointer-events: none; }
+#ar.lobby #foot, #ar.lobby.arena #foot { bottom: auto; top: 52%; }
+#ar:not([data-what=track]) #stats { top: calc(80px + var(--edge-top)); font-size: 11px; opacity: .85; }
+.check { display: flex; align-items: center; min-height: 48px; }
+.check input { width: 24px; height: 24px; margin: 0 10px 0 0; accent-color: var(--line); }
+#tuneList small { margin-left: 8px; color: #7f92ad; }
+#tuneList .changed b { color: #ffe14d; }
+@media (max-height: 480px) {
+  #words { top: 12%; }
+  #mine b { font-size: 44px; }
+  #ar.lobby #words { top: 45%; }
+  #sheet { max-height: calc(100vh - 130px); }
+  #card { left: auto; right: calc(16px + var(--edge-right)); width: 270px; transform: none; }
+}
+#ar.lobby #stats { top: auto; bottom: calc(230px + var(--edge-bottom)); }
+/* Phone to phone: the code is the one of the meeting service, once it is there; copying the link is in the panel. */
+#ar.phone:not(.coded) #room, #ar.phone #copy, #ar.phone #share, #ar.phone:not(.coded):not(.hosting) #invite, #ar.phone:not(.coded):not(.hosting) #inviteMore { display: none; }
+@media (orientation: portrait) { #bar #copy, #bar #share { display: none; } } /* also behind Invite, and the bar is narrow */
+#meet { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 5; overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; padding: calc(16px + var(--edge-top)) calc(12px + var(--edge-right)) calc(20px + var(--edge-bottom)) calc(12px + var(--edge-left)); background: #070714; }
+#meet > * { max-width: 480px; margin: 0 auto 12px; }
+#meet h2 { font-size: 24px; line-height: 1.2; }
+#meetCode { display: block; text-align: center; font: 700 52px/1.1 ui-monospace, Menlo, "Droid Sans Mono", monospace; letter-spacing: 10px; text-indent: 10px; color: #ffe14d; }
+#qr { display: block; image-rendering: pixelated; border-radius: 6px; }
+#scan { display: block; width: 100%; max-height: 62vh; object-fit: cover; border-radius: 12px; background: #000; }
+#meet summary { padding: 10px 0; color: #9fb3cc; }
+#meet textarea { width: 100%; padding: 8px 12px; border: 1px solid #44567a; border-radius: 10px; background: #0d1122; color: inherit; font: 16px/1.4 ui-monospace, Menlo, "Droid Sans Mono", monospace; word-break: break-all; -webkit-user-select: text; user-select: text; }
+#meetTexts button { margin: 6px 0 12px; }
+#meetSays { min-height: 24px; color: #ffe14d; }
+#meetSays:empty { display: none; }
+/* Sideways the code has the whole height, and the words stand beside it. */
+@media (max-height: 480px) and (orientation: landscape) {
+  #meet { padding-right: calc(24px + min(92vh, 480px) + var(--edge-right)); }
+  #meet > * { margin-left: 0; margin-right: 0; }
+  #qr { position: fixed; right: calc(12px + var(--edge-right)); top: calc(50% + var(--edge-top) / 2); transform: translateY(-50%); }
+}
+/* Minigames and arenas. */
+#ar:not([data-what=track]) .trackOnly { display: none; }
+.modes { display: flex; flex-wrap: wrap; margin: 0 -4px 6px; }
+#sheet .modes button, #soloSheet .modes button, #panel .modes button { width: auto; flex: 1 1 auto; min-height: 44px; margin: 0 4px 8px; padding: 6px 12px; font-size: 16px; }
+.modes button[aria-pressed=true], #choose[aria-expanded=true] { background: #dffaff; color: #001016; }
+.modes + p { margin-bottom: 10px; }
+#sheet label, #soloSheet label { margin: 0 0 4px; }
+#tabs { flex-wrap: wrap; }
+#tabs button { margin: 0 8px 8px 0; } #tabs button + button { margin-left: 0; } #bar > #tabs { margin: 0; }
+#minigame { flex: 0 1 100%; max-width: 408px; margin: 0 8px 8px 0; padding: 5px 12px; border-radius: 12px; background: var(--back); font-size: 14px; line-height: 1.3; }
+#bar > #minigame { pointer-events: none; }
+#soloSheet { position: absolute; left: calc(8px + var(--edge-left)); right: calc(80px + var(--edge-right)); top: calc(8px + var(--edge-top)); max-width: 408px; max-height: calc(100vh - 372px - var(--edge-top) - var(--edge-bottom)); padding: 10px 12px; overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; border-radius: 14px; background: var(--back); pointer-events: auto; }
+.chooseRow { display: flex; margin-top: 8px; } .chooseRow button { min-height: 44px; padding: 6px; } #card #resize { flex: 0 0 38%; margin-left: 8px; }
+#card.choosing #place, #card.choosing #scores { display: none; } /* the sheet says it, and needs the room */
+#card.choosing #title { display: none; }
+#card.choosing .chooseRow { margin-top: 0; }
+#card.choosing .row { margin: 6px 0; }
+#card.choosing .row button { min-height: 44px; padding: 2px; }
+#clock { margin-right: 8px; padding: 2px 10px; border-radius: 12px; background: var(--back); font-size: 20px; font-variant-numeric: tabular-nums; }
+#scores { max-height: 26vh; margin: 6px 0; overflow-y: auto; touch-action: pan-y; text-align: left; }
+#scores div { display: flex; justify-content: space-between; line-height: 1.5; }
+#scores span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#scores b { flex: none; margin-left: 12px; font-variant-numeric: tabular-nums; }
+/* Hold to charge, let go to throw. Alone it has the place of the dash, otherwise the one above. */
+#throwButton { position: absolute; right: calc(26px + var(--edge-right)); bottom: calc(170px + var(--edge-bottom)); width: 104px; height: 104px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 20px; pointer-events: none; border: 5px solid var(--line); background: conic-gradient(var(--charge) var(--k, 0deg), var(--back) 0); opacity: .9; }
+#pad.nodash #throwButton { bottom: calc(54px + var(--edge-bottom)); }
+#throwButton.on { opacity: 1; box-shadow: 0 0 0 4px var(--knob); }
+#throwButton.falls { --charge: rgba(255, 90, 60, .85); }
+#throwButton.no { opacity: .35; }
+#throwButton span { text-shadow: 0 0 4px #000, 0 0 2px #000; }
+#game.left #throwButton { right: auto; left: calc(26px + var(--edge-left)); }
+#small { max-width: 440px; }
+@media (max-height: 480px) {
+  #soloSheet { right: calc(300px + var(--edge-right)); top: calc(66px + var(--edge-top)); max-height: calc(100vh - 80px - var(--edge-top)); }
+  #scores { max-height: 20vh; }
+  #card { max-height: calc(100vh - 82px - var(--edge-top) - var(--edge-bottom)); padding-top: 8px; padding-bottom: 10px; overflow-y: auto; touch-action: pan-y; }
+}
+@media (max-width: 480px) and (orientation: portrait) { #lobby #bar { margin-right: 0; } #bar #tabs button { padding: 6px 10px; margin-right: 6px; font-size: 15px; } #bar > #tabs { flex: 0 1 100%; } }
+/* The minigames: one row of cards to swipe through, each with the colours of its theme. The rest is small beside it. */
+.cards { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; touch-action: pan-x; scrollbar-width: none; margin-bottom: 4px; }
+.cards::-webkit-scrollbar { display: none; }
+#sheet .cards button, #soloSheet .cards button { flex: 0 0 auto; flex-direction: column; justify-content: space-between; width: 104px; min-height: 62px; padding: 6px 6px 5px; font-size: 14px; line-height: 1.15; border-width: 2px; }
+.cards i { flex: none; width: 100%; height: 16px; margin-bottom: 5px; border-radius: 7px; }
+.cards span { flex: 1; display: flex; align-items: center; }
+#sheet .looks button, #soloSheet .looks button { min-height: 44px; }
+.looks i { height: 8px; }
+.small { flex-wrap: wrap; margin-bottom: 2px; }
+#sheet .small button, #soloSheet .small button { flex: 0 1 auto; padding: 4px 10px; font-size: 14px; margin-bottom: 6px; }
+.themeOpen { order: 9; }
+.themeOpen::after { content: ''; margin-left: 8px; border: 5px solid transparent; border-top-color: currentColor; transform: translateY(3px); }
+.themeOpen[aria-expanded=true]::after { transform: translateY(-3px) rotate(180deg); }
+.cards + p { min-height: 0; margin-bottom: 6px; font-size: 14px; line-height: 1.3; }
+#sheet .pairs { display: flex; flex-wrap: wrap; margin-right: -10px; }
+#sheet .pairs .row { flex: 1 1 165px; margin: 0 10px 6px 0; }
+#sheet .pairs .row > * + * { margin-left: 4px; }
+#sheet .pairs .row button { width: 44px; padding: 2px; }
+#sheet .pairs .row > span { font-size: 15px; }
+#sheet .pairs #roomLevels button { width: 33.4%; font-size: 13px; }
+/* However much there is to choose, more than half of the screen is the arena's and Start's: the rest is reached by scrolling. */
+@media (min-height: 481px) { #lobby.gaming #sheet, #soloSheet { max-height: min(calc(100vh - 372px - var(--edge-top) - var(--edge-bottom)), 40vh); } }
+/* The sheet says it too, and needs the room. */
+#lobby.gaming #minigame { display: none; }
+/* The play area: low at the bottom, so that the arena stays in sight and follows the sliders. What else is down there, and
+   what only talks, makes room. */
+#arenaSheet { position: absolute; left: 50%; bottom: calc(6px + var(--edge-bottom)); width: min(calc(100% - 12px - var(--edge-left) - var(--edge-right)), 440px); transform: translateX(-50%); padding: 6px 12px 0; border-radius: 14px; background: var(--back); pointer-events: auto; touch-action: none; }
+#arenaWords { margin: 0; font-size: 14px; line-height: 18px; text-align: center; }
+#arenaSheet .slide { display: flex; align-items: center; margin: 0; }
+#arenaSheet .slide .name { flex: 0 0 48px; font-weight: 700; }
+#arenaSheet .slide input { flex: 1; min-width: 0; height: 28px; }
+#arenaSheet .slide b { flex: 0 0 58px; float: none; margin-left: 8px; text-align: right; white-space: nowrap; }
+#arenaSheet .slide b.limited { color: #ffe14d; font-size: 13px; }
+#arenaSheet .modes { flex-wrap: nowrap; margin: 2px -3px 0; }
+#arenaSheet .modes button { width: auto; flex: 1 1 auto; min-height: 40px; margin: 0 2px 6px; padding: 4px 3px; font-size: 14px; white-space: nowrap; }
+#ruler { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
+#ruler path { fill: none; stroke: #fff; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+#ruler .area { stroke-width: 2; stroke-dasharray: 7 7; opacity: .7; } #ruler .area.on { stroke: #ffe14d; stroke-width: 3; opacity: 1; }
+#ruler .dark { stroke: #000; stroke-width: 6; opacity: .55; }
+#ruler text { fill: #fff; stroke: #000; stroke-width: 5px; paint-order: stroke; stroke-linejoin: round; font-size: 15px; font-weight: 700; }
+#ruler .on path:not(.dark) { stroke: #ffe14d; stroke-width: 4; } #ruler .on text { fill: #ffe14d; font-size: 20px; }
+#ar.sizing #pad { visibility: hidden; }
+#ar.sizing #minigame, #ar.sizing #waiting, #ar.sizing .teamRow, #ar.sizing #lastResult, #ar.sizing #stats { display: none; }
+@media (orientation: landscape) and (max-height: 480px) {
+  /* One row of sliders, one of buttons; above, only the tabs. */
+  #ar.sizing #room, #ar.sizing #invite, #ar.sizing #copy, #ar.sizing #share { display: none; }
+  #arenaSheet { display: flex; flex-wrap: wrap; width: min(calc(100% - 12px - var(--edge-left) - var(--edge-right)), 760px); }
+  #arenaWords { flex: 1 0 100%; }
+  #arenaSheet .slide { flex: 1 1 28%; min-width: 0; } #arenaSheet .slide + .slide { margin-left: 14px; } #arenaSheet .slide:nth-of-type(4) { margin-left: 0; }
+  #arenaSheet .slide .name { flex-basis: auto; margin-right: 6px; }
+  #arenaSheet .slide b { flex-basis: 54px; font-size: 15px; }
+  #arenaSheet .modes { flex: 1 1 60%; margin-left: 14px; }
+}
+/* Too near to throw: the screen flashes, at a pace that hurts nobody. */
+#tooNear { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+#tooNear::before { content: ''; position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: rgba(255, 0, 24, .5); animation: flash .8s ease-in-out infinite alternate; }
+#tooNear b { position: relative; padding: 8px 16px; border-radius: 12px; background: rgba(60, 0, 8, .9); font-size: 20px; }
+@keyframes flash { from { opacity: .25; } to { opacity: 1; } }
+/* The sound, on or off: small, under the Menu button and away from both thumbs, in the theme's colours. */
+#mute { position: absolute; right: calc(8px + var(--edge-right)); top: calc(62px + var(--edge-top)); width: 44px; min-height: 40px; height: 40px; padding: 0; background: var(--back); }
+#mute svg { width: 24px; height: 24px; fill: currentColor; }
+#mute .waves, #mute .cross { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+#mute .cross, #mute[aria-pressed=true] .waves { display: none; }
+#mute[aria-pressed=true] .cross { display: inline; }
+/* Whose turn it is, and what each side has (petanque). */
+#board { flex: 0 1 340px; min-width: 0; padding: 5px 8px; border-radius: 12px; background: var(--back); font-size: 15px; line-height: 1.25; text-shadow: none; }
+#board small { display: block; padding: 0 6px 2px; color: #9fb3cc; font-size: 13px; }
+#board .side { display: flex; align-items: center; padding: 3px 6px; border: 2px solid transparent; border-radius: 8px; }
+#board .side > * + * { margin-left: 8px; }
+#board .turn { border-color: #fff; background: rgba(255, 255, 255, .14); }
+#board .who { flex: 1; max-height: 2.5em; overflow: hidden; overflow-wrap: anywhere; }
+#board .rest { opacity: .5; }
+#board .time, #board .points { flex: none; font-variant-numeric: tabular-nums; }
+#board .points { min-width: 18px; font-size: 20px; line-height: 1; text-align: right; }
+#board .dots, #board .near { flex: none; white-space: nowrap; font-size: 13px; }
+#board .near { padding: 1px 6px; border-radius: 8px; background: #ffd23e; color: #201600; font-weight: 700; }
+#board .dots i { display: inline-block; width: 9px; height: 9px; margin-left: 3px; border-radius: 50%; }
+#board.many .side { padding: 0 6px; font-size: 13px; }
+#game.boarded #words { top: calc(var(--board-low, 90px) + 8px); }
+@media (orientation: landscape) { #game.boarded #words { top: 10px; left: var(--board-right, 350px); right: 92px; } }
+#small.warn { background: #8a1020; font-weight: 700; }
+/* It only slides to the left and right. */
+#stick.level::before { height: 62px; top: -31px; border-radius: 31px; }
+/* Teams (js/teams.js): a row in the lobby's bar, and before a game alone. */
+.teamRow { display: flex; flex-wrap: wrap; align-items: center; }
+#bar > .teamRow { flex: 0 1 100%; margin: 0; }
+#bar .teamRow > *, #card .teamRow > * { margin: 0 6px 8px 0; }
+.teamRow .word { padding: 0 10px; border-radius: 12px; background: var(--back); font-size: 15px; line-height: 44px; white-space: nowrap; }
+.teamRow button { width: auto; min-width: 48px; min-height: 44px; padding: 4px 12px; }
+.teamRow button[aria-pressed=true], #bar .teamRow button[aria-pressed=true] { background: #dffaff; color: #001016; }
+#card .teamRow { justify-content: center; margin-bottom: 2px; }
+#card .teamRow .word { padding: 0 4px; background: none; }
+#lobby.teamed.open #minigame { display: none; }
+#people .team { margin-left: 6px; }
+#people small.team { padding: 0 6px; border: 1px solid var(--line); border-radius: 8px; white-space: nowrap; }
+#lobby.teamed #people > div { width: 100%; min-height: 42px; }
+#people button.team { flex: none; width: auto; min-width: 76px; min-height: 40px; margin-left: auto; padding: 2px 10px; font-size: 14px; }
+#lobby.teamed #sheet { max-height: max(150px, calc(100vh - 420px - var(--edge-top) - var(--edge-bottom))); }
+@media (orientation: landscape) and (max-height: 480px) {
+  #bar > .teamRow { flex: 0 0 auto; }
+  #lobby.teamed #sheet { max-height: calc(100vh - 184px - var(--edge-top) - var(--edge-bottom)); }
+  /* One row more on the card: it takes the whole height, left of the sound button. */
+  #card.teamed:not(.choosing) { right: calc(90px + var(--edge-right)); width: 304px; padding-left: 12px; padding-right: 12px; max-height: calc(100vh - 12px - var(--edge-top) - var(--edge-bottom)); bottom: calc(6px + var(--edge-bottom)); }
+  #card.teamed #place { display: none; }
+  #card.teamed .row { margin: 4px 0; }
+  #card.teamed .chooseRow { margin-top: 4px; }
+  #card.teamed #go { min-height: 48px; }
+}
+/* Game night (js/night.js). */
+.nightList, .nightDraft { margin: 0 0 8px; padding: 0; list-style: none; counter-reset: game; }
+.nightList li, .nightDraft li { display: flex; align-items: center; counter-increment: game; }
+.nightList li::before, .nightDraft li::before { content: counter(game) '.'; flex: none; min-width: 22px; color: #9fb3cc; font-size: 14px; font-variant-numeric: tabular-nums; }
+.nightList li { min-height: 28px; padding: 1px 6px; border: 2px solid transparent; border-radius: 8px; }
+.nightList li.on { border-color: var(--line); background: rgba(255, 255, 255, .14); font-weight: 700; }
+.nightList li.done span { opacity: .55; }
+.nightList span { flex: 1; min-width: 0; }
+.nightList small { flex: none; margin-left: 8px; color: #9fb3cc; font-weight: 400; }
+.nightDraft li { margin-bottom: 4px; }
+.nightDraft .name { flex: 1; min-width: 0; font-size: 15px; line-height: 1.2; overflow-wrap: anywhere; }
+.nightDraft .name small { display: block; color: #ffe14d; font-size: 12px; }
+#sheet .nightDraft button { flex: none; width: 40px; min-height: 40px; margin-left: 4px; padding: 0; font-size: 20px; }
+#sheet .nightDraft button.option { width: auto; max-width: 92px; padding: 2px 6px; font-size: 12px; line-height: 1.15; }
+.nightDraft li { flex-wrap: wrap; }
+.nightDraft .extras { display: flex; order: 9; flex: 0 0 100%; padding: 4px 0 4px 18px; }
+#sheet .nightDraft .extras button { min-height: 36px; padding: 2px 12px; font-size: 13px; }
+#sheet .nightDraft button[aria-pressed=true] { background: #dffaff; color: #001016; }
+.nightKind, .nightCount, .nightButtons { display: flex; align-items: center; }
+.nightKind { margin-bottom: 8px; }
+.nightKind > * + *, .nightCount > * + *, .nightButtons > * + * { margin-left: 8px; }
+#sheet .nightKind button, .nightButtons button { min-height: 44px; padding: 4px 8px; font-size: 16px; }
+#sheet .nightKind button[aria-pressed=true] { background: #dffaff; color: #001016; }
+.nightCount { margin-bottom: 8px; }
+.nightCount span { flex: 1; text-align: center; }
+#sheet .nightCount button { width: 56px; min-height: 44px; padding: 0; font-size: 22px; }
+.nightAdd { display: flex; flex-wrap: wrap; margin: 4px -3px 0; }
+#sheet .nightAdd button { width: auto; flex: 1 1 auto; min-height: 40px; margin: 0 3px 6px; padding: 4px 10px; font-size: 14px; }
+.nightAdd button.unfit { border-style: dashed; opacity: .6; }
+.nightFoot { position: sticky; bottom: -10px; margin: 0 -12px -10px; padding: 6px 12px 10px; background: var(--button); }
+.nightFoot p { margin-bottom: 6px; }
+#sheet .nightFoot #nightStart, .nightButtons .main { font-weight: 700; }
+#lobby.nighting #sheet { max-height: calc(100vh - 215px - var(--edge-top) - var(--edge-bottom)); width: min(100%, 408px); }
+#lobby.nighting #minigame, #lobby.nighting #startRound, #lobby.nighting #waiting, #lobby.nighting .teamRow { display: none; } /* the panel has its own Start */
+/* Five tabs in one row, and clear of the sound button. */
+@media (max-width: 480px) and (orientation: portrait) { #bar > #tabs { padding-right: 48px; } #bar #tabs button { padding: 6px; margin-right: 3px; font-size: 14px; } #peopleCount { margin-left: 4px; } }
+#ar.nighting.lobby #pad { visibility: hidden; }
+@media (orientation: landscape) and (max-height: 480px) {
+  #lobby.nighting #sheet { width: min(calc(100% - 64px), 620px); max-height: calc(100vh - 130px - var(--edge-top) - var(--edge-bottom)); }
+  .nightBuild:not([hidden]) { display: flex; flex-wrap: wrap; align-items: flex-start; }
+  .nightBuild > * { width: 100%; }
+  /* Little height: Start stands beside the choice of kind, the list beside what can be added. */
+  .nightBuild > .nightKind { width: 45%; }
+  .nightBuild > .nightFoot { order: -1; position: static; width: 55%; margin: 0 0 8px; padding: 0 0 0 10px; background: none; }
+  .nightBuild > .nightKind { order: -1; }
+  .nightFoot p { font-size: 13px; margin-bottom: 2px; }
+  .nightBuild > .nightDraft { width: 58%; }
+  .nightBuild > .nightDraft + p { display: none; }
+  .nightBuild > .nightAdd { width: 42%; margin: 0; padding-left: 10px; }
+}
+#menuNight .nightRun { margin-bottom: 14px; }
+#menuNight .nightButtons { flex-wrap: wrap; }
+#menuNight .nightButtons button, #menuNight p { margin-bottom: 0; }
+.nightRun .nightButtons button { flex: 1 1 0; }
+.nightRun > p { margin-bottom: 8px; }
+/* The one small line during play. It takes the top row, and what stands there moves down. */
+#nightLine { position: absolute; left: calc(12px + var(--edge-left)); top: calc(6px + var(--edge-top)); max-width: calc(100% - 110px); padding: 0 10px; border-radius: 8px; background: var(--back); font-size: 13px; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#game.nightline #lives { top: calc(30px + var(--edge-top)); }
+/* Between two minigames and at the end. */
+#nightCard { position: absolute; left: 50%; bottom: calc(10px + var(--edge-bottom)); transform: translateX(-50%); display: flex; flex-direction: column; width: min(calc(100% - 20px), 420px); max-height: calc(100vh - 124px - var(--edge-top) - var(--edge-bottom)); padding: 10px 12px; border-radius: 16px; background: var(--back); text-align: center; pointer-events: auto; }
+#nightCard > * { flex: none; }
+.nightTitle { font-size: 21px; line-height: 1.25; overflow-wrap: anywhere; }
+#nightCard > .nightTable { flex: 0 1 auto; min-height: 66px; margin: 6px 0; overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; text-align: left; }
+.nightTable > div { display: flex; align-items: baseline; padding: 1px 6px; border-radius: 8px; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.nightTable .head { color: #9fb3cc; font-size: 13px; }
+.nightTable .me { background: rgba(255, 255, 255, .1); }
+.nightTable .first { box-shadow: inset 0 0 0 2px var(--line); }
+.nightTable .away { opacity: .55; }
+.nightTable .place { flex: none; width: 28px; color: #9fb3cc; }
+.nightTable .name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+.nightTable .head .name { font-weight: 400; }
+.nightTable .you { flex: none; margin-left: 6px; color: #9fb3cc; }
+.nightTable .last { flex: none; width: 40px; margin-left: auto; text-align: right; }
+.nightTable .wins { flex: none; width: 36px; text-align: right; }
+.nightTable b { flex: none; width: 48px; text-align: right; }
+.nightTable .head b { font-weight: 400; }
+.nightNext b { display: block; font-size: 17px; line-height: 1.3; }
+.nightNext p { line-height: 1.3; margin-bottom: 4px; }
+#nightCard .nightButtons { margin-top: 6px; }
+#nightCard .nightButtons button { flex: 1 1 0; min-height: 46px; }
+#game.nightcard #words, #game.nightcard #lives, #game.nightcard #card { display: none; }
+@media (orientation: landscape) and (max-height: 480px) {
+  #nightCard { max-height: calc(100vh - 16px - var(--edge-top) - var(--edge-bottom)); bottom: calc(8px + var(--edge-bottom)); width: min(calc(100% - 200px), 440px); }
+  .nightNext p { font-size: 13px; }
+  .nightTitle { font-size: 19px; }
+}
+/* Buttons for choosing in a round, above the round button; alone in its place; as a question in the middle. */
+#picks { position: absolute; right: calc(26px + var(--edge-right)); bottom: calc(172px + var(--edge-bottom)); display: flex; flex-direction: column; align-items: flex-end; pointer-events: none; }
+#picks[hidden] { display: none; }
+#picks button { pointer-events: auto; margin: 6px 0 0; min-height: 40px; padding: 6px 14px; font-size: 15px; touch-action: manipulation; }
+#picks button[aria-pressed=true] { background: #dffaff; color: #001016; }
+#picks button.main:only-child { min-height: 64px; padding: 10px 24px; font-size: 20px; margin-bottom: -96px; }
+#picks.ask { left: 16px; right: 16px; bottom: calc(60px + var(--edge-bottom)); align-items: center; }
+#picks.ask button { min-width: 220px; min-height: 48px; font-size: 17px; }
+#game.left #picks:not(.ask) { right: auto; left: calc(26px + var(--edge-left)); align-items: flex-start; }
+#board .foul { color: #ffb36b; font-weight: 700; }
+#board .dots.striped i { background: linear-gradient(90deg, #f4f1e4 28%, #ff5a4d 28% 72%, #f4f1e4 72%); }
+#board .dots i { background: #ff5a4d; }
+#board .dots i.black { background: #0b0b10; border: 1px solid #fff; }
+@media (max-height: 480px) {
+  #picks:not(.ask) { right: calc(144px + var(--edge-right)); bottom: calc(54px + var(--edge-bottom)); }
+  #game.left #picks:not(.ask) { left: calc(144px + var(--edge-left)); }
+  #picks button.main:only-child { margin-bottom: 0; }
+  #picks.ask { flex-direction: row; justify-content: center; bottom: calc(20px + var(--edge-bottom)); }
+  #picks.ask button { min-width: 0; margin: 0 5px; }
+  #board .low { padding: 0 6px; border-width: 1px; font-size: 14px; line-height: 1.15; } /* or it hides a pocket */
+}
