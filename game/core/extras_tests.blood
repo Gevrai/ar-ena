@@ -82,7 +82,7 @@ test "how much clutter there is follows the arena, and it is uneven" {
 }
 
 test "a minigame begins with its own extras, walls at most, and the host's choice stays with the option" {
-    assert [id for id in mode_numbers() if (mode_of(id) ?? plain(0)).preset != 0] == [3u32, 4, 5]
+    assert [id for id in mode_numbers() if (mode_of(id) ?? plain(0)).preset != 0] == [1u32, 2, 3, 4, 5]
     for mode in mode_numbers() {
         let m = mode_of(mode) ?? plain(0)
         assert m.preset & ~(m.allows & WALLS) == 0
@@ -109,7 +109,7 @@ test "only what a minigame allows, only in the lobby, and off again with another
         assert copy.load(bytes_of(g)) && bytes_of(copy) == bytes_of(g) && copy.extras == allows
         assert g.add_extras(0) && bytes_of(g) == plain_state && g.pieces.is_empty()
         let _ = g.add_extras(3)
-        assert g.choose(if mode == 0 { 1 } else { 0 }, 0) && g.extras == 0 && g.pieces.is_empty()
+        assert g.choose(if mode == 0 { 6 } else { 0 }, 0) && g.extras == 0 && g.pieces.is_empty()
     }
     let g = with_extras(4, WALLS, (24.0, 24.0, 1.0), 1.0, 3, 1)
     assert g.start() && !g.add_extras(0) && g.extras == WALLS

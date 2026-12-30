@@ -8,6 +8,7 @@ fn bomb() -> Mode {
     let m = plain(2)
     m.about = bomb_about
     m.allows = WALLS | CLUTTER
+    m.preset = WALLS
     m.ball = bomb_ball
     m.numbers = [
         // Seconds that a round of two takes, and how many more for every further player.

@@ -6,7 +6,7 @@ priv fn on_hill(n: u32, option: u32) -> Game {
     for _ in 0..n {
         let _ = g.join(0)
     }
-    assert g.choose(1, option) && g.start()
+    assert g.choose(1, option) && g.add_extras(0) && g.start()
     run(mut g, 180)
     let _ = events_of(mut g)
     g
@@ -230,7 +230,7 @@ test "the hill moves under a crowd: announced, far from the edge, nobody trapped
         for _ in 0..n {
             let _ = g.join(0)
         }
-        assert g.choose(1, 1) && g.tune(102, 120.0) && g.start()
+        assert g.choose(1, 1) && g.add_extras(0) && g.tune(102, 120.0) && g.start()
         assert !wait_for(mut g, HILL_WILL_MOVE, 180 + 700)
         assert wait_for(mut g, HILL_WILL_MOVE, 60)
         assert g.things.len() == 2 && g.things[1].state == NEXT && !g.things[1].solid
@@ -375,7 +375,42 @@ test "the numbers of the hill: known by their own range, saved, and of no weight
 }
 
 test "native play of the hill gives the recorded numbers" {
-    check_long_play(LongPlay { mode: 1, option: 0, long: 1.0, corner: 1.0, people: 0, bots: 2, sum: 3585711245 })
-    check_long_play(LongPlay { mode: 1, option: 1, long: 1.0, corner: 0.1, people: 3, bots: 5, sum: 1341664256 })
-    check_long_play(LongPlay { mode: 1, option: 1, long: 2.5, corner: 0.5, people: 2, bots: 14, sum: 2443402436 })
+    check_long_play(LongPlay { mode: 1, option: 0, long: 1.0, corner: 1.0, people: 0, bots: 2, sum: 2677004651 })
+    check_long_play(LongPlay { mode: 1, option: 1, long: 1.0, corner: 0.1, people: 3, bots: 5, sum: 3085579621 })
+    check_long_play(LongPlay { mode: 1, option: 1, long: 2.5, corner: 0.5, people: 2, bots: 14, sum: 935971367 })
+}
+
+test "behind walls bots play it to a winner, also on the smallest arenas, and none gets stuck between hill and wall" {
+    for (long, wide, scale) in [(24.0f32, 24.0f32, 1.0f32), (12.0, 12.0, 1.0), (12.0, 12.0, 3.0), (12.0, 150.0, 3.0)] {
+        for option in 0u32..2 {
+            for n in [2u32, 4, 16] {
+                let g = Game.new(11 + n + option)
+                for i in 0..n {
+                    let _ = g.join(1 + i % 3)
+                }
+                assert g.size(long, wide, scale, 1.0) && g.choose(1, option) && g.has_walls() && g.start()
+                // For how many steps a ball has been on the ground, against the hill and near a wall.
+                let wedged: [u32; 16] = [0; 16]
+                let longest: u32 = 0
+                for _ in 0u32..6000 {
+                    if g.phase is .Over { break }
+                    g.step()
+                    g.events.clear()
+                    if !(g.phase is .Play) { continue }
+                    let hill = g.things[0]
+                    let r = g.radius()
+                    // A ball fits past the hill.
+                    assert g.platform().hx - hill.shape.hx > r * 2.2
+                    for i in 0..n.to_u64() {
+                        let o = g.bodies[i]
+                        let beside = o.y < r * 1.5 && sim.length(o.x - hill.x, o.z - hill.z) < hill.shape.hx + r * 1.5
+                        wedged[i] = if beside && g.platform().edge(o.x, o.z).out > g.platform().hx - r * 1.5 { wedged[i] + 1 } else { 0 }
+                        longest = std.num.max(longest, wedged[i])
+                    }
+                }
+                std.test.assert_eq("$long x $wide at $scale, option $option, $n: over", g.phase is .Over && g.winner != NOBODY, true)
+                std.test.assert_eq("$long x $wide at $scale, option $option, $n: wedged for $longest", longest < 300, true)
+            }
+        }
+    }
 }

@@ -144,7 +144,7 @@ await test('solo', 'alone: minigame, variant, sides and corners; the arena follo
   await p.click('choose');
   await turned(p, 'solo-sheet');
   await mode(p, 1);
-  await until('the hill stands', async () => (await things(p)).length === 12);
+  await until('the hill stands', async () => (await things(p)).length === 24);
   await until('its name', async () => (await p.text('title')) === 'King of the hill');
   await p.eval(`document.querySelectorAll('#soloGames .modes')[1].firstChild.click()`);
   assert.equal(await p.eval(`document.querySelectorAll('#soloGames .modes')[1].firstChild.getAttribute('aria-pressed')`), 'true');
@@ -219,7 +219,7 @@ await test('view', 'the hill in the camera view and in WebXR, on an arena of ano
     await p.eval(`document.getElementById('playGame').click()`);
     await arena(p);
     await until('the card', () => p.shown('card'));
-    await until('the hill', async () => (await things(p)).length === 12);
+    await until('the hill', async () => (await things(p)).length === 24);
     await sleep(1000);
     const v = await view(p);
     near(v[8], 1.5, 0.01, 'length'); near(v[9], 0.1, 0.01, 'corner');
