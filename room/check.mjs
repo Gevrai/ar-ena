@@ -92,7 +92,7 @@ const input = (i, a, b, dashes, jumps, place = []) => {
 };
 const codeIn = body => JSON.parse(new TextDecoder().decode(body.subarray(1))).room;
 const TOKEN2 = Buffer.from(chance(2).subarray(0, 16)).toString('hex');
-const hello = (peer, token = '') => json(1, `{"v":4,"name":"P${peer}","color":${peer},"token":"${token}"}`);
+const hello = (peer, token = '') => json(1, `{"v":5,"name":"P${peer}","color":${peer},"token":"${token}"}`);
 
 // ---- same
 if (wanted('same')) {
@@ -111,7 +111,7 @@ if (wanted('same')) {
       receive(h, peer, input(i, ((r >> 8) & 255) / 256 - 0.5, ((r >> 16) & 255) / 256 - 0.5, dashes, dashes >> 1, i % 6 === peer ? [0, 1, 2, 3, 4, 5].map(k => ((r >> k) & 255) / 16 - 8) : []));
     }
     if (i === 10) receive(h, 1, json(3, '{"bots":3,"bot_level":3,"lives":2,"x_cm":33.3}'));
-    if (i === 20) receive(h, 1, json(3, '{"mode":1,"option":1,"y_cm":51.5,"scale":0.6,"corners":0.4,"rotation":45,"north":301.25}'));
+    if (i === 20) receive(h, 1, json(3, '{"mode":1,"option":1,"y_cm":51.5,"scale":0.6,"fill":2,"fills":[{"mode":7,"fill":1},{"mode":6,"fill":1}],"rotation":45,"north":301.25}'));
     if (i === 2010) receive(h, 1, json(3, '{"night":[{"mode":6},{"mode":7},{"mode":2}],"lives":1}'));
     if (i === 2020) receive(h, 1, json(3, '{"start":true}'));
     if (i === 6900) receive(h, 1, json(3, '{"skip":1}'));
@@ -136,8 +136,8 @@ if (wanted('same')) {
 
 // ---- fuzz
 if (wanted('fuzz')) {
-  const texts = ['{"v":4}', '{"v":1}', '{"v":1e999}', '{"mode":1,"option":1}', '{"mode":0,"y_cm":150,"x_cm":12,"scale":3,"corners":0.1}', '{"x_cm":150,"own_size":true,"team":2,"mode":4294967296}', '{"v":4,"name":"\\ud800","color":-1,"pattern":1e300,"token":null}', '{"bots":15,"bot_level":3,"lives":9,"start":true}', '{"bots":1e308,"y_cm":-0,"scale":0.5,"option":-1,"lobby":true}',
-    '{"name":"' + 'a\u0301'.repeat(900) + '"}', '['.repeat(2000), '{"start":true}', '{"lobby":true}', '{"bots":0}', '{"night":[{"mode":0},{"mode":7}],"start":true}', '{"night_random":10,"bots":2}', '{"skip":0}', '{"skip":1}', '{"night_end":true}', '{"mix":true,"team":1,"slot":3}', '{"rotation":1e999,"north":-0}', '{"night":[{"mode":1e99},{}],"skip":-1}', '{"v":4,"name":"\\u0000\\u202e<b>"}'];
+  const texts = ['{"v":5}', '{"v":1}', '{"v":1e999}', '{"mode":1,"option":1}', '{"fills":[{"mode":3,"fill":2},{"mode":1e99,"fill":-1}],"fill":2.5}', '{"fills":7}', '{"mode":0,"y_cm":150,"x_cm":12,"scale":3,"fill":1}', '{"x_cm":150,"own_size":true,"team":2,"mode":4294967296}', '{"v":5,"name":"\\ud800","color":-1,"pattern":1e300,"token":null}', '{"bots":15,"bot_level":3,"lives":9,"start":true}', '{"bots":1e308,"y_cm":-0,"scale":0.5,"option":-1,"lobby":true}',
+    '{"name":"' + 'a\u0301'.repeat(900) + '"}', '['.repeat(2000), '{"start":true}', '{"lobby":true}', '{"bots":0}', '{"night":[{"mode":0},{"mode":7}],"start":true}', '{"night_random":10,"bots":2}', '{"skip":0}', '{"skip":1}', '{"night_end":true}', '{"mix":true,"team":1,"slot":3}', '{"rotation":1e999,"north":-0}', '{"night":[{"mode":1e99},{}],"skip":-1}', '{"v":5,"name":"\\u0000\\u202e<b>"}'];
   const end = Date.now() + 15000, size = x.memory.buffer.byteLength;
   let sent = 0, taken = 0, rooms = 0, most = 0, id = 1;
   while (Date.now() < end) {
@@ -146,7 +146,7 @@ if (wanted('fuzz')) {
     rooms++;
     for (let k = 0; k < 20000 && Date.now() < end; k++) {
       const what = randomInt(100), peer = [...peers][randomInt(Math.max(1, peers.size))] || 7;
-      if (what < 3 && peers.size < 20) { const p = id++; if (connect(h, p, randomInt(5) ? code : ['', 'ZZZZ', 'é€', '0000000000000000'][randomInt(4)], randomFillSync(new Uint8Array(32)))) peers.add(p); if (randomInt(4)) receive(h, p, json(1, '{"v":4,"name":"x","color":3}')); }
+      if (what < 3 && peers.size < 20) { const p = id++; if (connect(h, p, randomInt(5) ? code : ['', 'ZZZZ', 'é€', '0000000000000000'][randomInt(4)], randomFillSync(new Uint8Array(32)))) peers.add(p); if (randomInt(4)) receive(h, p, json(1, '{"v":5,"name":"x","color":3}')); }
       else if (what < 4) { x.rm_gone(h, peer); peers.delete(peer); }
       else if (what < 30) { const m = input(randomInt(9) ? k : randomInt(2 ** 32), 0, 0, k >> 5, k >> 6, randomInt(3) ? [] : [1, 2, 3, 0, -1, 0]); if (randomInt(2)) randomFillSync(m, 5, 8); if (m.length > 16 && !randomInt(4)) randomFillSync(m, 16); receive(h, peer, m); }
       else if (what < 45) { const m = json([1, 3][randomInt(2)], texts[randomInt(texts.length)]); if (!randomInt(3)) for (let n = randomInt(6); n > 0; n--) m[randomInt(m.length)] = randomInt(256); receive(h, peer, m); }

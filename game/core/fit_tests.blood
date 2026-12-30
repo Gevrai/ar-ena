@@ -1,0 +1,86 @@
+namespace game
+
+const AREAS: [(f32, f32); 11] = [
+    (12.0, 12.0), (150.0, 150.0), (12.0, 150.0), (150.0, 12.0), (90.0, 60.0), (60.0, 90.0), (90.0, 30.0), (24.0, 25.0),
+    (25.0, 24.0), (50.5, 50.5), (149.0, 13.0),
+]
+
+test "every minigame lies in every play area in its own proportions, as large as fits, turned when that is larger" {
+    for mode in mode_numbers() {
+        let m = mode_of(mode) ?? plain(mode)
+        let tell = m.about
+        let liked = tell()
+        for (x, y) in AREAS {
+            let .Some(f) = fit_arena(mode, OWN_SHAPE, x, y) else {
+                std.test.fail_msg("mode $mode in $x by $y")
+                return
+            }
+            assert (f.y / f.x - liked.long).abs() < 0.001 && f.corner == liked.corner
+            // As it lies on the table: inside, and against two opposite sides of the area.
+            let (across, away) = if f.quarter { (f.y, f.x) } else { (f.x, f.y) }
+            assert across <= x + 0.01 && away <= y + 0.01 && ((across - x).abs() < 0.01 || (away - y).abs() < 0.01)
+            // The other way round it is not larger.
+            assert f.x + 0.01 >= x.min(y / liked.long) && f.x + 0.01 >= y.min(x / liked.long)
+            assert !f.quarter || x > y && liked.long > 1.0
+            for shape in [FILL_ROUND, FILL_SQUARE] {
+                let .Some(all) = fit_arena(mode, shape, x, y) else {
+                std.test.fail_msg("mode $mode fills $x by $y")
+                return
+            }
+                assert all.x == x.min(y) && all.y == x.max(y) && all.quarter == (x > y)
+                assert all.corner == (if shape == FILL_ROUND { 1.0f32 } else { SHARPEST })
+            }
+            // The core takes all of them, at every scale, and has never to turn them itself.
+            for shape in [OWN_SHAPE, FILL_ROUND, FILL_SQUARE] {
+                let .Some(use_) = fit_arena(mode, shape, x, y) else { continue }
+                for scale in [0.5f32, 1.0, 3.0] {
+                    let g = Game.new(1)
+                    assert g.choose(mode, 0) && g.size(use_.x, use_.y, scale, use_.corner) && !g.turned
+                    assert (g.wide * g.unit * 2.0 - use_.x).abs() < 0.1 && (g.long * g.unit * 2.0 - use_.y).abs() < 0.1
+                }
+            }
+        }
+    }
+}
+
+test "without a play area every minigame has its usual size, and only the corners can be others" {
+    for mode in mode_numbers() {
+        let m = mode_of(mode) ?? plain(mode)
+        let tell = m.about
+        let liked = tell()
+        for shape in [OWN_SHAPE, FILL_ROUND, FILL_SQUARE] {
+            let .Some(f) = fit_arena(mode, shape, 0.0, 0.0) else {
+                std.test.fail_msg("mode $mode")
+                return
+            }
+            assert f.x == 24.0 && (f.y - 24.0 * liked.long).abs() <= 0.5 && !f.quarter
+            if shape == OWN_SHAPE { assert f.corner == liked.corner }
+        }
+    }
+}
+
+test "what can't be has no fit" {
+    let inf = std.f32.INFINITY
+    for (x, y) in [(0.0f32, 24.0f32), (24.0, 0.0), (11.9, 24.0), (24.0, 150.1), (-24.0, 24.0), (std.f32.NAN, 24.0), (24.0, std.f32.NAN), (inf, 24.0)] {
+        assert fit_arena(0, OWN_SHAPE, x, y) is .None && fit_arena(0, FILL_ROUND, x, y) is .None
+    }
+    assert fit_arena(0, 3, 24.0, 24.0) is .None && fit_arena(999, 0, 24.0, 24.0) is .None && fit_arena(999, 0, 0.0, 0.0) is .None
+}
+
+test "in the smallest area the longest minigames still have room for sixteen" {
+    for mode in mode_numbers() {
+        let .Some(f) = fit_arena(mode, OWN_SHAPE, 12.0, 12.0) else { continue }
+        let g = Game.new(1)
+        assert g.choose(mode, 0) && g.size(f.x, f.y, 1.0, f.corner)
+        for i in 0u32..16 {
+            let _ = g.join(if i < 12 { 0 } else { 1 + i % 3 })
+        }
+        for k in 0u32..300 {
+            fumble(mut g, 12, k)
+            g.step()
+            check_place(g)
+        }
+        let copy = Game.new(2)
+        assert copy.load(bytes_of(g)) && bytes_of(copy) == bytes_of(g)
+    }
+}

@@ -4,9 +4,9 @@ import { Controls, Heading } from './controls.js';
 import { Look } from './look.js';
 import { dress } from './dress.js';
 import { Minigames, Sizes } from './choice.js';
-import { follow, change, kept, remembered, pick, sizeOf, wordsOf } from './sides.js';
+import { follow, change, kept, remembered, pick, wordsOf, differs } from './sides.js';
 import { Ruler } from './ruler.js';
-import { onTable, inGame } from './frame.js';
+import { onTable, inGame, isAcross } from './frame.js';
 import { pageOf, optionOf } from './modes/list.js';
 import { EXTRAS, extrasOf, freshWalls } from './extras.js';
 import { RemoteGame } from './remote.js';
@@ -90,10 +90,12 @@ export class GameScreen {
     // What this player chose last, alone or as the host: the start of the next game.
     freshWalls(load, save); // before these and the list of a night are read
     this.extras = load('extras', {}); // walls, clutter and the line for aiming, for each minigame by its key
-    this.choice = { mode: load('mode', 0), option: load('option', 0), theme: load('theme', ''), ...remembered(load('arena', undefined), load('size', 0)) };
+    this.fills = load('fills', {}); // minigames that fill the play area instead of lying in it in their own shape, by their keys
+    this.choice = { mode: load('mode', 0), option: load('option', 0), theme: load('theme', ''), ...remembered(load('arena', undefined), load('size', 0)), fill: 0 };
+    save('arena', kept(this.choice)); // from before there were play areas: without the corners
     const set = w => this.set(w);
     this.soloGames = new Minigames($('soloGames'), 'solo', set); 
-    this.sizes = new Sizes($('arenaSheet'), 'arena', set, a => (this.source ? this.source.fits(a) : a.scale), () => { if (this.remote) this.lobby.open(''); else this.sizing(false); });
+    this.sizes = new Sizes($('arenaSheet'), 'arena', set, a => (this.source ? [this.source.fit(a), this.source.fits(a), this.source.modes.find(m => m.mode === a.mode).name] : []), () => { if (this.remote) this.lobby.open(''); else this.sizing(false); });
     this.ruler = new Ruler($('ruler'));
     $('resize').onclick = () => this.sizing(true);
     $('menuArena').onclick = () => { $('panel').hidden = true; if (this.remote) this.lobby.open('arena'); else this.sizing(true); };
@@ -166,7 +168,8 @@ export class GameScreen {
     const { choice: c } = this;
     this.known(r);
     r.wish({ mode: c.mode, option: this.option, theme: c.theme, ...this.added(r) });
-    const size = kept(c);
+    const size = kept(c), fills = r.modes.filter(m => this.fills[m.key]).map(m => ({ mode: m.mode, fill: this.fills[m.key] }));
+    if (fills.length) r.wish({ fills });
     if (size) r.wish(size);
     r.wish({ tag_mm: w.tag_mm });
     r.wish({ bots: w.bots, bot_level: w.bot_level, lives: w.lives });
@@ -176,10 +179,11 @@ export class GameScreen {
   known(source) {
     const { choice: c } = this, about = source.modes.find(m => m.mode === c.mode) || source.modes[0];
     if (c.mode !== about.mode || c.option > (about.options || []).length) { c.mode = about.mode; c.option = 0; }
-    Object.assign(c, follow(c, about));
+    c.fill = this.fills[about.key] || 0;
+    Object.assign(c, follow(c, source.fit(c)));
   }
 
-  ofChoice() { return { mode: this.choice.mode, option: this.option, size: sizeOf(this.choice), extras: this.added(this.local) }; }
+  ofChoice() { const f = this.local.fit(this.choice); return { mode: this.choice.mode, option: this.option, size: [f.x, f.y, this.choice.scale, f.corners], quarter: f.quarter, extras: this.added(this.local) }; }
 
   // Walls, clutter and the line for aiming, for the chosen minigame.
   added(source) { return extrasOf(source.modes.find(m => m.mode === this.choice.mode), this.extras); }
@@ -194,8 +198,13 @@ export class GameScreen {
     if (remote && !remote.isHost) return;
     if (remote) { Object.assign(c, { mode: remote.room.mode, option: remote.room.option, theme: remote.room.theme || '', ...pick(remote.room) }); }
     const add = EXTRAS.filter(([k]) => k in what), source = remote || this.local;
-    if (!add.length) Object.assign(c, change(what));
+    if (!add.length) { const { fill, ...more } = change(what); Object.assign(c, more); }
     this.known(source);
+    if ('fill' in what) {
+      this.fills[source.modes.find(m => m.mode === c.mode).key] = what.fill;
+      save('fills', this.fills);
+      this.known(source);
+    }
     if (add.length) {
       const { key } = source.modes.find(m => m.mode === c.mode);
       this.extras[key] = { ...this.extras[key], ...Object.fromEntries(add.map(([k]) => [k, what[k]])) };
@@ -224,7 +233,7 @@ export class GameScreen {
     if (!this.source) return;
     if (this.sizing_) this.sizes.show(this.sides);
     $('menuArena').hidden = !this.maySize;
-    text($('menuSize'), `The arena is ${wordsOf({ ...this.sides, scale: this.source.fits(this.sides) || 1 })}.`);
+    text($('menuSize'), `The arena is ${wordsOf(this.sides, this.source.fit(this.sides), this.source.fits(this.sides) || 1)}.`);
     if (remote || !local) return;
     this.soloGames.show(local.modes, { ...choice, ...this.added(local) });
   }
@@ -246,11 +255,13 @@ export class GameScreen {
     if (on) this.panels();
   }
 
-  // The arena as it is now, on the table: half its sides in metres.
+  // What has to be in sight on the table, along the play area's X and Y: half the sides in metres of the arena as it is now, or
+  // of the area while that is being set.
   get half() {
-    if (!this.source) return [this.choice.x_cm / 200, this.choice.y_cm / 200];
-    const [unit, turned, wide, long] = this.source.arena, a = wide * unit / 100, b = long * unit / 100;
-    return turned ? [b, a] : [a, b];
+    const { sides, source } = this;
+    if (!source || this.sizing_) return [sides.x_cm / 200, sides.y_cm / 200];
+    const [unit, , wide, long] = source.arena, a = wide * unit / 100, b = long * unit / 100;
+    return this.across ? [b, a] : [a, b];
   }
 
   // The shares of the screen's height that panels take from its top and bottom, while the size is being set; above the lower
@@ -265,9 +276,12 @@ export class GameScreen {
 
   // Without AR: from where this player looks, in radians around the table. Where the minigame doesn't mind, and while the size
   // is being set, X lies across the screen.
-  get side() { const { page, source } = this; return page && page.heading && source && this.g && !this.sizing_ ? page.heading(this.g, source.me) + (source.arena[1] ? Math.PI / 2 : 0) - this.turn : 0; }
+  get side() { const { page, source } = this; return page && page.heading && source && this.g && !this.sizing_ ? page.heading(this.g, source.me) + (this.across ? Math.PI / 2 : 0) - this.turn : 0; }
 
-  // How far the arena is turned clockwise on the table, in radians.
+  // Does the length of the arena lie along the play area's X?
+  get across() { return isAcross(this.source.arena, this.source.quarter); }
+
+  // How far the play area is turned clockwise on the table, in radians.
   get turn() { return (this.sides.rotation || 0) * Math.PI / 180; }
 
   // Another minigame: its buttons, its look, its module.
@@ -451,7 +465,7 @@ export class GameScreen {
     const { source, controls } = this, now = this.now = performance.now();
     if (!source || !this.count) return;
     const table = onTable(picture, this.sides.rotation || 0, this.agreed());
-    let f = inGame(table, source.arena), metres = source.arena[0] / 100; // of the game's unit
+    let f = inGame(table, source.arena, source.quarter), metres = source.arena[0] / 100; // of the game's unit
     const placing = !$('hand').hidden;
     const there = !!f.view && f.state > 0, seen = there && inPicture(f.projection, f.view, metres * source.arena[2], metres * source.arena[3]);
     const gap = this.lastFrame !== undefined && now - this.lastFrame > LOST;
@@ -489,7 +503,7 @@ export class GameScreen {
     source.release(g, Math.min(1000, now - this.drawnAt || 0), this.charged ? held : null);
     this.drawnAt = now;
     const list = source.events();
-    f = inGame(table, source.arena); metres = source.arena[0] / 100; // it may have another size now
+    f = inGame(table, source.arena, source.quarter); metres = source.arena[0] / 100; // it may have another size now
     const before = this.phase, { about } = source;
     hear.picture(source, g, now, this.paused);
     this.phase = g[1]; this.tick = g[0];
@@ -509,12 +523,12 @@ export class GameScreen {
     this.falls = !!hand && hand.falls;
     if (f.view) {
       this.drawing.draw(f.projection, f.view, f.strength, metres, g, source.me, now, controls.enabled && about.controls.includes('dash') ? this.aim : null, {
-        things: g.subarray(THINGS + 1), n: g[THINGS], arena: source.arena, hand: hand && hand.r > 0 ? hand : null, aimed: hand, port: f.port, still: f.flat, tag: this.on.tag ? this.on.tag() : undefined, turn: this.turn,
+        things: g.subarray(THINGS + 1), n: g[THINGS], arena: source.arena, hand: hand && hand.r > 0 ? hand : null, aimed: hand, port: f.port, still: f.flat, tag: this.on.tag ? this.on.tag() : undefined, turn: this.turn - (source.quarter ? Math.PI / 2 : 0),
         scores: about.score === 'lives' ? null : source.scores, phones: $('figures').checked ? this.places(source.phones, unit / metres) : null, page: this.page, teams });
       this.draws.push(performance.now() - t);
       this.keepOff(throws && this.drawing.clearance < 0 && this.there);
     }
-    if (this.sizing_) { if (table.view && this.there) { const { sides } = this; this.ruler.draw(table.projection, table.view, table.port, this.canvas, this.half, [sides.x_cm, sides.y_cm], this.sizes.dragged); } else this.ruler.hide(); }
+    if (this.sizing_) { if (table.view && this.there) { const { sides } = this; this.ruler.draw(table.projection, table.view, table.port, this.canvas, this.half, [sides.x_cm, sides.y_cm], this.sizes.dragged, differs(sides, source.fit(sides))); } else this.ruler.hide(); }
     this.balls = this.used(g); this.lives = g[HEAD + source.me * EACH + 2];
     this.show(g, teams, metres);
   }

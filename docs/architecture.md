@@ -18,7 +18,7 @@ Rule: **the game knows the engine, the engine never knows the game.** No word li
 3. **A page module** that draws a view, plays events and brings its own panels.
 
 What the engine carries for a game without understanding it: saves, inputs beyond the shared ones, settings, looks.
-What both use: the phones' places around the table, the size of the table, names.
+What both use: the phones' places around the table, the play area on the table (a game only says how it lies in it), names.
 
 ## Minigames are separate from each other
 The user adds, deletes and changes them in fast iterations. So:

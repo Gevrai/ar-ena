@@ -38,16 +38,16 @@ const agree = (phones, metres, tall, limit) => {
 // ---- The host's rotation, with a marker
 { // it is remembered, doesn't fix the size, and goes with the usual size
   const one = { ...remembered(null), ...change({ rotation: 135 }) };
-  assert.ok(one.own_size && one.own_corners);
+  assert.ok(one.own_size);
   assert.deepEqual(kept(one), { rotation: 135 }); assert.deepEqual(remembered(kept(one)), one);
   assert.equal(kept({ ...one, ...change({ own_size: true }) }), null); assert.equal(wordsOf(one), '24 x 24 cm, turned by 135°');
 }
-for (const turned of [0, 1]) for (const rotation of [0, 45, 90, 200, 360]) {
+for (const [turned, quarter] of [[0, false], [1, false], [0, true]]) for (const rotation of [0, 45, 90, 200, 360]) {
   const cameras = [around(170), around(80), around(-30, 0.7, 0.1)].map(p => cameraAt(p, [0.02, 0, 0.01]));
-  const phones = cameras.map(camera => ({ camera, view: inGame(onTable({ view: M.mul(M.invertRigid(camera), marker(25)) }, rotation, 0), [12, turned]).view }));
+  const phones = cameras.map(camera => ({ camera, view: inGame(onTable({ view: M.mul(M.invertRigid(camera), marker(25)) }, rotation, 0), [12, turned], quarter).view }));
   agree(phones, 0.12, 0.1, 0.01);
   // Clockwise from above: the arena's far side points to the marker's heading and the rotation. In a turned game that is -x.
-  const far = apply(M.mul(cameras[0], phones[0].view), turned ? [1, 0, 0] : [0, 0, -1], 0), heading = Math.atan2(far[0], -far[2]) / D;
+  const far = apply(M.mul(cameras[0], phones[0].view), turned || quarter ? [1, 0, 0] : [0, 0, -1], 0), heading = Math.atan2(far[0], -far[2]) / D;
   assert.ok(Math.abs(Math.sin((heading - 25 - rotation) / 2 * D)) < 1e-4, `the far side points to ${heading}`);
   // The thumb: up on the screen is away from the player, wherever the arena is turned to.
   const h = new Heading(); h.look(phones[0].view);

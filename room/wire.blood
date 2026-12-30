@@ -3,7 +3,7 @@ namespace room
 // The messages of `docs/plan.md`, "Playing together" and "Groundwork for many minigames". The first byte is the kind,
 // numbers are little-endian.
 
-pub const VERSION: u32 = 4
+pub const VERSION: u32 = 5
 /// The longest message a phone may send, with its kind.
 pub const MAX_MESSAGE: u64 = 2049
 
@@ -39,6 +39,13 @@ priv struct Pick {
     aim: bool = false
 }
 
+/// How a minigame uses the play area: 0 in its own shape, 1 all of it with round corners, 2 with square ones.
+@derive(Copy, std.Json)
+priv struct Fill {
+    mode: f64
+    fill: f64
+}
+
 @derive(std.Json)
 priv struct Wish {
     name: Option<str> = .None
@@ -62,10 +69,14 @@ priv struct Wish {
     clutter: Option<bool> = .None
     aim: Option<bool> = .None
     theme: Option<str> = .None
+    /// The play area, for all minigames.
     x_cm: Option<f64> = .None
     y_cm: Option<f64> = .None
     scale: Option<f64> = .None
-    corners: Option<f64> = .None
+    /// For the minigame that is chosen, see `Fill`.
+    fill: Option<f64> = .None
+    /// For several, as the host's phone remembers them.
+    fills: Option<Vec<Fill>> = .None
     /// The arena on the table, clockwise from above, in degrees.
     rotation: Option<f64> = .None
     /// From any phone that sees the marker and has a compass: where the marker's top points, clockwise from magnetic north.
@@ -105,17 +116,20 @@ priv struct Listing {
     clutter: bool
     aim: bool
     theme: str
+    /// The play area; how the minigame lies in it says `gm_fit`.
     x_cm: f64
     y_cm: f64
     /// As it was asked for; where that doesn't fit the sides, the core uses the nearest that does.
     scale: f64
-    corners: f64
+    /// Of the minigame that is chosen, see `Fill`.
+    fill: u32
+    /// The arena that the core has now lies turned by a right angle in the play area. In the lobby the page may know it earlier.
+    quarter: bool
     rotation: f64
     /// None until a phone has told it.
     north: Option<f64>
-    /// The sides and the scale, or the corners, come from the minigame and not from the host.
+    /// Nobody has set a play area: the sides are the usual ones of the minigame.
     own_size: bool
-    own_corners: bool
     tag_mm: f64
     bot_level: u32
     players: Vec<Player>

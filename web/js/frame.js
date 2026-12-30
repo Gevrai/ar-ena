@@ -14,6 +14,8 @@ export const onTable = (f, rotation = 0, north = null) => {
   return by && f.view ? { ...f, view: clockwise(f.view, by) } : f;
 };
 
-// The game's length can lie along X: then its place (x, z) is at (z, -x) there. arena: from the core (gm_arena).
+// The game's length can lie along X: then its place (x, z) is at (z, -x) there. That is so where the minigame lies turned by a
+// right angle in the play area (quarter, from gm_fit), or where the core itself plays across (arena, from gm_arena).
+export const isAcross = (arena, quarter) => !!(arena[1] || quarter);
 const QUARTER = [0, 0, -1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1];
-export const inGame = (f, arena) => (arena[1] && f.view ? { ...f, view: mul(f.view, QUARTER) } : f);
+export const inGame = (f, arena, quarter) => (isAcross(arena, quarter) && f.view ? { ...f, view: mul(f.view, QUARTER) } : f);

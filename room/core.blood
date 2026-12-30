@@ -51,16 +51,20 @@ priv fn clutter_of(g: game.Game) -> bool { g.extras & game.CLUTTER != 0 }
 
 priv fn aim_of(g: game.Game) -> bool { g.extras & game.AIM != 0 }
 
-/// The platform by its sides and the scale of the game on it; in the lobby only.
-priv fn shape_arena(mut g: game.Game, x_cm: f64, y_cm: f64, scale: f64, corners: f64) {
-    let _ = g.size(x_cm.to_f32(), y_cm.to_f32(), scale.to_f32(), corners.to_f32())
+/// The platform as it lies in the play area, and the scale of the game on it; in the lobby only.
+priv fn shape_arena(mut g: game.Game, fit: game.Fit, scale: f64) {
+    let _ = g.size(fit.x, fit.y, scale.to_f32(), fit.corner)
+}
+
+/// How a minigame lies in the play area; `own`: nobody has set one.
+priv fn fit_in(mode: u32, fill: u32, own: bool, x_cm: f64, y_cm: f64) -> game.Fit {
+    let nowhere = game.Fit { x: 24.0, y: 24.0, corner: 1.0, quarter: false }
+    if own { game.fit_arena(mode, fill, 0.0, 0.0) ?? nowhere } else { game.fit_arena(mode, fill, x_cm.to_f32(), y_cm.to_f32()) ?? nowhere }
 }
 
 /// What a minigame says about itself, as far as the room needs it.
 @derive(Copy, std.Json)
 priv struct About {
-    long: f64 = 1.0
-    corner: f64 = 1.0
     /// Still being tried out: chance doesn't pick it.
     trial: bool = false
 }

@@ -99,11 +99,11 @@
     </div>
     <div id="soloSheet" hidden><div id="soloGames"></div><div id="soloSkin"><p>Your marble</p><div id="soloColors" class="cells" role="group" aria-label="Colour"></div><div id="soloPatterns" class="cells marbles" role="group" aria-label="Marble"></div></div></div>
     <svg id="ruler" hidden aria-hidden="true"></svg>
-    <div id="arenaSheet" role="group" aria-label="Size of the arena" hidden></div>
+    <div id="arenaSheet" role="group" aria-label="Play area on the table" hidden></div>
     <div id="card" hidden>
       <b id="title"></b><span id="place"></span>
       <div id="scores" hidden></div>
-      <div class="chooseRow soloOnly"><button id="choose" aria-expanded="false"></button><button id="resize">Arena size</button></div>
+      <div class="chooseRow soloOnly"><button id="choose" aria-expanded="false"></button><button id="resize">Play area</button></div>
       <div class="row soloOnly"><button id="fewer" aria-label="Fewer bots">−</button><span id="botCount"></span><button id="more" aria-label="More bots">+</button></div>
       <div class="row soloOnly" id="levels" role="group" aria-label="How good the bots are"><button></button><button></button><button></button></div>
       <div id="soloTeams" class="teamRow soloOnly" role="group" aria-label="Teams" hidden></div>
@@ -141,7 +141,7 @@
     <p class="quiet" id="tagFrom"></p>
     </div>
     <p class="quiet roomOnly" id="ruled"></p>
-    <div class="gameOnly"><p class="quiet" id="menuSize"></p><button id="menuArena" hidden>Change the arena’s size</button></div>
+    <div class="gameOnly"><p class="quiet" id="menuSize"></p><button id="menuArena" hidden>Change the play area</button></div>
     <label class="trackOnly">Arena diameter <b id="sizeText"></b><input id="size" type="range" min="12" max="80" step="1"></label>
     <div class="arOnly">
     <div id="lensBox">

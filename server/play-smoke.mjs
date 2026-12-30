@@ -79,7 +79,7 @@ class Phone {
     const ws = this.ws = new WebSocket(`wss://localhost:${port}/api/play${code && `?room=${code}`}`);
     ws.binaryType = 'arraybuffer';
     return new Promise((done, fail) => {
-      ws.onopen = () => ws.send(json(1, { v: 4, name: this.name, color: 3, pattern: 1, token }));
+      ws.onopen = () => ws.send(json(1, { v: 5, name: this.name, color: 3, pattern: 1, token }));
       ws.onclose = () => { this.closed = true; done(this); };
       ws.onerror = () => fail(new Error(`${this.name}: connection failed`));
       ws.onmessage = e => { this.hear(new Uint8Array(e.data)); if (this.welcome || this.refused) done(this); };
@@ -222,7 +222,7 @@ const garbage = [
   () => frame(Buffer.concat([Buffer.of(1 + randomInt(5)), randomBytes(randomInt(40))])),
   () => frame(Buffer.concat([Buffer.of(2), randomBytes(15)])),
   () => { const b = Buffer.alloc(16); b[0] = 2; b.writeUInt32LE(randomInt(2 ** 32), 1); b.writeFloatLE(pick([NaN, Infinity, -Infinity, 1e38, -0, 1e-45]), 5); b.writeFloatLE(pick([NaN, 3e38, 1]), 9); b[13] = randomInt(256); b[14] = randomInt(256); return frame(b); },
-  () => frame(Buffer.from(`\x03{"${pick(['bots', 'lives', 'color', 'pattern', 'x_cm', 'y_cm', 'scale', 'corners', 'rotation', 'north', 'mode', 'option', 'team', 'own_size', 'tag_mm', 'bot_level', 'start'])}":${pick(oddNumbers)},"name":${pick(oddNames)}}`)),
+  () => frame(Buffer.from(`\x03{"${pick(['bots', 'lives', 'color', 'pattern', 'x_cm', 'y_cm', 'scale', 'fill', 'fills', 'rotation', 'north', 'mode', 'option', 'team', 'own_size', 'tag_mm', 'bot_level', 'start'])}":${pick(oddNumbers)},"name":${pick(oddNames)}}`)),
   () => frame(Buffer.from(`\x03{"start":true,"bots":${randomInt(16)},"bot_level":${1 + randomInt(3)}}`)),
   () => frame(Buffer.from(`\x01{"v":${pick(oddNumbers)},"name":${pick(oddNames)},"token":${pick(oddNames)}}`)),
   () => frame(Buffer.from(`\x03${'['.repeat(randomInt(2040))}`)),
@@ -242,7 +242,7 @@ async function sendGarbage(seconds) {
       const s = await raw(pick(['', '', '?room=0000', '?room=%ff%00', `?room=${'A'.repeat(3000)}`, '?&&=&room'])).catch(() => null);
       if (!s) { check(false, 'a new connection was refused'); return; }
       connections += 1;
-      if (randomInt(10)) write(s, frame(json(1, { v: 4, name: 'Mallory' })));
+      if (randomInt(10)) write(s, frame(json(1, { v: 5, name: 'Mallory' })));
       for (let i = 0; i < 60 && !s.gone && now() < end; i++) {
         write(s, pick(garbage)());
         sent += 1;
@@ -277,7 +277,7 @@ if (wanted('trouble')) {
     const code = host.welcome.room, query = `?room=${code}`;
     // One that stops taking anything, though it stays connected.
     const stalled = await raw(query);
-    stalled.write(frame(json(1, { v: 4, name: 'Stalled' })));
+    stalled.write(frame(json(1, { v: 5, name: 'Stalled' })));
     await sleep(300);
     stalled.pause();
     // Slow readers of the live stream and of a file.
@@ -294,7 +294,7 @@ if (wanted('trouble')) {
     const breaking = (async () => {
       for (let i = 0; i < 40; i++) {
         const s = await raw(query);
-        s.write(frame(json(1, { v: 4, name: `Gone ${i}`, token: again.welcome.token })));
+        s.write(frame(json(1, { v: 5, name: `Gone ${i}`, token: again.welcome.token })));
         s.write(frame(randomBytes(30)).subarray(0, 9));
         await sleep(randomInt(100));
         randomInt(2) ? s.destroy() : s.reset();
@@ -333,7 +333,7 @@ if (wanted('chromium')) {
     ws.binaryType = 'arraybuffer';
     const send = (kind, value) => ws.send(new Uint8Array([kind, ...new TextEncoder().encode(JSON.stringify(value))]));
     let last = 0, n = 0;
-    ws.onopen = () => send(1, { v: 4, name: 'Chromium', color: 1, pattern: 1 });
+    ws.onopen = () => send(1, { v: 5, name: 'Chromium', color: 1, pattern: 1 });
     ws.onmessage = e => {
       const kind = new Uint8Array(e.data)[0];
       seen.kinds[kind] = (seen.kinds[kind] || 0) + 1;

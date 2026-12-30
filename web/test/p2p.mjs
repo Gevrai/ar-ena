@@ -97,7 +97,7 @@ await test('play', 'host and two guests: names, skins, sizes, start, a round, re
   assert.deepEqual(await g.eval(`[...document.querySelectorAll('#people span')].map(e => e.textContent)`), ['Ada', '<b>Bo', 'Cy'], 'in the order they came');
   await until('30 cm', async () => (await g.text('facts')).startsWith('Arena 30 x 30 cm'));
   for (let cm = 31; cm <= 62; cm++) { await set(h, 'arenaX', cm); await sleep(16); }
-  await until('62 cm', async () => (await g.text('facts')).startsWith('Arena 62 x 30 cm'));
+  await until('62 cm', async () => (await g.text('facts')).startsWith('Arena 30 x 30 cm in a play area of 62 x 30 cm'));
   await tab(g, 'skin');
   await g.eval(`document.querySelectorAll('#colors button')[8].click(); document.querySelectorAll('#patterns button')[12].click()`);
   await tab(c, 'skin');
@@ -134,7 +134,7 @@ await test('early', 'a guest who is in before the host has entered: waits, and g
   await g.click('meetPlay');
   await until('waits', async () => /Joining/.test(await small(g)));
   // The host's own page is another peer without a network: its hello brings the welcome, and with it the room's code.
-  await h.eval(`(() => { const l = room.dial(); l.onmessage = () => {}; l.onclose = () => {}; l.onopen = () => { const t = new TextEncoder().encode('\\x01{"v":4,"name":"Ada","color":1,"pattern":0,"token":""}'); l.send(t); }; })()`);
+  await h.eval(`(() => { const l = room.dial(); l.onmessage = () => {}; l.onclose = () => {}; l.onopen = () => { const t = new TextEncoder().encode('\\x01{"v":5,"name":"Ada","color":1,"pattern":0,"token":""}'); l.send(t); }; })()`);
   await until('in', async () => (await g.shown('lobby')) && (await count(g)) === '2');
   quiet(h, g);
 });

@@ -1,0 +1,43 @@
+namespace game
+
+/// How a minigame lies in the play area, the free place on the table that the host has set: in the middle of it.
+@derive(Copy, Eq)
+pub struct Fit {
+    /// The sides for `Game.size`, in centimetres, the shorter one first.
+    pub x: f32
+    pub y: f32
+    /// For `Game.size`, too: 0.1 to 1, round.
+    pub corner: f32
+    /// Turned on the table by a right angle, since it fits larger so: its length lies along the area's x. The core plays as
+    /// ever; who draws it turns it.
+    pub quarter: bool
+}
+
+/// What the host wants for one minigame: its own proportions and corners, or all of the play area, round or square.
+pub const OWN_SHAPE: u32 = 0
+pub const FILL_ROUND: u32 = 1
+pub const FILL_SQUARE: u32 = 2
+/// The shorter side while nobody has set a play area.
+const USUAL_CM: f32 = 24.0
+/// The sides that a play area can have.
+const LEAST_AREA: f32 = 12.0
+
+/// The arena of a minigame in a play area of `x_cm` (left and right) by `y_cm` (away and back), as large as fits. Both 0:
+/// nobody has set one, and it has its usual size. None for a minigame or numbers that can't be.
+pub fn fit_arena(mode: u32, shape: u32, x_cm: f32, y_cm: f32) -> Option<Fit> {
+    let .Some(m) = mode_of(mode) else { return .None }
+    if shape > FILL_SQUARE { return .None }
+    let tell = m.about
+    let liked = tell()
+    let corner = if shape == FILL_ROUND { 1.0f32 } else if shape == FILL_SQUARE { SHARPEST } else { liked.corner }
+    if x_cm == 0.0 && y_cm == 0.0 {
+        return .Some(Fit { x: USUAL_CM, y: sim.near(USUAL_CM * liked.long, 1.0), corner, quarter: false })
+    }
+    for v in [x_cm, y_cm] {
+        if !(v >= LEAST_AREA && v <= MOST_CM) { return .None }
+    }
+    let (less, more) = (x_cm.min(y_cm), x_cm.max(y_cm))
+    if shape != OWN_SHAPE { return .Some(Fit { x: less, y: more, corner, quarter: x_cm > y_cm }) }
+    let wide = less.min(more / liked.long)
+    .Some(Fit { x: wide, y: wide * liked.long, corner, quarter: x_cm > y_cm && liked.long > 1.0 })
+}

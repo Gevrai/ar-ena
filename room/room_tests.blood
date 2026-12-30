@@ -58,7 +58,7 @@ priv fn count_of(t: Table, peer: u32, kind: u8) -> u32 {
 
 priv fn join(mut t: Table, peer: u32, code: str, name: str = "Ann", color: u32 = 0, token: str = "") {
     t.hub.open(peer, code, chance(peer))
-    say(mut t, peer, HELLO, "{\"v\":4,\"name\":\"$name\",\"color\":$color,\"pattern\":2,\"token\":\"$token\"}")
+    say(mut t, peer, HELLO, "{\"v\":5,\"name\":\"$name\",\"color\":$color,\"pattern\":2,\"token\":\"$token\"}")
 }
 
 /// The welcome; an empty room code stands for none.
@@ -83,11 +83,11 @@ priv fn nothing_listed() -> Listing {
         x_cm: 0.0,
         y_cm: 0.0,
         scale: 0.0,
-        corners: 0.0,
+        fill: 9,
+        quarter: false,
         rotation: 0.0,
         north: .None,
         own_size: false,
-        own_corners: false,
         tag_mm: 0.0,
         bot_level: 0,
         players: [],
@@ -143,7 +143,7 @@ test "the first makes a room, others come with its code" {
     let t = table()
     join(mut t, 1, "", "Ann", 5)
     let first = welcome_of(t, 1)
-    assert first.v == 4
+    assert first.v == 5
     assert first.room.len() == 4
     for c in first.room.chars() {
         assert CODE_SIGNS.contains(std.text.from_scalar(c))
@@ -177,7 +177,7 @@ test "refusals: unknown code, other version, full, too many rooms" {
     say(mut t, 20, HELLO, "{\"v\":1,\"name\":\"Old\"}")
     assert refused_of(t, 20) == "version"
     t.hub.open(21, code, chance(21))
-    say(mut t, 21, HELLO, "{\"v\":5,\"new\":[]}")
+    say(mut t, 21, HELLO, "{\"v\":6,\"new\":[]}")
     assert refused_of(t, 21) == "version"
     let small = table(2)
     join(mut small, 1, "")
@@ -197,7 +197,7 @@ test "when all rooms are taken, the one left alone longest makes way" {
     t.hub.gone(1)
     run(mut t, 10)
     join(mut t, 4, "")
-    assert welcome_of(t, 4).v == 4
+    assert welcome_of(t, 4).v == 5
     join(mut t, 5, welcome_of(t, 2).room)
     assert refused_of(t, 5) == "room"
     join(mut t, 6, welcome_of(t, 1).room, "Ann", 0, welcome_of(t, 1).token)
@@ -211,7 +211,7 @@ test "two rooms with the same luck get different codes" {
     let t = table()
     for p in 1u32..4 {
         t.hub.open(p, "", chance(1))
-        say(mut t, p, HELLO, "{\"v\":4}")
+        say(mut t, p, HELLO, "{\"v\":5}")
     }
     let a = welcome_of(t, 1).room
     let b = welcome_of(t, 2).room
@@ -346,9 +346,9 @@ test "who joins during a round watches until the next one, even when bots took a
 
 test "only the host's wishes about the game count" {
     let (t, _) = full_table(2)
-    say(mut t, 2, WISH, r#"{"name":"  Bo\u202eb ","color":11,"pattern":4,"x_cm":50,"y_cm":40,"scale":2,"corners":0.5,"own_size":true,"mode":1,"tag_mm":60,"bots":3,"lives":5,"start":true}"#)
+    say(mut t, 2, WISH, r#"{"name":"  Bo\u202eb ","color":11,"pattern":4,"x_cm":50,"y_cm":40,"scale":2,"fill":1,"fills":[{"mode":0,"fill":2}],"rotation":9,"own_size":true,"mode":1,"tag_mm":60,"bots":3,"lives":5,"start":true}"#)
     let list = list_of(mut t, 1)
-    assert list.x_cm == 24.0 && list.y_cm == 24.0 && list.scale == 1.0 && list.corners == 1.0 && list.own_size && list.own_corners && list.mode == 0
+    assert list.x_cm == 24.0 && list.y_cm == 24.0 && list.scale == 1.0 && list.fill == 0 && list.own_size && list.mode == 0
     assert list.players.len() == 2
     assert list.players[1].name == "Bob"
     assert list.players[1].color == 11
@@ -359,7 +359,7 @@ test "only the host's wishes about the game count" {
     assert list_of(mut t, 1).players[0].color == 0
     say(mut t, 1, WISH, "{\"x_cm\":50.5,\"tag_mm\":60,\"lives\":5,\"start\":true}")
     let after = list_of(mut t, 2)
-    assert after.x_cm == 50.5 && after.y_cm == 24.0 && !after.own_size && after.own_corners
+    assert after.x_cm == 50.5 && after.y_cm == 24.0 && !after.own_size && after.fill == 0
     assert after.tag_mm == 60.0
     assert is_playing(t.hub.rooms[0].game)
     assert t.hub.rooms[0].game.balls[0].lives == 5
@@ -391,7 +391,8 @@ test "after a round the host leads everybody back to the lobby, others and other
 test "wishes outside the limits change nothing" {
     let (t, _) = full_table(1)
     for wish in [
-        "{\"x_cm\":11}", "{\"y_cm\":1e300}", "{\"x_cm\":150.1}", "{\"y_cm\":-24}", "{\"scale\":0.4}", "{\"scale\":3.1}", "{\"length_cm\":50}", "{\"corners\":0}", "{\"corners\":1.1}",
+        "{\"x_cm\":11}", "{\"y_cm\":1e300}", "{\"x_cm\":150.1}", "{\"y_cm\":-24}", "{\"scale\":0.4}", "{\"scale\":3.1}", "{\"length_cm\":50}", "{\"fill\":-1}", "{\"fill\":3}", "{\"corners\":0.5}",
+        "{\"fills\":[]}", "{\"fills\":[{\"mode\":99,\"fill\":1},{\"mode\":31,\"fill\":1},{\"mode\":0,\"fill\":7},{\"mode\":-1,\"fill\":2}]}",
         "{\"mode\":999}", "{\"mode\":-1}", "{\"option\":7}", "{\"option\":1}", "{\"mode\":1,\"option\":2}", "{\"own_size\":false}",
         "{\"team\":3}", "{\"team\":-1}", "{\"diameter_cm\":50}", "{\"tag_mm\":-1}", "{\"bots\":16}", "{\"bots\":-1}",
         "{\"bot_level\":0}", "{\"bot_level\":4}", "{\"lives\":0}", "{\"lives\":99}", "{\"color\":16}", "{\"color\":-3}",
@@ -400,7 +401,7 @@ test "wishes outside the limits change nothing" {
         say(mut t, 1, WISH, wish)
     }
     let list = list_of(mut t, 1)
-    assert list.x_cm == 24.0 && list.y_cm == 24.0 && list.scale == 1.0 && list.corners == 1.0 && list.own_size && list.own_corners
+    assert list.x_cm == 24.0 && list.y_cm == 24.0 && list.scale == 1.0 && list.fill == 0 && !list.quarter && list.own_size
     assert list.mode == 0 && list.option == 0
     assert list.tag_mm == 45.0
     assert list.bot_level == 1
@@ -581,46 +582,86 @@ test "random bytes never trap and never reach others" {
     assert t.hub.rooms.len() >= 1
 }
 
-test "both sides and the scale are set each on its own, and the core gets a scale that fits" {
-    let (t, _) = full_table(1)
-    let size: Vec<(str, f64, f64, f64, f64)> = [
-        ("{\"y_cm\":60}", 24.0, 60.0, 1.0, 12.0),
-        ("{\"x_cm\":150}", 150.0, 60.0, 1.0, 12.0),
-        ("{\"scale\":2}", 150.0, 60.0, 2.0, 24.0),
-        ("{\"y_cm\":12}", 150.0, 12.0, 2.0, 10.0),
-        ("{\"x_cm\":30,\"y_cm\":40}", 30.0, 40.0, 2.0, 24.0),
-        ("{\"scale\":0.5}", 30.0, 40.0, 0.5, 6.0),
-    ]
-    for (wish, x, y, scale, unit) in size {
-        say(mut t, 1, WISH, wish)
-        let list = list_of(mut t, 1)
-        assert list.x_cm == x && list.y_cm == y && list.scale == scale && !list.own_size && list.own_corners
-        let g = t.hub.rooms[0].game
-        assert g.unit.to_f64() == unit && g.turned == (x > y)
-        assert (g.long.to_f64() * unit * 2.0 - x.max(y)).abs() < 0.1 && (g.wide.to_f64() * unit * 2.0 - x.min(y)).abs() < 0.1
-    }
-    say(mut t, 1, WISH, "{\"corners\":0.25}")
-    assert (t.hub.rooms[0].game.corner - t.hub.rooms[0].game.wide * 0.25).abs() < 0.01 && !list_of(mut t, 1).own_corners
+/// The sides of the arena that the core has, in cm: shorter, longer.
+priv fn cm_of(t: Table) -> (f64, f64) {
+    let g = t.hub.rooms[0].game
+    ((g.wide * g.unit * 2.0).to_f64(), (g.long * g.unit * 2.0).to_f64())
 }
 
-test "a minigame brings its size until the host sets one, and again when asked" {
+priv fn is_near(a: (f64, f64), b: (f64, f64)) -> bool { (a.0 - b.0).abs() < 0.1 && (a.1 - b.1).abs() < 0.1 }
+
+test "both sides of the play area and the scale are set each on its own, and the core gets a scale that fits" {
+    let (t, _) = full_table(1)
+    // The wish; the play area and the scale; then sumo's disc in it, and centimetres of a unit.
+    let size: Vec<(str, f64, f64, f64, f64, f64)> = [
+        ("{\"scale\":2}", 24.0, 24.0, 2.0, 24.0, 20.0),
+        ("{\"y_cm\":60}", 24.0, 60.0, 2.0, 24.0, 20.0),
+        ("{\"x_cm\":150}", 150.0, 60.0, 2.0, 60.0, 24.0),
+        ("{\"scale\":1}", 150.0, 60.0, 1.0, 60.0, 12.0),
+        ("{\"y_cm\":12}", 150.0, 12.0, 1.0, 12.0, 10.0),
+        ("{\"x_cm\":30,\"y_cm\":40}", 30.0, 40.0, 1.0, 30.0, 12.0),
+        ("{\"scale\":0.5}", 30.0, 40.0, 0.5, 30.0, 6.0),
+    ]
+    for (wish, x, y, scale, disc, unit) in size {
+        say(mut t, 1, WISH, wish)
+        let list = list_of(mut t, 1)
+        assert list.x_cm == x && list.y_cm == y && list.scale == scale && !list.quarter && list.own_size == (y == 24.0)
+        assert t.hub.rooms[0].game.unit.to_f64() == unit && !t.hub.rooms[0].game.turned && is_near(cm_of(t), (disc, disc))
+    }
+}
+
+test "a minigame brings its size until the host sets a play area, and again when asked; the scale stays" {
     let (t, _) = full_table(2)
-    say(mut t, 1, WISH, "{\"mode\":1,\"option\":1}")
+    say(mut t, 1, WISH, "{\"mode\":1,\"option\":1,\"scale\":1.5}")
     let list = list_of(mut t, 2)
-    assert list.mode == 1 && list.option == 1 && list.own_size
-    assert list.x_cm == 24.0 && list.y_cm == (24.0 * about(1).long).round() && list.corners == about(1).corner
+    let usual = fit_in(1, 0, true, 0.0, 0.0)
+    assert list.mode == 1 && list.option == 1 && list.own_size && list.scale == 1.5
+    assert list.x_cm == 24.0 && list.y_cm == usual.y.to_f64()
     // Another option keeps the minigame; another minigame begins without one.
     say(mut t, 1, WISH, "{\"option\":0}")
     assert list_of(mut t, 2).mode == 1 && list_of(mut t, 2).option == 0
-    say(mut t, 1, WISH, "{\"option\":1,\"y_cm\":60,\"x_cm\":30,\"corners\":0.5}")
+    say(mut t, 1, WISH, "{\"option\":1,\"y_cm\":60,\"x_cm\":30}")
     say(mut t, 1, WISH, "{\"mode\":0}")
     let kept = list_of(mut t, 2)
-    assert kept.mode == 0 && kept.option == 0
-    assert kept.y_cm == 60.0 && kept.x_cm == 30.0 && kept.corners == 0.5 && !kept.own_size && !kept.own_corners
+    assert kept.mode == 0 && kept.option == 0 && kept.y_cm == 60.0 && kept.x_cm == 30.0 && !kept.own_size && kept.scale == 1.5
+    assert is_near(cm_of(t), (30.0, 30.0))
     say(mut t, 1, WISH, "{\"own_size\":true}")
     let own = list_of(mut t, 2)
-    assert own.x_cm == 24.0 && own.y_cm == 24.0 && own.scale == 1.0 && own.corners == 1.0 && own.own_size && own.own_corners
+    assert own.x_cm == 24.0 && own.y_cm == 24.0 && own.scale == 1.0 && own.own_size
     assert t.hub.rooms[0].game.long == 1.0
+}
+
+test "in one play area every minigame has its own shape, or what the host wants for it alone" {
+    let (t, _) = full_table(2)
+    say(mut t, 1, WISH, "{\"x_cm\":90,\"y_cm\":60}")
+    assert is_near(cm_of(t), (60.0, 60.0)) && !list_of(mut t, 2).quarter && t.hub.rooms[0].game.corner == t.hub.rooms[0].game.wide
+    // Petanque's court is longer than wide: it lies across.
+    say(mut t, 1, WISH, "{\"mode\":7}")
+    let list = list_of(mut t, 2)
+    assert list.mode == 7 && list.fill == 0 && list.quarter && list.x_cm == 90.0 && list.y_cm == 60.0
+    assert is_near(cm_of(t), (30.0, 90.0)) && !t.hub.rooms[0].game.turned
+    say(mut t, 2, WISH, "{\"fill\":1}")
+    say(mut t, 1, WISH, "{\"fill\":2}")
+    assert list_of(mut t, 2).fill == 2 && is_near(cm_of(t), (60.0, 90.0))
+    // The others don't change by it, and another area doesn't change it.
+    say(mut t, 1, WISH, "{\"mode\":0}")
+    assert list_of(mut t, 2).fill == 0 && is_near(cm_of(t), (60.0, 60.0))
+    say(mut t, 1, WISH, "{\"fill\":1,\"y_cm\":100}")
+    assert list_of(mut t, 2).fill == 1 && !list_of(mut t, 2).quarter && is_near(cm_of(t), (90.0, 100.0))
+    say(mut t, 1, WISH, "{\"mode\":7}")
+    assert list_of(mut t, 2).fill == 2 && is_near(cm_of(t), (90.0, 100.0))
+    say(mut t, 1, WISH, "{\"fill\":0}")
+    assert is_near(cm_of(t), (33.33, 100.0)) && !list_of(mut t, 2).quarter
+    // With the usual size again only the corners are others.
+    say(mut t, 1, WISH, "{\"mode\":0,\"own_size\":true,\"fill\":2}")
+    assert list_of(mut t, 2).own_size
+    let g = t.hub.rooms[0].game
+    assert g.wide == 1.0 && g.long == 1.0 && g.corner < 0.11
+    // What a host's phone remembers comes all at once.
+    say(mut t, 1, WISH, "{\"x_cm\":90,\"y_cm\":60,\"fills\":[{\"mode\":0,\"fill\":0},{\"mode\":8,\"fill\":1},{\"mode\":99,\"fill\":1}]}")
+    assert list_of(mut t, 2).fill == 0 && is_near(cm_of(t), (60.0, 60.0))
+    say(mut t, 1, WISH, "{\"mode\":8}")
+    assert list_of(mut t, 2).fill == 1 && is_near(cm_of(t), (60.0, 90.0)) && list_of(mut t, 2).quarter
 }
 
 test "the host turns the arena for everybody, over all minigames, until the usual size is asked for" {
@@ -632,7 +673,7 @@ test "the host turns the arena for everybody, over all minigames, until the usua
     }
     say(mut t, 1, WISH, "{\"mode\":1}")
     let list = list_of(mut t, 2)
-    assert list.rotation == 135.0 && list.own_size && list.own_corners && list.north is .None
+    assert list.rotation == 135.0 && list.own_size && list.north is .None
     say(mut t, 1, WISH, "{\"own_size\":true}")
     assert list_of(mut t, 2).rotation == 0.0
 }
@@ -665,10 +706,10 @@ test "during a round the minigame stays; a new size counts from the next one on"
     let (t, _) = full_table(2)
     say(mut t, 1, WISH, "{\"lives\":1,\"start\":true}")
     run(mut t, 200)
-    say(mut t, 1, WISH, "{\"mode\":1,\"y_cm\":48}")
+    say(mut t, 1, WISH, "{\"mode\":1,\"fill\":2,\"y_cm\":48}")
     let list = list_of(mut t, 2)
-    assert list.mode == 0 && list.y_cm == 48.0
-    assert t.hub.rooms[0].game.long == 1.0
+    assert list.mode == 0 && list.y_cm == 48.0 && list.x_cm == 24.0
+    assert t.hub.rooms[0].game.long == 1.0 && list.fill == 2
     t.hub.receive(2, input(1, 1.0))
     let steps: u32 = 0
     while is_playing(t.hub.rooms[0].game) && steps < 600 {
