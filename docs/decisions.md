@@ -299,3 +299,7 @@ decided. Never delete an entry; write a new one that replaces it.
 - Compass, agreed: used once, when the arena is placed by hand, and never after, so nothing drifts. Everybody puts the arena on
   about the same spot; with each phone's place relative to it that gives everybody's place, roughly, which is enough. Two fingers
   twist the arena for oneself, the rotation in the size panel turns it for everyone. A marker in view takes over.
+
+## 2026-12-30 — After a game of three (user)
+- Played with three: "it worked super well". The game between phones without the server (p2p) is what they try next.
+- Tag, zombies and crown have the walls on by default: "its weird to respawn". The host can still take them away.
