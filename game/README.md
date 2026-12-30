@@ -174,7 +174,8 @@ What happens in several phases at once, or a round that never ends, is the usual
 | Teams | `m.teams = true`; `g.side(i) == g.side(j)` |
 | Several rounds | `m.rounds = 3`, or 0: as many as players, and `g.turn` is somebody else at the start of each. Points stay, the most win in the end. `m.enough` ends a series early, `m.extra` adds rounds while the lead is shared |
 | Loose balls that are played off each other | `Throw.exact`: they hit at the exact moment, so cuts are true at every speed; `Throw.cushion`: what comes back from the boards of `m.walled` |
-| A hole in the floor | `g.loose[k].sunk = true`: the ball falls through, meets nobody, and is gone after 0.3 s. Draw it as a `POCKET`. Example: `billiard_count` |
+| A table with cushions and pockets | `m.walled`, `m.rail`: how wide the rail is, `m.pockets`: pushes `g.field().pocket(sx, sz, mouth)` for each (`sim/pocket.blood`). The balls roll in `g.field()`, smaller than the platform, and bounce off cushions and jaws for any ball size. `g.pockets[k].takes(x, z)`: over the hole; `sim.rolls(..)`: how far a ball rolls straight on and into which pocket; `pocket_thing(p)` in `show`. Example: `billiard` |
+| A ball that falls in | `g.loose[k].sunk = true`: it meets nobody, and is gone after 0.3 s. Example: `billiard_count` |
 | Colours for loose balls without an owner | `m.paint`, a `fn(Loose) -> u32`: 0, or 1 + colour (0 to 15 the players', 16 white, 17 black) + 32 * kind of marble |
 | Loose balls of another size | `m.loose_size`: a ball's radius as a share of the others', from what the ball itself holds |
 | Where one throws from | `m.may_stand(g, i)`: false counts as too near, for a line of your own; show it yourself as a thing |
@@ -426,7 +427,7 @@ only. Mode `m` has its own from `100 * m` on.
 | 1002 | BILLIARD_FAST | 9.0 | 3.0 to 11.5 | at full power; in between it grows with the square of the power |
 | 1003 | BILLIARD_ROUGH | 1.6 | 0.5 to 10.0 | speed a rolling marble loses in a second |
 | 1004 | BILLIARD_CUSHION | 0.75 | 0.1 to 0.95 | share of the speed that comes back from a cushion |
-| 1005 | BILLIARD_POCKET | 1.5 | 1.2 to 3.0 | a pocket's radius in marble radii; up to 1.6 times larger on large tables |
+| 1005 | BILLIARD_POCKET | 2.4 | 1.6 to 3.5 | half a corner pocket's mouth in marble radii; up to 1.6 times larger on large tables. Holes, side pockets and the rail's width follow from it |
 | 1006 | BILLIARD_TURNS | 36 | 6 to 200 | turns in all |
 | 1007 | BILLIARD_ROW | 3 | 1 to 99 | shots in a row at most |
 
