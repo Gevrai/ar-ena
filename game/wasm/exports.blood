@@ -98,6 +98,19 @@ pub fn gm_size(h: u64, x_cm: f32, y_cm: f32, scale: f32, corners: f32) -> u32 {
 @export("gm_scale")
 pub fn gm_scale(x_cm: f32, y_cm: f32, scale: f32) -> f32 { game.unit_for(x_cm, y_cm, scale) / game.UNIT }
 
+/// How a minigame lies in a play area (0 by 0: nobody has set one): the sides and the corners for `gm_size`, and 1 if it is
+/// turned by a right angle. shape: 0 its own, 1 round and 2 square over all of the area. Writes 4 values, or gives 0.
+@export("gm_fit")
+pub fn gm_fit(mode: u32, shape: u32, x_cm: f32, y_cm: f32, mut out: [f32]) -> u32 {
+    let .Some(f) = game.fit_arena(mode, shape, x_cm, y_cm) else { return 0 }
+    if out.len() < 4 { return 0 }
+    out[0] = f.x
+    out[1] = f.y
+    out[2] = f.corner
+    out[3] = if f.quarter { 1.0 } else { 0.0 }
+    4
+}
+
 @export("gm_arena")
 pub fn gm_arena(h: u64, mut out: [f32]) -> u32 {
     let .Some(g) = std.hot.try_box_take<game.Game>(h) else { return 0 }

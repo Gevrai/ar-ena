@@ -17,7 +17,7 @@ import { CoreGame, blend, readEvents, HEAD, EACH, SLOTS, SIZE, PLACE, STEP, LOBB
 
 import { Connection, jsonOf } from './connection.js';
 import { INPUT, WISH, ROOM, STATE, EVENTS, NIGHT } from './link.js';
-import { change, sizeOf } from './sides.js';
+import { change } from './sides.js';
 
 const KEPT = 256;       // own inputs remembered; a power of 2
 const AHEAD = 45;       // steps; further than this from the last state nothing is forecast
@@ -26,7 +26,7 @@ const FADE = 90;        // ms in which a difference fades to 37 %
 const SAME = 20;        // steps apart that two reports of the same event can be
 const SAMPLES = 6;      // states that settle how far ahead to run
 const PACE = 100;       // ms between two sizes while a slider moves
-const SIZES = ['x_cm', 'y_cm', 'scale', 'corners', 'rotation', 'tag_mm'];
+const SIZES = ['x_cm', 'y_cm', 'scale', 'rotation', 'tag_mm'];
 const FORESEEN = [HIT, DASH, BACK, JUMP, LAND, STRIKE, MISS];
 const now = () => performance.now();
 const middle = a => a.sort((x, y) => x - y)[a.length >> 1];
@@ -205,11 +205,11 @@ export class RemoteGame extends CoreGame {
     if (bytes.length > 2048) return;
     new Uint8Array(x.memory.buffer, this.dataPtr, bytes.length).set(bytes);
     if (x.gm_load(this.h, this.dataPtr, bytes.length) !== 1) { if (this.line.wanted) { this.close(); this.onRefused('version'); } return; }
-    const [unit, turned] = this.arena;
+    const [unit] = this.arena, { quarter } = this;
     this.reshape();
     this.read(this.truth);
     // Another unit or a turned arena: all places mean something else now.
-    const other = unit !== this.arena[0] || turned !== this.arena[1];
+    const other = unit !== this.arena[0] || quarter !== this.quarter;
     this.fetch(x.gm_scores, this.scores);
     // In the lobby every ball shows with how many lives a round starts.
     const lives = this.truth[HEAD + this.me * EACH + 2];
@@ -261,10 +261,13 @@ export class RemoteGame extends CoreGame {
   reshape() {
     if (!this.room) return;
     this.read(this.truth);
-    if (this.truth[1] !== LOBBY) return;
-    const { arena, room } = this, { x_cm, y_cm, corners } = room, unit = this.fits(room) * 12, half = [Math.min(x_cm, y_cm) / 2 / unit, Math.max(x_cm, y_cm) / 2 / unit];
-    const right = [unit, x_cm > y_cm ? 1 : 0, ...half, half[0] * corners];
-    if (unit && right.some((v, i) => Math.abs(arena[i] - v) > 0.01)) this.x.gm_size(this.h, ...sizeOf(room));
+    if (this.truth[1] !== LOBBY) { this.quarter = !!this.room.quarter; return; }
+    const { arena, room } = this, f = this.fit(room);
+    if (!f) return;
+    this.quarter = f.quarter;
+    const unit = this.fits(room) * 12, half = [f.x / 2 / unit, f.y / 2 / unit];
+    const right = [unit, 0, ...half, half[0] * f.corners];
+    if (unit && right.some((v, i) => Math.abs(arena[i] - v) > 0.01)) this.x.gm_size(this.h, f.x, f.y, room.scale, f.corners);
   }
 
   // The balls stay where they were drawn; the difference to where they should be fades.

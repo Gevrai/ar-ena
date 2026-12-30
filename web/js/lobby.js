@@ -127,7 +127,7 @@ export class Lobby {
         if (known(room) && this.about.teams) mark(row, p, game.isHost, p.slot === game.me, this.act.wish);
         $('people').append(row);
       }
-      text($('facts'), `Arena ${wordsOf({ ...room, scale: game.fits(room) || room.scale })}${this.about.score === 'lives' ? `, ${this.lives === 1 ? '1 life' : this.lives + ' lives'}` : ''}`);
+      text($('facts'), `Arena ${wordsOf(room, game.fit(room), game.fits(room) || room.scale)}${this.about.score === 'lives' ? `, ${this.lives === 1 ? '1 life' : this.lives + ' lives'}` : ''}`);
     }
     if (this.tab === 'skin') {
       const taken = new Map(room.players.filter(p => !p.bot && p.slot !== game.me).map(p => [p.color, p.name])); // bots step back

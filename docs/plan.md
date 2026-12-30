@@ -381,6 +381,21 @@ Differences from version 1; another version is refused with `version`, and the p
 - Input: 16 bytes, or 40 with the phone's place (six f32: place and direction in the arena's unit), about 10 times a second; in a
   minigame that throws 56, with four f32 more for how the phone is held (`gm_hold`). The one that lets go of a throw always has them. The others' places come in the states (`gm_save`).
 
+## The play area (built 2026-12-30)
+What the host sets, x and y, is the **play area**: the free place on the table, the same for all minigames. This replaces what the next section
+says about whose size it is, about corners and about turning; units, scale and limits there still hold.
+- **A minigame lies in the middle of it** in its own proportions and with its own corners (`long`, `corner` in `gm_about`), as large as fits,
+  turned by a right angle where that is larger. The core always gets the shorter side as x; the page turns (`frame.js`), so `gm_arena` never
+  says "turned" there.
+- **`fill`, for one minigame alone**: 0 its own shape, 1 all of the area with round corners, 2 with square ones. The room keeps it for each
+  minigame by its number, the host's phone by its key (`fills`), and tells the room all of them when it opens one.
+- `gm_fit(mode, fill, x_cm, y_cm, out: [f32]) -> u32`: 4 values: the sides and corners for `gm_size`, 1 if turned. x and y 0: nobody has set
+  an area, so it is 24 cm wide and as long as it likes. `gm_size` takes sides from 4 cm on, for long minigames in the smallest area.
+- "Usual size" forgets area, scale and rotation, not `fill`. The scale alone no longer sets an area.
+
+**Messages, protocol version 5**, otherwise like version 4: in place of `corners` the wishes have `fill` (for the chosen minigame) and `fills`
+(`[{mode, fill}]`), the listing `fill` and `quarter` (is the arena that the core has now turned); `own_corners` is gone.
+
 ## The size of the arena (built 2026-12-29)
 Three numbers, each on its own: **x** (left and right on the table) and **y** (away and back), 12 to 150 cm, either may be the
 longer one, and the **scale** of all that is on it, 0.5 to 3.

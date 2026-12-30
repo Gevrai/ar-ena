@@ -14,7 +14,10 @@
 //                       and 12 for each as gm_things gives them. Reused.
 //   arena               at its full size, as gm_arena gives it: cm of a unit, does its length lie along the table's x, half its
 //                       width, half its length, its corners' radius
-//   fits(size)          the scale that is used for such an arena (sides.js)
+//   fit(sides)          how the minigame (mode) lies in such a play area (sides.js): {x, y: its sides in cm, the shorter one first,
+//                       corners, quarter: is it turned by a right angle}
+//   quarter             the same of the arena that the core has now
+//   fits(sides)         the scale that is used there
 //   scores, phones      17 and 96 numbers, as gm_scores and gm_phones give them; kept up by view()
 //   modes, about        what every minigame says about itself, in the order of the list, and the present one (gm_about)
 //   events()            [{kind, slot, other, strength, x, y, z, tick}] since the last call
@@ -100,6 +103,7 @@ export class CoreGame {
     if (!this.viewPtr || !this.eventPtr || !this.textPtr) throw new Error('Out of memory in the game part.');
     [this.old, this.new, this.out] = [0, 0, 0].map(() => new Float32Array(SIZE));
     this.arena = new Float32Array([12, 0, 1, 1, 1]);
+    this.quarter = false;
     this.scores = new Float32Array(SLOTS + 1); this.phones = new Float32Array(SLOTS * PLACE);
     this.slides = new Map(); // a loose ball's number: how far from its place it is drawn
     this.h = 0n;
@@ -167,7 +171,12 @@ export class CoreGame {
     return yes;
   }
 
-  fits(a) { return this.x.gm_scale(a.x_cm, a.y_cm, a.scale); }
+  fit(a) {
+    if (!this.x.gm_fit(a.mode, a.fill || 0, a.own_size ? 0 : a.x_cm, a.own_size ? 0 : a.y_cm, this.textPtr, 4)) return null;
+    const [x, y, corners, quarter] = new Float32Array(this.x.memory.buffer, this.textPtr, 4);
+    return { x, y, corners, quarter: !!quarter };
+  }
+  fits(a) { const f = this.fit(a); return f ? this.x.gm_scale(f.x, f.y, a.scale) : 0; }
 
   // Tells the core where this phone is.
   put(p) { this.x.gm_phone(this.h, this.me, ...p.slice(0, PLACE)); if (p.length > PLACE) this.x.gm_hold(this.h, this.me, ...p.slice(PLACE)); }
@@ -198,7 +207,7 @@ export class LocalGame extends CoreGame {
     this.canPause = true;
     this.tunes = new Map();
     this.team = 0; // the own one, 1 or 2; a new game forgets it, so it is set again
-    this.chosen = { mode: this.modes[0].mode, option: 0, size: [24, 24, 1, 1], extras: {} };
+    this.chosen = { mode: this.modes[0].mode, option: 0, size: [24, 24, 1, 1], quarter: false, extras: {} };
     this.open(0);
   }
 
@@ -224,10 +233,11 @@ export class LocalGame extends CoreGame {
     const { mode, option, size, extras } = this.chosen;
     this.x.gm_mode(this.h, mode, option);
     this.x.gm_size(this.h, ...size);
+    this.quarter = !!this.chosen.quarter;
     this.x.gm_extras(this.h, bitsOf(extras));
   }
 
-  // Counts at once in the lobby, otherwise from the next start on. what: any of {mode, option, size: as gm_size takes it, extras (extras.js)}.
+  // Counts at once in the lobby, otherwise from the next start on. what: any of {mode, option, size: as gm_size takes it, quarter, extras (extras.js)}.
   choose(what) {
     Object.assign(this.chosen, what);
     if (this.new[1] !== LOBBY) return;

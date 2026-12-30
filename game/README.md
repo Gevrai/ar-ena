@@ -258,12 +258,16 @@ test "native play of <key> gives the recorded numbers" {
 matters is in `memo`, scores and the core's own fields. Between steps numbers lie on the grids of the saves (`sim/pack.blood`).
 
 ## The size of the arena
-Players set two sides in centimetres and the scale, each on its own (`Game.size`). What a minigame may count on:
+The host sets the play area, the free place on the table, once for all minigames (two sides in centimetres), and the scale. A minigame
+lies in the middle of it as large as fits, in the proportions and with the corners of its `about` (`long`, `corner`), and turned by a right
+angle where that is larger; or for that minigame alone, as the host wants, it fills the area with round or square corners. All of that is
+`fit_arena` in `core/fit.blood`, for the room and the page (`gm_fit`); `Game.size` takes the result. So a minigame's own shape is the usual
+one, but **every length and all corners are still possible**. What it may count on:
 - **The unit is what the scale changes**: 12 cm times the scale, `g.unit`. A ball, a speed, a jump, a hill or a pause in units
   is right at every scale and needs no thought.
 - **The arena reaches from `-g.wide` to `g.wide` in x and from `-g.long` to `g.long` in z.** `wide` is 1 only at the usual size; it
-  can be 0.6 to 7.5, `long` from `wide` to 7.5 (`NARROWEST`, `LARGEST`). `long` is never the shorter one: when the table's x is
-  the longer side, the page turns the game by a right angle, and no minigame notices.
+  can be 0.6 to 7.5, `long` from `wide` to 7.5 (`NARROWEST`, `LARGEST`). `long` is never the shorter one: when the length
+  lies along the table's x, the page turns the game by a right angle, and no minigame notices.
 - **What belongs to the arena as a whole follows it**: a place across is a share of `g.wide`, one along a share of `g.long`, a goal
   as wide as the end takes `g.wide`. `g.platform()`, `g.any_place(margin)`, `g.outline(half)` and `platform.inset(margin)` do already.
 - **Never 1.0 for the edge**, and `LARGEST` in `trusts`. A thing should fit at 0.6: `min` with a share of `g.wide`.

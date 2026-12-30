@@ -1,6 +1,6 @@
 // The panels where a minigame and the arena are chosen: in the lobby by the host, and alone before a round. Everything about the minigames comes from the core (gm_about), and about the themes from the looks. act(what)
-// gets the same words as the room's wishes: {mode}, {option}, {walls}, {clutter}, {aim}, {theme}, {x_cm}, {y_cm}, {scale}, {rotation}, {corners}, {own_size: true}.
-import { LEAST, MOST, LEAST_SCALE, MOST_SCALE } from './sides.js';
+// gets the same words as the room's wishes: {mode}, {option}, {walls}, {clutter}, {aim}, {theme}, {x_cm}, {y_cm}, {scale}, {rotation}, {fill}, {own_size: true}.
+import { LEAST, MOST, LEAST_SCALE, MOST_SCALE, OWN, ROUND, SQUARE, arenaOf, differs } from './sides.js';
 import { swatch } from './dress.js';
 import { pageOf } from './modes/list.js';
 import { EXTRAS } from './extras.js';
@@ -9,7 +9,6 @@ const still = () => document.getElementById('ar').dataset.what === 'flat'; // no
 
 const text = (e, t) => { if (e.textContent !== t) e.textContent = t; };
 const make = (tag, box, more = {}) => { const e = Object.assign(document.createElement(tag), more); box.append(e); return e; };
-const ROUND = 1, SQUARE = 0.1;
 const group = (box, className, name) => { const e = make('div', box, { className }); e.setAttribute('role', 'group'); e.setAttribute('aria-label', name); return e; };
 // Brings a card into the middle of its row, without moving anything else on the page.
 const centre = (row, card) => { if (card && row.clientWidth) row.scrollLeft = card.offsetLeft - (row.clientWidth - card.offsetWidth) / 2; };
@@ -83,14 +82,17 @@ export class Minigames {
   }
 }
 
-// The arena: its sides X and Y, each on its own, the scale of the game on it, how it is turned, and its corners.
+// The play area: its sides X and Y, each on its own, the scale of the game, how it is turned; and for the chosen minigame alone,
+// whether it lies there in its own shape or fills it.
 const snapped = v => { const n = Math.round(v / 45) * 45; return Math.abs(v - n) <= 3 ? n : v; };
 const PERCENT = { min: LEAST_SCALE * 100, max: MOST_SCALE * 100, step: 5 };
 export class Sizes {
-  // fits(now): the scale that the core uses for such an arena, which is another one where too little or too much would fit;
+  // fits(now): [how the minigame lies there (game.js), the scale that the core uses, which is another one where too little or too
+  // much would fit, the minigame's name];
   // done(): the panel may close.
   constructor(box, id, act, fits, done) {
     this.fits = fits; this.movedAt = -9999;
+    this.words = make('p', box, { id: id + 'Words' });
     const slider = (key, word, limits, k = 1, fine = v => v) => {
       const label = make('label', box, { className: 'slide' }), name = make('span', label, { textContent: word }), input = make('input', label, { type: 'range', ...limits, id: id + word }), b = make('b', label);
       name.className = 'name';
@@ -99,8 +101,8 @@ export class Sizes {
     };
     const cm = { min: LEAST, max: MOST, step: 1 };
     this.sliders = [slider('x_cm', 'X', cm), slider('y_cm', 'Y', cm), slider('scale', 'Scale', PERCENT, 0.01), slider('rotation', 'Turn', { min: 0, max: 360, step: 1 }, 1, snapped)];
-    const row = group(box, 'modes', 'Corners');
-    this.corners = [[ROUND, 'Round'], [SQUARE, 'Square']].map(([corners, word]) => { const b = make('button', row, { textContent: word, id: id + word, onclick: () => act({ corners }) }); b.corners = corners; return b; });
+    const row = group(box, 'modes', 'Shape of this minigame');
+    this.fills = [[OWN, 'Own shape', 'Shape'], [ROUND, 'Round', 'Round'], [SQUARE, 'Square', 'Square']].map(([fill, word, name]) => { const b = make('button', row, { textContent: word, id: id + name, onclick: () => act({ fill }) }); b.fill = fill; return b; });
     this.own = make('button', row, { textContent: 'Usual size', id: id + 'Own', onclick: () => act({ own_size: true }) });
     make('button', row, { textContent: 'Done', id: id + 'Done', className: 'main', onclick: done });
   }
@@ -108,15 +110,17 @@ export class Sizes {
   // Which side is being dragged, for the lines in the arena.
   get dragged() { return performance.now() - this.movedAt < 1200 ? this.moved : ''; }
 
-  // now: as in sides.js
+  // now: as in sides.js, with mode and fill
   show(now) {
+    const [fit, scale, name] = this.fits(now);
+    text(this.words, `Play area ${Math.round(now.x_cm)} x ${Math.round(now.y_cm)} cm${fit && differs(now, fit) ? `, ${name} ${arenaOf(now, fit)}` : ''}`);
     for (const { key, b, input, k } of this.sliders) {
-      const v = Math.round((now[key] || 0) / k), used = key === 'scale' ? Math.round((this.fits(now) || now.scale) * 100) : v;
+      const v = Math.round((now[key] || 0) / k), used = key === 'scale' ? Math.round((scale || now.scale) * 100) : v;
       text(b, key === 'scale' ? `${used}%${used < v - 1 ? ' max' : used > v + 1 ? ' min' : ''}` : key === 'rotation' ? v + '°' : v + ' cm');
       b.classList.toggle('limited', Math.abs(used - v) > 1);
       if (Math.abs(+input.value - v) >= input.step) input.value = v;
     }
-    for (const b of this.corners) b.setAttribute('aria-pressed', String(Math.abs(now.corners - b.corners) < 0.01));
-    this.own.disabled = !!now.own_size && !!now.own_corners && !now.rotation;
+    for (const b of this.fills) b.setAttribute('aria-pressed', String((now.fill || OWN) === b.fill));
+    this.own.disabled = !!now.own_size && !now.rotation && now.scale === 1;
   }
 }

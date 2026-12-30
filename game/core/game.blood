@@ -326,8 +326,9 @@ fn Game.reshape(mut g: Game, wide: f32, long: f32, corner: f32, unit: f32, turne
 /// Centimetres of a unit at scale 1: half of the usual 24.
 pub const UNIT: f32 = 12.0
 const UNIT_GRID: f32 = 1000.0
-/// The sides of an arena on a table, and the scales one can ask for.
-const LEAST_CM: f32 = 12.0
+/// The sides of an arena on a table, and the scales one can ask for. The shortest is that of a long minigame in the smallest
+/// play area, see `fit_arena`.
+const LEAST_CM: f32 = 4.0
 const MOST_CM: f32 = 150.0
 const LEAST_SCALE: f32 = 0.5
 const MOST_SCALE: f32 = 3.0
