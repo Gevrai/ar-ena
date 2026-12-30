@@ -81,11 +81,28 @@ test "how much clutter there is follows the arena, and it is uneven" {
     assert few >= 90 && many > few * 2
 }
 
+test "a minigame begins with its own extras, walls at most, and the host's choice stays with the option" {
+    assert [id for id in mode_numbers() if (mode_of(id) ?? plain(0)).preset != 0] == [3u32, 4, 5]
+    for mode in mode_numbers() {
+        let m = mode_of(mode) ?? plain(0)
+        assert m.preset & ~(m.allows & WALLS) == 0
+        let g = Game.new(3)
+        assert g.join(0) is .Some(_) && g.choose(if mode == 0 { 1 } else { 0 }, 0) && g.choose(mode, 0)
+        assert g.extras == m.preset && g.has_walls() == (m.preset == WALLS || m.walled)
+        assert m.card().contains(if m.preset == WALLS { "\"preset\":[\"walls\"]" } else { "\"preset\":[]" })
+        let copy = Game.new(4)
+        assert copy.load(bytes_of(g)) && copy.extras == m.preset
+        // Taken away, they stay away while the minigame is the same.
+        assert g.add_extras(0) && g.choose(mode, m.options - 1) && g.extras == 0
+    }
+}
+
 test "only what a minigame allows, only in the lobby, and off again with another one" {
     for mode in mode_numbers() {
         let g = Game.new(3)
         let allows = (mode_of(mode) ?? plain(0)).allows
         assert g.choose(mode, 0)
+        assert g.add_extras(0)
         let plain_state = bytes_of(g)
         assert g.add_extras(255) && g.extras == allows && g.pieces.is_empty() == (allows & CLUTTER == 0)
         let copy = Game.new(4)

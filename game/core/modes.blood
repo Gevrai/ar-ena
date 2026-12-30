@@ -52,6 +52,8 @@ pub struct Mode {
     pub walled: bool
     /// What the host may add, `WALLS | CLUTTER | AIM` (`core/extras.blood`).
     pub allows: u32
+    /// Which of those are on until the host takes them away. Walls only: nothing else is laid out for it.
+    pub preset: u32
     /// The platform curves up to this height in its middle, and balls run down to the edge.
     pub dome: f32
     /// The dome is a roof that falls to the middle of the two ends (`ROOF_FLAT` in sim/shape.blood), `dome` high for each
@@ -177,6 +179,7 @@ fn plain(id: u32) -> Mode {
         enough: never,
         walled: false,
         allows: 0,
+        preset: 0,
         dome: 0.0,
         ridge: false,
         lives: usual_lives,

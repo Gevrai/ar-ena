@@ -8,6 +8,7 @@ fn zombies() -> Mode {
     let m = plain(5)
     m.about = zombies_about
     m.allows = WALLS | CLUTTER
+    m.preset = WALLS
     m.least = 3
     m.rounds = 0
     m.ball = zombies_ball

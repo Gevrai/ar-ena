@@ -358,8 +358,8 @@ pub fn Game.choose(mut g: Game, id: u32, option: u32) -> bool {
     let .Some(mode) = mode_of(id) else { return false }
     if !(g.phase is .Lobby) || option >= mode.options { return false }
     let had_balls = g.has_balls()
-    // Every minigame begins without them.
-    if g.mode != id { g.extras = 0 }
+    // Every minigame begins with its own; choosing its option keeps the host's.
+    if g.mode != id { g.extras = mode.preset }
     g.mode = id
     g.option = option
     g.begin()

@@ -7,7 +7,7 @@ priv fn zombie_round(n: u32) -> Game {
     for _ in 0..n {
         let _ = g.join(0)
     }
-    assert g.choose(5, 0) && g.start()
+    assert g.choose(5, 0) && g.add_extras(0) && g.start()
     g.turn = 0
     g.memo[ZOMBIES_WHO] = 1
     run(mut g, 181)
@@ -110,7 +110,7 @@ test "as many rounds as players, each begins one, and the most points win" {
     for i in 0u32..4 {
         let _ = g.join(1 + i % 3)
     }
-    assert g.choose(5, 0) && g.start()
+    assert g.choose(5, 0) && g.add_extras(0) && g.start()
     let began: u32 = 0
     for round in 1u32..=4 {
         assert g.round == round && g.rounds() == 4 && g.turn < 4 && zombies_is(g, g.turn.to_u64())
@@ -173,7 +173,7 @@ test "broken data about the zombies is refused" {
 }
 
 test "native play of zombies gives the recorded numbers" {
-    check_long_play(LongPlay { mode: 5, option: 0, long: 1.5, corner: 0.6, people: 0, bots: 3, sum: 2124889046 })
-    check_long_play(LongPlay { mode: 5, option: 0, long: 1.0, corner: 1.0, people: 3, bots: 5, sum: 264435517 })
-    check_long_play(LongPlay { mode: 5, option: 0, long: 2.5, corner: 0.3, people: 2, bots: 14, sum: 2343020731 })
+    check_long_play(LongPlay { mode: 5, option: 0, long: 1.5, corner: 0.6, people: 0, bots: 3, sum: 4026190456 })
+    check_long_play(LongPlay { mode: 5, option: 0, long: 1.0, corner: 1.0, people: 3, bots: 5, sum: 337636507 })
+    check_long_play(LongPlay { mode: 5, option: 0, long: 2.5, corner: 0.3, people: 2, bots: 14, sum: 2437016622 })
 }

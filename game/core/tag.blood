@@ -8,6 +8,7 @@ fn tag() -> Mode {
     let m = plain(4)
     m.about = tag_about
     m.allows = WALLS | CLUTTER
+    m.preset = WALLS
     m.ball = tag_ball
     m.numbers = [
         // Seconds of a round, and how many more with many players.

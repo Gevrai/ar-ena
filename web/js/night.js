@@ -151,6 +151,7 @@ export class Night {
         li.dataset.mode = e.mode;
         if (no) { li.classList.add('unfit'); make('small', name, '', `${no}: would be skipped`); }
         const options = a.options || [];
+        for (const [k] of allowed(a)) e[k] = !!(e[k] ?? (a.preset || []).includes(k)); // a list kept from before may not say
         if (options.length) {
           const o = button(li, e.option ? options[e.option - 1] : first || 'Usual', () => { e.option = (e.option + 1) % (options.length + 1); this.keep(); }, 'option');
           o.disabled = !!only && only(still) !== undefined;

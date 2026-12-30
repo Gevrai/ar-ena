@@ -6,7 +6,7 @@ priv fn for_crown(n: u32) -> Game {
     for _ in 0..n {
         let _ = g.join(0)
     }
-    assert g.choose(3, 0) && g.start()
+    assert g.choose(3, 0) && g.add_extras(0) && g.start()
     run(mut g, 180)
     for i in 0..n.to_u64() {
         put_ball(mut g, i, -0.8 + i.to_f32() * 0.3, 0.6, 0.0, 0.0)
@@ -114,6 +114,6 @@ test "what the crown remembers is saved, and foreign nonsense is refused" {
 }
 
 test "native play of the crown gives the recorded numbers" {
-    check_long_play(LongPlay { mode: 3, option: 0, long: 1.3, corner: 0.6, people: 0, bots: 4, sum: 807142376 })
-    check_long_play(LongPlay { mode: 3, option: 0, long: 1.0, corner: 1.0, people: 3, bots: 9, sum: 2777344737 })
+    check_long_play(LongPlay { mode: 3, option: 0, long: 1.3, corner: 0.6, people: 0, bots: 4, sum: 541667907 })
+    check_long_play(LongPlay { mode: 3, option: 0, long: 1.0, corner: 1.0, people: 3, bots: 9, sum: 3955169885 })
 }

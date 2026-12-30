@@ -6,7 +6,7 @@ priv fn with_it(n: u32) -> Game {
     for _ in 0..n {
         let _ = g.join(0)
     }
-    assert g.choose(4, 0) && g.start()
+    assert g.choose(4, 0) && g.add_extras(0) && g.start()
     run(mut g, 181)
     assert how_many(events_of(mut g), TAG_NEW) == (n + 4) / 5
     g.memo[TAG_HOLDER] = 0
@@ -83,5 +83,5 @@ test "a tie that nothing breaks ends without a winner" {
 }
 
 test "native play of tag gives the recorded numbers" {
-    check_long_play(LongPlay { mode: 4, option: 0, long: 1.5, corner: 0.6, people: 3, bots: 5, sum: 4226907454 })
+    check_long_play(LongPlay { mode: 4, option: 0, long: 1.5, corner: 0.6, people: 3, bots: 5, sum: 165331421 })
 }

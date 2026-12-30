@@ -54,6 +54,10 @@ fn Mode.card(m: Mode) -> str {
     if m.allows & CLUTTER != 0 { extras.push("clutter") }
     if m.allows & AIM != 0 { extras.push("aim") }
     put_list(mut out, "extras", extras)
+    // Those on by itself.
+    let preset: Vec<str> = []
+    if m.preset & WALLS != 0 { preset.push("walls") }
+    put_list(mut out, "preset", preset)
     put_number(mut out, "rounds", m.rounds)
     put_hundredths(mut out, "long", a.long)
     put_hundredths(mut out, "corner", a.corner)
