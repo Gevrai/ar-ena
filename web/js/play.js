@@ -279,6 +279,7 @@ export class GameScreen {
     this.hits = has('hit'); // the same button and the same bit as the dash, but the moment counts: nothing is kept for later
     this.controls.offer(page.stick ? page.stick(option, this.still) : has('stick'), [has('dash') || this.hits, has('jump'), has('throw')]);
     text($('dashButton').firstElementChild, this.hits ? 'Hit' : 'Dash');
+    text($('throwButton').firstElementChild, page.button || 'Throw');
     $('pad').classList.toggle('nodash', !has('dash') && !this.hits);
     this.shown = '';
   }
@@ -463,8 +464,9 @@ export class GameScreen {
     // A throw starts where the phone is at that moment: while charging and when letting go it goes with every picture.
     // Without AR there is no true place, only the one a throw needs.
     const throws = source.about.controls.includes('throw'), page = pageOf(source.about.key), unit = page.steers || metres;
-    const spot = throws && f.view ? heldAt(f.view, f.projection, metres, this.drawing.tall) : null;
-    if (this.charging || this.charged || page.steers || now - (this.placedAt || 0) >= PLACED) {
+    let spot = throws && f.view ? heldAt(f.view, f.projection, metres, this.drawing.tall) : null;
+    if (spot && f.flat && page.walks && this.g) spot = page.walks(spot, this.g, source.me, this.thumb || 0, now - (this.drawnAt || now));
+    if (this.charging || this.charged || page.steers || (page.aims && this.g && this.g[15] === source.me) || now - (this.placedAt || 0) >= PLACED) {
       this.placedAt = now;
       if (this.there && f.state === 1 && (!f.flat || throws)) { this.knownAt = now; source.place(spot || placeOf(f.view, unit, this.drawing.tall * metres / unit)); } else if (this.remote) source.place(null);
     }
@@ -479,8 +481,9 @@ export class GameScreen {
     if (!this.paused) {
       const c = controls.read();
       this.charging = c.held[2];
+      this.thumb = controls.enabled ? c.x : 0;
       if (controls.enabled) this.act(c); else source.input(0, 0, 0);
-    } else { controls.rest(); this.wish = 0; }
+    } else { controls.rest(); this.wish = this.thumb = 0; }
     // A thrown ball starts where it was seen in the hand.
     const g = this.g = source.view(f.t), held = spot && source.hand(spot);
     source.release(g, Math.min(1000, now - this.drawnAt || 0), this.charged ? held : null);
@@ -506,7 +509,7 @@ export class GameScreen {
     this.falls = !!hand && hand.falls;
     if (f.view) {
       this.drawing.draw(f.projection, f.view, f.strength, metres, g, source.me, now, controls.enabled && about.controls.includes('dash') ? this.aim : null, {
-        things: g.subarray(THINGS + 1), n: g[THINGS], arena: source.arena, hand, port: f.port, still: f.flat, tag: this.on.tag ? this.on.tag() : undefined, turn: this.turn,
+        things: g.subarray(THINGS + 1), n: g[THINGS], arena: source.arena, hand: hand && hand.r > 0 ? hand : null, aimed: hand, port: f.port, still: f.flat, tag: this.on.tag ? this.on.tag() : undefined, turn: this.turn,
         scores: about.score === 'lives' ? null : source.scores, phones: $('figures').checked ? this.places(source.phones, unit / metres) : null, page: this.page, teams });
       this.draws.push(performance.now() - t);
       this.keepOff(throws && this.drawing.clearance < 0 && this.there);

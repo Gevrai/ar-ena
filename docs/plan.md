@@ -346,7 +346,8 @@ detail) -> handle`, then meshes and surface pictures as bytes for WebGL. `web/js
 shape of the arena, and the kinds, places and sizes of the things (`gm_things`); it knows no minigame.
 
 **Things, settled 2026-12-29.** The core's numbers hold: 1 hill, 2 loose ball, 3 ring in the air, 4 mark, 5 throwing line,
-6 boards, 7 dome, 8 wall; new ones from 9 on: 9 goal, 10 paddle, 11 clutter, 12 post. What a **mark** (4) looks like is its state: 0 plain, 1 bomb,
+6 boards, 7 dome, 8 wall; new ones from 9 on: 9 goal, 10 paddle, 11 clutter, 12 post, 13 pocket,
+14 cue. What a **mark** (4) looks like is its state: 0 plain, 1 bomb,
 2 crown, 3 "it", 4 zombie; new looks get the next number. With an owner it is on that ball, without one it lies at its place.
 Its progress runs from 0 to 1 (a fuse, time held). Themes may draw them their own way.
 
@@ -357,7 +358,7 @@ Calls and themes: `look/README.md`. For the module of a minigame (`web/js/modes/
 - `mark(x, y, z, size, colour, alpha, kind, param)`, in the arena's unit. Flat on the floor: 0 shadow, 1 ring (param: its inner
   edge), 2 clock (param: the share left), 3 disc. Facing the camera: 4 glow, 5 spark, 7 puff, 9 flame, 10 dot, 11 clock, 12 dot with a dark edge.
 - `scene` (`table.js`): `things` with `kind state x y z hx hy hz owner progress corner extra`, `balls`, `shape`, `now`, `me`, `floor(x, z)`,
-  `g` (the view), `names`, `colors`, `teams` (a team per slot, or null), `eye` (this phone's place).
+  `g` (the view), `names`, `colors`, `teams` (a team per slot, or null), `eye` (this phone's place), `hand` (what `gm_hand` tells of the own throw, or null).
 - **Throwing** is drawn for every minigame with `throw` (`hold` and `fence` in `look.js`): the ball in hand with its power and the dotted
   line as `gm_hand` gives them (game/README.md, "Throwing"), the
   striped line, near it a red wall, and too close a red flash. The closed ring is the core's thing 5. The button is there while

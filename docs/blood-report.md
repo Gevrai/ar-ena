@@ -346,3 +346,10 @@ About 280 lines more and 160 of tests; native and wasm gave the same numbers at 
 - Refused four times, all for missing types: float literals in tuples and lists, `.Some(..)` in one branch of an `if`, `??` between two
   options. Each message named the fix. Tests then failed on one wrong expectation.
 - Found in passing: `room/check.mjs` and the native test share one checksum, so a new field in the listing changes it once, by hand.
+
+## 2026-12-30: Billiards (Opus 5.6)
+735 lines of Blood and 399 of tests, about 100 shared. Native and wasm gave the same numbers at once, and all older checksums stayed the same.
+- Refused: calling a function value of type `fn(.., mut [f32]) -> u32` with `mut out` made `out` read-only for the rest of the function
+  ("cannot mutate read parameter `out`"), though it is declared `mut`, and the message pointed at an innocent later line. With
+  `mut Vec<f32>` in the function's type it works.
+- Two tests with the same words in different files are refused, since all share one namespace.

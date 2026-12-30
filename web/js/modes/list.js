@@ -12,6 +12,10 @@
 //                        here), lost (this phone's place isn't known)}
 //   board(box, s)        optional: fills the box that is shown in place of lives and points
 //   stands(g, x, z)      optional: how far that place is from where one may not throw, below 0 there; without it the core's line counts
+//   aims                 true: others see where one aims before the throw, so on one's turn the phone's place goes with every picture
+//   button               optional: the word on the button for throwing
+//   walks(spot, g, me, thumb, ms)  optional, without AR: where the phone of who throws counts as being, ten numbers as `spot`; thumb: the
+//                        stick to the right, -1 to 1, held for ms
 //   heading(g, me)       optional: from where one looks without AR, in radians around the table
 // and for one that is steered in its own way:
 //   steers               the phone steers: its place goes with every picture, in units of so many metres instead of half the arena
@@ -27,6 +31,7 @@ import { hoops } from './hoops.js';
 import { petanque } from './petanque.js';
 import { goals } from './goals.js';
 import { ringer } from './ringer.js';
+import { billiard } from './billiard.js';
 
 export const PAGES = [
   hill,
@@ -38,6 +43,7 @@ export const PAGES = [
   petanque,
   goals,
   ringer,
+  billiard,
 ];
 
 export const pageOf = key => PAGES.find(p => p.key === key) || { key };

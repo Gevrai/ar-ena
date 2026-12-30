@@ -17,9 +17,9 @@ export class Table {
   floor(x, z) { return floorAt(this.g, x, z); }
 
   // As in Look.draw().
-  fill(g, me, now, aim, { things = g.subarray(THINGS + 1), n = g[THINGS], walls = g[1] === LOBBY, scores = null, phones = null, page = null, teams = null, arena = null } = {}) {
+  fill(g, me, now, aim, { things = g.subarray(THINGS + 1), n = g[THINGS], walls = g[1] === LOBBY, scores = null, phones = null, page = null, teams = null, arena = null, aimed = null } = {}) {
     const { shape, full } = this;
-    this.g = g; this.now = now; this.me = me; this.aim = aim; this.walls = walls; this.page = page; this.teams = teams;
+    this.g = g; this.now = now; this.me = me; this.aim = aim; this.walls = walls; this.page = page; this.teams = teams; this.hand = aimed;
     this.phase = g[1]; this.seconds = g[2];
     shape.x = g[4]; shape.z = g[8]; shape.corner = g[9];
     // Where it hasn't shrunk this is the shape itself.
