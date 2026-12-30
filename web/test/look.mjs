@@ -96,7 +96,7 @@ for (const t of process.argv.includes('--drawn') ? [] : themes) {
   check(`${t.key}: decoration is low (${high.toFixed(3)}) and inside the free table`, high <= LOW + (bare ? 0.16 : 0) && room < 1e-3, `${high} ${room}`);
   check(`${t.key}: at most ${corners} corners, ${all} triangles`, corners < 30000 && all < 30000);
   let things = 0;
-  for (const kind of [1, 3, 5, 6, 7, 8, 9, 10, 11, 12, 30, 64, 65, 66, 67, 68, 69, 80, 81, 82, 83, 84, 85, 86]) for (const detail of [0, 1, 2]) for (const box of [{ hx: 0.3, hy: 0.1, hz: 0.3, c: 0.3 }, { hx: 0.5, hy: 0.05, hz: 0.1, c: 0.02 }]) { const m = models.thing(t.number, kind, detail); things += wrong(m, place(m, box), box.c < 0.2); }
+  for (const kind of [1, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 30, 64, 65, 66, 67, 68, 69, 80, 81, 82, 83, 84, 85, 86]) for (const detail of [0, 1, 2]) for (const box of kind === 14 ? [{ hx: 0.02, hy: 0.1, hz: 1, c: 0 }] : [{ hx: 0.3, hy: 0.1, hz: 0.3, c: 0.3 }, { hx: 0.5, hy: 0.05, hz: 0.1, c: 0.02 }]) { const m = models.thing(t.number, kind, detail); things += wrong(m, place(m, box), box.c < 0.2); }
   check(`${t.key}: every kind of thing, known or not`, things === 0, `${things} wrong`);
 }
 {
@@ -159,6 +159,9 @@ if (!process.argv.includes('--models')) {
     await run('theme=wood&level=1&long=1&corner=1&size=0.1&things=crown&walls=0');
     const worn = await p.eval('look.standing.map(s => [s.kind, s.slot, s.hx])');
     check('a crown on its ball and one on the ground', worn.length === 2 && worn[0][1] === 1 && worn[1][1] == null && worn.every(w => w[0] === 66), JSON.stringify(worn));
+    await run('theme=billiard&level=1&long=2&corner=0.1&size=0.075&balls=1&things=billiard&walls=0');
+    const table = await p.eval('[look.loose.length, look.holes.length, look.standing.find(s => s.kind === 6).cut, look.standing.find(s => s.kind === 14).hy > 0.1, look.gl.getError()]');
+    check('a billiard table: a set of balls, gaps in the boards at the pockets, a cue above them', JSON.stringify(table) === '[11,6,true,true,0]', JSON.stringify(table));
     // A round can shrink until the corners are sharp: 0 is a radius too, not a missing one.
     await run('theme=wood&level=0&long=2.5&corner=0.2&shrink=0.25&strength=1&dark=0&things=&walls=0');
     check('sharp corners stay sharp', await p.eval('look.values.arena[2] === 0 && look.values.arena[0] === 0.75'));
