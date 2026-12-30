@@ -9,6 +9,8 @@ pub struct About {
     pub help: str
     /// Names of the options from 1 on, `Mode.options - 1` of them.
     pub options: Vec<str> = []
+    /// The help of each of them, where the options are games of their own (`Mode.variant`).
+    pub helps: Vec<str> = []
     /// The arena it likes best.
     pub long: f32 = 1.0
     pub corner: f32 = 1.0
@@ -26,17 +28,22 @@ pub fn about_text(id: u32) -> str {
     mode.card()
 }
 
-/// Written by hand: `std.json` alone would double the size of the WebAssembly file. The texts are our own; a test sees to
-/// it that they need no escapes.
-fn Mode.card(m: Mode) -> str {
-    let tell = m.about
-    let a = tell()
+fn Mode.control_names(m: Mode) -> Vec<str> {
     let controls: Vec<str> = []
     if m.uses(USES_STICK) { controls.push("stick") }
     if m.uses(USES_DASH) { controls.push("dash") }
     if m.uses(USES_JUMP) { controls.push("jump") }
     if m.uses(USES_THROW) { controls.push("throw") }
     if m.uses(USES_HIT) { controls.push("hit") }
+    if m.uses(USES_PICK) { controls.push("pick") }
+    controls
+}
+
+/// Written by hand: `std.json` alone would double the size of the WebAssembly file. The texts are our own; a test sees to
+/// it that they need no escapes.
+fn Mode.card(m: Mode) -> str {
+    let tell = m.about
+    let a = tell()
     let score = if !m.scores { "lives" } else if m.score_unit == 60.0 { "seconds" } else { "points" }
     let out = "{"
     put_number(mut out, "mode", m.id)
@@ -46,7 +53,7 @@ fn Mode.card(m: Mode) -> str {
     put_number(mut out, "least", m.least)
     put_number(mut out, "most", m.most)
     put_list(mut out, "options", a.options)
-    put_list(mut out, "controls", controls)
+    put_list(mut out, "controls", m.control_names())
     put_text(mut out, "score", score)
     put_flag(mut out, "teams", m.teams)
     let extras: Vec<str> = []
@@ -63,6 +70,23 @@ fn Mode.card(m: Mode) -> str {
     put_hundredths(mut out, "corner", a.corner)
     put_text(mut out, "theme", a.theme)
     put_flag(mut out, "trial", a.trial)
+    // What differs in an option that is a game of its own, from 1 on; the page puts it over the rest.
+    if !a.helps.is_empty() {
+        put_name(mut out, "variants")
+        for k in 0..a.helps.len() {
+            out.push(if k == 0 { "[" } else { "," })
+            let v = mode_as(m.id, k.to_u32() + 1) ?? m
+            let one = "{"
+            put_text(mut one, "help", a.helps[k])
+            put_number(mut one, "least", v.least)
+            put_number(mut one, "most", v.most)
+            put_flag(mut one, "teams", v.teams)
+            put_list(mut one, "controls", v.control_names())
+            out.push(one)
+            out.push("}")
+        }
+        out.push("]")
+    }
     out.push("}")
     out
 }

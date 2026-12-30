@@ -124,6 +124,7 @@ pub fn dent(field: Shape, pockets: Vec<Pocket>, radius: f32, x: f32, z: f32) -> 
 fn Body.strikes(mut b: Body, d: Dent, bounce: f32) {
     let out = b.vx * d.ux + b.vz * d.uz
     if out <= 0.0 { return }
+    b.railed = true
     let back = if out > SOFT && !d.dead { bounce } else { 0.0 }
     b.vx -= d.ux * out * (1.0 + back)
     b.vz -= d.uz * out * (1.0 + back)

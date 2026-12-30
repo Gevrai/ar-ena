@@ -103,6 +103,8 @@ pub struct Touch {
     pub other: u64
     /// Closing speed; 0 when they only lie or roll against each other.
     pub speed: f32
+    /// Seconds after the step began, of their first hit in it; its end when they only touched.
+    pub when: f32 = 0.0166667
 }
 
 /// More than the balls of a full arena can have at once; what goes beyond is lost.
@@ -374,7 +376,7 @@ fn Game.start_half(g: Game) -> f32 {
 
 /// Another mode and its option, in the lobby only.
 pub fn Game.choose(mut g: Game, id: u32, option: u32) -> bool {
-    let .Some(mode) = mode_of(id) else { return false }
+    let .Some(mode) = mode_as(id, option) else { return false }
     if !(g.phase is .Lobby) || option >= mode.options { return false }
     let had_balls = g.has_balls()
     // Every minigame begins with its own; choosing its option keeps the host's.
@@ -718,6 +720,14 @@ pub fn Game.input(mut g: Game, slot: u32, x: f32, z: f32, buttons: u32) {
         g.bodies[slot.to_u64()].sx = sim.down(cx / size, sim.STICK_GRID)
         g.bodies[slot.to_u64()].sz = sim.down(cz / size, sim.STICK_GRID)
     }
+    if g.uses(USES_PICK) {
+        let pressed = buttons & 3 & ~b.held
+        b.held = buttons & 3
+        g.balls[slot.to_u64()] = b
+        let pick = g.rules().pick
+        if pressed != 0 && g.phase is .Play { pick(mut g, slot.to_u64(), pressed) }
+        return
+    }
     if !g.has_balls() && !g.uses(USES_HIT) {
         g.balls[slot.to_u64()] = b
         return
@@ -836,6 +846,7 @@ fn Game.travel(mut g: Game) {
     for k in 0..g.loose.len() {
         g.bodies[SLOTS + k].fenced = walled && g.loose[k].landed
         g.bodies[SLOTS + k].met = 0
+        g.bodies[SLOTS + k].railed = false
         g.bodies[SLOTS + k].being = if g.loose[k].sunk { sim.Being.Gone } else { sim.Being.Solid }
         g.bodies[SLOTS + k].size = loose_size(g.loose[k])
     }
@@ -845,7 +856,7 @@ fn Game.travel(mut g: Game) {
     let feel = g.physics()
     let wall: Option<sim.Shape> = .None
     if g.phase is .Lobby || walled { wall = .Some(if g.pockets.is_empty() { g.walls() } else { g.field() }) }
-    for _ in 0u32..2 {
+    for half in 0u32..2 {
         g.reports.clear()
         sim.travel(mut g.bodies, g.blocks, g.rings, wall, g.pockets, feel, g.tick, mut g.reports)
         for k in 0..g.reports.len() {
@@ -873,7 +884,7 @@ fn Game.travel(mut g: Game) {
             let other = g.player_of(r.other)
             g.blame(r.other, one)
             if r.share < 0.7 { g.blame(r.one, other) }
-            g.note_touch(r.one, r.other, r.speed)
+            g.note_touch(r.one, r.other, r.speed, half.to_f32() * sim.HALF_STEP + r.when)
             g.tell_at(HIT, one, other, (r.speed / HIT_MOST).min(1.0), r.x, r.y, r.z)
         }
     }
@@ -884,15 +895,15 @@ fn Game.travel(mut g: Game) {
 pub fn Game.player_of(g: Game, ball: u64) -> u32 { if ball < SLOTS { ball.to_u32() } else { g.loose[ball - SLOTS].owner } }
 
 /// Keeps the hardest hit of every pair.
-fn Game.note_touch(mut g: Game, one: u64, other: u64, speed: f32) {
+fn Game.note_touch(mut g: Game, one: u64, other: u64, speed: f32, when: f32) {
     for k in 0..g.touches.len() {
         let t = g.touches[k]
         if t.one == one && t.other == other || t.one == other && t.other == one {
-            if speed > t.speed { g.touches[k] = Touch { one, other, speed } }
+            if speed > t.speed { g.touches[k] = Touch { one, other, speed, when: t.when.min(when) } }
             return
         }
     }
-    if g.touches.len() < MOST_TOUCHES { g.touches.push(Touch { one, other, speed }) }
+    if g.touches.len() < MOST_TOUCHES { g.touches.push(Touch { one, other, speed, when }) }
 }
 
 /// The pairs that touched without a hit worth telling.
@@ -902,7 +913,7 @@ fn Game.note_soft_touches(mut g: Game) {
         let met = g.bodies[i].met & ((1u64 << i.to_u32()) - 1)
         if met == 0 { continue }
         for j in 0..i {
-            if (met >> j.to_u32()) & 1 == 1 { g.note_touch(i, j, 0.0) }
+            if (met >> j.to_u32()) & 1 == 1 { g.note_touch(i, j, 0.0, 2.0 * sim.HALF_STEP) }
         }
     }
 }

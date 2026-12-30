@@ -1,0 +1,357 @@
+namespace game
+
+// 8-ball by the rules of the World Pool-Billiard Association (Rules of Play, September 2025, section 4; the numbers in brackets are
+// theirs). docs/game-modes.md lists what is left out or simpler. Numbers 1 to 7 are full, 9 to 15 striped, 8 is black.
+
+/// The groups' bits: full, striped; and the black one's.
+const BILLIARD_KINDS: [u32; 2] = [0xfe, 0xfe00]
+const BILLIARD_EIGHT: u32 = 0x100
+
+/// Questions, each with its answers 1, 2, 3. After an illegal break: play on; set up and break oneself; the others break again.
+const BILLIARD_WEAK: u32 = 1
+/// The black one fell at a good break: it comes back and one plays on; set up and break again.
+const BILLIARD_LUCKY: u32 = 2
+/// The black one and the white one fell at the break: the black one comes back, the white one in hand; set up and break oneself.
+const BILLIARD_UNLUCKY: u32 = 3
+
+fn billiard_pool(mut m: Mode) {
+    billiard_frame(mut m)
+    m.goal = billiard_pool_goal
+    m.paint = billiard_pool_paint
+    m.begin = billiard_pool_begin
+    m.play = billiard_pool_play
+    m.pick = billiard_pool_pick
+    m.show = billiard_pool_show
+    m.wish = billiard_pool_wish
+}
+
+fn billiard_pool_goal(_g: Game) -> f32 { 8.0 }
+
+/// Full marbles are all of one colour, striped ones white with a band of the same seven colours.
+fn billiard_pool_paint(l: Loose) -> u32 {
+    let n = billiard_number(l)
+    if n == 0 { return 1 + 16 + 32 * BILLIARD_PEARL }
+    if n == 8 { return 1 + 17 + 32 * BILLIARD_PEARL }
+    let color = 18 + (if n > 8 { n - 9 } else { n - 1 })
+    1 + color + 32 * BILLIARD_PEARL + if n > 8 { 512 } else { 0 }
+}
+
+/// Where the first marble lies, the foot spot, or a little nearer when the triangle has no room behind it.
+fn billiard_pool_tip(g: Game) -> f32 { billiard_tip_of(g, 5.0, 0.5) }
+
+/// The triangle (4.2): the black one in its middle, one of each group in the corners at the back, the others by chance.
+fn billiard_pool_rack(mut g: Game) {
+    g.drop_loose(NOBODY)
+    let chance = g.phase is .Countdown | .Play
+    let order: [u32; 15] = [1, 9, 2, 10, 8, 3, 11, 4, 12, 5, 13, 6, 14, 7, 15]
+    // The corners are places 10 and 14, the black one's is 4.
+    if chance {
+        for k in 1u64..15 {
+            let i = 15 - k
+            let j = (g.draw() % (i.to_u32() + 1)).to_u64()
+            let old = order[i]
+            order[i] = order[j]
+            order[j] = old
+        }
+        for i in 0u64..15 {
+            if order[i] == 8 {
+                order[i] = order[4]
+                order[4] = 8
+            }
+        }
+        let full = order[10] < 8
+        if (order[14] < 8) == full {
+            for i in 0u64..15 {
+                if i == 4 || i == 10 || i == 14 || (order[i] < 8) == full { continue }
+                let old = order[i]
+                order[i] = order[14]
+                order[14] = old
+                break
+            }
+        }
+    }
+    let r = g.radius()
+    let tip = billiard_pool_tip(g)
+    for n in 0u32..15 {
+        let (back, side) = billiard_row(n)
+        billiard_lay(mut g, BILLIARD_POOL + order[n.to_u64()], side * r * BILLIARD_APART, tip - back * r * BILLIARD_APART * 0.867)
+    }
+    billiard_white_back(mut g)
+}
+
+fn billiard_pool_begin(mut g: Game) {
+    if g.phase is .Countdown { g.memo[BILLIARD_OPENER] = 1 + g.draw() % 2 }
+    billiard_pool_rack(mut g)
+}
+
+/// A side breaks: the white marble in hand behind the head string (4.3 a), all groups open.
+fn billiard_pool_break(mut g: Game, side: u32, again: bool) {
+    if again { billiard_pool_rack(mut g) }
+    g.memo[BILLIARD_GROUP] = 0
+    g.memo[BILLIARD_BREAK] = 1
+    g.memo[BILLIARD_REASON] = if again { 0 } else { g.memo[BILLIARD_REASON] }
+    billiard_turn(mut g, side, BILLIARD_BEHIND)
+}
+
+/// The black one back on the foot spot, or as near behind it as it finds room (1.5).
+fn billiard_pool_spot(mut g: Game) {
+    let step = g.radius() * 0.1
+    let tip = billiard_pool_tip(g)
+    for turn in 0u32..2 {
+        for k in 0u32..400 {
+            let z = if turn == 0 { tip - k.to_f32() * step } else { tip + k.to_f32() * step }
+            if !billiard_is_free(g, 0.0, z) { continue }
+            billiard_lay(mut g, BILLIARD_POOL + 8, 0.0, z)
+            return
+        }
+    }
+}
+
+/// 0 full, 1 striped, for the side; nothing while the table is open.
+fn billiard_group(g: Game, side: u32) -> Option<u32> {
+    let first = g.memo[BILLIARD_GROUP]
+    if first == 0 { return .None }
+    .Some(if side == 1 { first - 1 } else { 2 - first })
+}
+
+/// The marbles that may be hit first and called: one's own, or the black one when none of them is left. While the table is open all
+/// but the black one, and that too as soon as one group is gone (4.4).
+fn billiard_pool_legal(g: Game) -> u32 {
+    let there = (billiard_present(g) | g.memo[BILLIARD_DOWN]) & ~1u32
+    if billiard_group(g, g.memo[BILLIARD_SIDE]) is .Some(kind) {
+        let own = there & BILLIARD_KINDS[kind.to_u64()]
+        return if own == 0 { BILLIARD_EIGHT } else { own }
+    }
+    let gone = there & BILLIARD_KINDS[0] == 0 || there & BILLIARD_KINDS[1] == 0
+    if gone { there } else { there & ~BILLIARD_EIGHT }
+}
+
+/// Which foul the shot was, 0 none (4.9, and 3.11 for a white marble put behind the head string).
+fn billiard_pool_foul(g: Game, legal: u32) -> u32 {
+    let first = g.memo[BILLIARD_FIRST]
+    let down = g.memo[BILLIARD_DOWN]
+    if down & 1 != 0 { return BILLIARD_NOT_WHITE }
+    if first == 0 { return BILLIARD_NOT_MISSED }
+    if (1u32 << first) & legal == 0 { return if first == 8 { BILLIARD_NOT_BLACK } else if first < 8 { BILLIARD_NOT_FULL } else { BILLIARD_NOT_STRIPED } }
+    if g.memo[BILLIARD_CROSS] == 2 { return BILLIARD_NOT_BEHIND }
+    if down == 0 && g.memo[BILLIARD_RAILS] == 0 { return BILLIARD_NOT_CUSHION }
+    0
+}
+
+/// The shot is over: what the rules make of it.
+fn billiard_pool_rules(mut g: Game) {
+    let side = g.memo[BILLIARD_SIDE]
+    let other = 3 - side
+    let down = g.memo[BILLIARD_DOWN]
+    let potted = down & ~1u32
+    if potted != 0 { g.memo[BILLIARD_DRY] = 0 } else { g.memo[BILLIARD_DRY] = std.num.min(g.memo[BILLIARD_DRY] + 1, 100) }
+    if g.memo[BILLIARD_BREAK] == 1 {
+        billiard_pool_opened(mut g, side, other, down)
+        return
+    }
+    let legal = billiard_pool_legal(g)
+    let foul = billiard_pool_foul(g, legal)
+    let call = g.memo[BILLIARD_CALL]
+    let made = g.memo[BILLIARD_MADE] == 1
+    let slot = g.turn
+    if potted & BILLIARD_EIGHT != 0 {
+        // The frame is over, one way or the other (4.5, 4.8).
+        let lost = if foul != 0 { BILLIARD_NOT_CLEAN } else if legal & BILLIARD_EIGHT == 0 { BILLIARD_NOT_YET } else if !made || call & 31 != 8 || call & BILLIARD_SAFE != 0 { BILLIARD_NOT_THERE } else { 0 }
+        if lost != 0 { billiard_foul(mut g, lost) } else if slot < NOBODY { g.award(slot.to_u64(), 1) }
+        billiard_frame_ends(mut g, if lost != 0 { other } else { side })
+        return
+    }
+    if foul != 0 {
+        billiard_foul(mut g, foul)
+        billiard_pool_next(mut g, other, BILLIARD_ANYWHERE)
+        return
+    }
+    if made && slot < NOBODY { g.award(slot.to_u64(), 1) }
+    if call & BILLIARD_SAFE != 0 || !made {
+        billiard_pool_next(mut g, other, 0)
+        return
+    }
+    if g.memo[BILLIARD_GROUP] == 0 {
+        let kind: u32 = if call & 31 < 8 { 0 } else { 1 }
+        g.memo[BILLIARD_GROUP] = if side == 1 { 1 + kind } else { 2 - kind }
+        g.tell(BILLIARD_TAKES, slot, kind, 1.0)
+    }
+    billiard_pool_next(mut g, side, 0)
+}
+
+/// After the break (4.3).
+fn billiard_pool_opened(mut g: Game, side: u32, other: u32, down: u32) {
+    let potted = down & ~1u32
+    let white = down & 1 != 0
+    g.memo[BILLIARD_BREAK] = 0
+    if potted & BILLIARD_EIGHT != 0 {
+        if white { billiard_foul(mut g, BILLIARD_NOT_WHITE) }
+        billiard_ask(mut g, if white { other } else { side }, if white { BILLIARD_UNLUCKY } else { BILLIARD_LUCKY })
+        return
+    }
+    if potted == 0 && billiard_how_many(g.memo[BILLIARD_RAILS] & ~1u32) < 4 {
+        billiard_foul(mut g, BILLIARD_NOT_OPENED)
+        billiard_ask(mut g, other, BILLIARD_WEAK)
+        // Where the white one lies when one plays on; it is in hand when it fell.
+        g.memo[BILLIARD_DOWN] = down & 1
+        return
+    }
+    if white {
+        billiard_foul(mut g, BILLIARD_NOT_WHITE)
+        billiard_pool_next(mut g, other, BILLIARD_BEHIND)
+        return
+    }
+    billiard_pool_next(mut g, if potted != 0 { side } else { other }, 0)
+}
+
+/// The next shot, unless it is a stalemate (1.13, 4.11) or was the last one there may be.
+fn billiard_pool_next(mut g: Game, side: u32, zone: u32) {
+    let dry = g.memo[BILLIARD_DRY]
+    if dry >= BILLIARD_DRY_MOST && g.memo[BILLIARD_STALE] == 0 {
+        // One weak break after the other leads here, too.
+        g.memo[BILLIARD_STALE] = 1
+        g.memo[BILLIARD_DRY] = 0
+        g.memo[BILLIARD_REASON] = 0
+        billiard_pool_break(mut g, g.memo[BILLIARD_OPENER], true)
+        g.tell(BILLIARD_RACKED, g.turn, 1, 1.0)
+        return
+    }
+    if dry >= BILLIARD_DRY_MOST || g.memo[BILLIARD_STROKES] >= BILLIARD_MOST_STROKES {
+        // Whoever has fewer left.
+        let there = billiard_present(g)
+        let mine: u32 = 8
+        let theirs: u32 = 8
+        if billiard_group(g, 1) is .Some(kind) {
+            mine = billiard_how_many(there & BILLIARD_KINDS[kind.to_u64()])
+            theirs = billiard_how_many(there & BILLIARD_KINDS[(1 - kind).to_u64()])
+        }
+        billiard_frame_ends(mut g, if mine < theirs { 1 } else if theirs < mine { 2 } else { 3 })
+        return
+    }
+    if dry == BILLIARD_DRY_SOON { g.tell(BILLIARD_STUCK, NOBODY, NOBODY, 1.0) }
+    billiard_turn(mut g, side, zone)
+    if zone != BILLIARD_BEHIND || g.turn >= NOBODY { return }
+    // All that may be hit are behind the string, too: the nearest comes to the foot spot (1.6).
+    let legal = billiard_pool_legal(g)
+    let nearest: Option<u64> = .None
+    let least: f32 = 99.0
+    for k in 0..g.loose.len() {
+        if g.loose[k].sunk || billiard_bit(g.loose[k]) & legal == 0 { continue }
+        let z = g.bodies[SLOTS + k].z
+        if z <= billiard_string(g) { return }
+        if z < least {
+            least = z
+            nearest = .Some(k)
+        }
+    }
+    let .Some(k) = nearest else { return }
+    let z = billiard_pool_tip(g)
+    for _ in 0u32..200 {
+        if billiard_is_free(g, 0.0, z) { break }
+        z -= g.radius() * 0.1
+    }
+    if !billiard_is_free(g, 0.0, z) { return }
+    g.bodies[SLOTS + k].x = 0.0
+    g.bodies[SLOTS + k].z = z
+    g.bodies[SLOTS + k].settle()
+}
+
+/// How many answers a question has.
+fn billiard_pool_answers(question: u32) -> u32 { if question == BILLIARD_WEAK { 3 } else { 2 } }
+
+fn billiard_pool_answer(mut g: Game, answer: u32) {
+    let question = g.memo[BILLIARD_QUESTION]
+    let side = g.memo[BILLIARD_SIDE]
+    if answer == 0 || answer > billiard_pool_answers(question) { return }
+    let fell = g.memo[BILLIARD_DOWN] & 1 != 0
+    if answer > 1 {
+        billiard_pool_break(mut g, if answer == 3 { 3 - side } else { side }, true)
+        g.tell(BILLIARD_RACKED, g.turn, 0, 1.0)
+        return
+    }
+    if question != BILLIARD_WEAK { billiard_pool_spot(mut g) }
+    billiard_pool_next(mut g, side, if question == BILLIARD_UNLUCKY || fell { BILLIARD_BEHIND } else { 0 })
+}
+
+fn billiard_pool_pick(mut g: Game, i: u64, n: u32) {
+    if g.memo[BILLIARD_STAGE] == BILLIARD_ASK {
+        if g.turn == i.to_u32() && g.memo[BILLIARD_STRUCK] == 0 { billiard_pool_answer(mut g, n) }
+    } else {
+        billiard_picks(mut g, i, n, billiard_pool_legal(g))
+    }
+}
+
+fn billiard_pool_play(mut g: Game) {
+    billiard_slow_down(mut g)
+    billiard_falls(mut g)
+    if g.phase is .Lobby {
+        // For trying, as in the points game.
+        if billiard_present(g) & ~1u32 == 0 { billiard_pool_rack(mut g) } else if g.loose.len() < MOST_LOOSE && billiard_white(g) is .None { billiard_white_back(mut g) }
+        return
+    }
+    if !(g.phase is .Play) || g.memo[BILLIARD_RESULT] != 0 { return }
+    if g.memo[BILLIARD_SIDE] == 0 {
+        billiard_pool_break(mut g, std.num.max(g.memo[BILLIARD_OPENER], 1), false)
+        return
+    }
+    match billiard_frame_step(mut g, billiard_pool_legal(g)) {
+        .Goes => {}
+        .Rests => billiard_pool_rules(mut g)
+        .Late => {
+            if g.memo[BILLIARD_STAGE] == BILLIARD_ASK {
+                billiard_pool_answer(mut g, 1)
+                return
+            }
+            let i = g.turn.to_u64()
+            g.balls[i].throws = std.num.min(g.balls[i].throws + 1, 255)
+            g.memo[BILLIARD_DRY] = std.num.min(g.memo[BILLIARD_DRY] + BILLIARD_DRY_LATE, 100)
+            g.memo[BILLIARD_STROKES] = std.num.min(g.memo[BILLIARD_STROKES] + 1, 1000)
+            billiard_foul(mut g, BILLIARD_NOT_IN_TIME)
+            // Before the break nothing has moved, so the others have the break (4.3 h).
+            billiard_pool_next(mut g, 3 - g.memo[BILLIARD_SIDE], if g.memo[BILLIARD_BREAK] == 1 { BILLIARD_BEHIND } else { BILLIARD_ANYWHERE })
+        }
+    }
+}
+
+/// What is called now or was at the strike: the marble, the pocket + 1.
+fn billiard_pool_called(g: Game) -> (u32, u32) {
+    if !(g.phase is .Play) || g.memo[BILLIARD_RESULT] != 0 || g.memo[BILLIARD_BREAK] == 1 || g.memo[BILLIARD_STAGE] != BILLIARD_AIM { return (0, 0) }
+    if g.memo[BILLIARD_STRUCK] == 1 { return (g.memo[BILLIARD_CALL] & 31, (g.memo[BILLIARD_CALL] >> 5) & 7) }
+    billiard_call(g, billiard_pool_legal(g))
+}
+
+/// The called pocket has the state 1, or 2 for the black one; none is called for a safety shot.
+fn billiard_pool_show(g: Game, mut things: Vec<Thing>) {
+    billiard_show(g, mut things)
+    let (ball, pocket) = billiard_pool_called(g)
+    let safe = (g.memo[if g.memo[BILLIARD_STRUCK] == 1 { BILLIARD_CALL } else { BILLIARD_WISH }] & BILLIARD_SAFE) != 0
+    if pocket == 0 || pocket.to_u64() > g.pockets.len() || safe { return }
+    things[(pocket - 1).to_u64()].state = if ball == 8 { 2 } else { 1 }
+}
+
+/// For the page: the stage, the question, the side that has the turn, the groups' number of the first side (0 open, 1 full, 2
+/// striped), the marbles left of each group, the called marble, its pocket + 1, a safety shot?, the reason of the last foul, where the
+/// white marble may be put, the break?, the side that has won, shots until a stalemate once that is near, else 0, and is the black
+/// one on?
+fn billiard_told(g: Game, mut out: Vec<f32>) {
+    let there = billiard_present(g)
+    let (ball, pocket) = billiard_pool_called(g)
+    let safe = g.memo[if g.memo[BILLIARD_STRUCK] == 1 { BILLIARD_CALL } else { BILLIARD_WISH }] & BILLIARD_SAFE != 0
+    let dry = g.memo[BILLIARD_DRY]
+    for v in [
+        if g.memo[BILLIARD_STRUCK] == 1 { 3 } else { g.memo[BILLIARD_STAGE] }, g.memo[BILLIARD_QUESTION], g.memo[BILLIARD_SIDE], g.memo[BILLIARD_GROUP],
+        billiard_how_many(there & BILLIARD_KINDS[0]), billiard_how_many(there & BILLIARD_KINDS[1]), ball, pocket, if safe { 1 } else { 0 },
+        g.memo[BILLIARD_REASON], g.memo[BILLIARD_ZONE], g.memo[BILLIARD_BREAK], g.memo[BILLIARD_RESULT],
+        if dry >= BILLIARD_DRY_SOON { BILLIARD_DRY_MOST.saturating_sub(dry) } else { 0 },
+        if g.memo[BILLIARD_SIDE] > 0 && billiard_pool_legal(g) == BILLIARD_EIGHT { 1 } else { 0 },
+    ] {
+        out.push(v.to_f32())
+    }
+}
+
+fn billiard_pool_wish(mut g: Game, i: u64) {
+    if !billiard_frame_wish(mut g, i, billiard_pool_legal(g)) { return }
+    // It breaks itself only when it is good at that, and not one time after the other.
+    let good = g.balls[i].level == 3 && g.memo[BILLIARD_STROKES] < 3
+    billiard_pool_answer(mut g, if g.memo[BILLIARD_QUESTION] == BILLIARD_WEAK && good { 2 } else { 1 })
+}

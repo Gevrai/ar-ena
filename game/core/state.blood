@@ -150,13 +150,25 @@ pub fn Game.phones_of(g: Game, mut out: [f32]) -> u32 {
     PHONES_SIZE.to_u32()
 }
 
-/// The team of every slot. Returns their number, 0 when `out` is too small.
+/// The team of every slot; in a round of a mode with two sides, the side. Returns their number, 0 when `out` is too small.
 pub fn Game.teams_of(g: Game, mut out: [u32]) -> u32 {
     if out.len() < SLOTS { return 0 }
     for i in 0..SLOTS {
-        out[i] = g.balls[i].team
+        out[i] = if g.rules().two_sides && g.balls[i].used && !(g.phase is .Lobby) { g.side(i) } else { g.balls[i].team }
     }
     SLOTS.to_u32()
+}
+
+/// The mode's own numbers for its module of the page. Returns how many fit into `out`.
+pub fn Game.told(g: Game, mut out: [f32]) -> u32 {
+    let numbers: Vec<f32> = []
+    let told = g.rules().told
+    told(g, mut numbers)
+    let n = std.num.min(numbers.len(), out.len())
+    for k in 0..n {
+        out[k] = numbers[k]
+    }
+    n.to_u32()
 }
 
 /// The score of every slot and the one that wins, both 0 in a mode without. Returns their number, 0 when `out` is too
@@ -430,8 +442,8 @@ pub fn Game.load(mut g: Game, data: [u8]) -> bool {
     let corner = sim.get_far(data, mut at, sim.PLACE_GRID)
     let unit = sim.get(data, mut at, 2).to_f32() / UNIT_GRID
     let more = sim.get(data, mut at, 1)
-    let .Some(mode) = mode_of(kind & 31) else { return false }
     let option = kind >> 5
+    let .Some(mode) = mode_as(kind & 31, option) else { return false }
     let extras = (if more & HAS_WALLS != 0 { WALLS } else { 0 }) | (if more & HAS_CLUTTER != 0 { CLUTTER } else { 0 })
         | (if more & HAS_AIM != 0 { AIM } else { 0 })
     if extras & ~mode.allows != 0 { return false }
@@ -541,7 +553,7 @@ pub fn Game.load(mut g: Game, data: [u8]) -> bool {
         turn_left = sim.get(data, mut at, 2)
         if turn > NOBODY || turn < NOBODY && (used >> turn) & 1 == 0 || had & ~used != 0 { return false }
         if round == 0 && had == 0 && turn == NOBODY && turn_left == 0 { return false }
-        if phase is .Lobby || mode.rounds != 0 && had != 0 { return false }
+        if phase is .Lobby || mode.rounds != 0 && !mode.two_sides && had != 0 { return false }
     }
     // A series counts its rounds from the first countdown on.
     if (round > 0) != (mode.rounds != 1 && !(phase is .Lobby)) { return false }

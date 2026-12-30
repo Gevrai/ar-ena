@@ -3,6 +3,9 @@ namespace game
 // Billiards: nine coloured marbles and a black one, a white one to strike, cushions all around and six pockets. In turns
 // everybody strikes the white one, in the direction from their phone over it. A coloured one in a pocket is 1 point, the black
 // one 3. Who pots something shoots again, a few times in a row at most. The white one in a pocket costs a point and the turn.
+//
+// Its options are games of their own on the same table, with the same aiming, rolling and pockets: `billiard_frame.blood` has what
+// they share, `billiard_pool.blood` the rules of 8-ball.
 
 fn billiard() -> Mode {
     let m = plain(10)
@@ -38,8 +41,12 @@ fn billiard() -> Mode {
     m.left = billiard_left
     m.show = billiard_show
     m.wish = billiard_wish
+    m.options = 2
+    m.variant = billiard_variant
     m
 }
+
+fn billiard_variant(_option: u32, mut m: Mode) { billiard_pool(mut m) }
 
 const BILLIARD_TURN: u64 = 0
 /// Speed of the white marble at no and at full power, on the usual table.
@@ -108,6 +115,8 @@ fn billiard_about() -> About {
     About {
         key: "billiard", name: "Billiards", help: "Pot the marbles with the white one: 1 point each, the black one 3. Pot one to shoot again.",
         long: 1.8, corner: 0.1, theme: "billiard",
+        options: ["8-ball"],
+        helps: ["Two sides: full or striped marbles. Pot yours, each in the marked pocket, then the black one. Whoever pots the black one too early loses."],
     }
 }
 
@@ -130,7 +139,7 @@ fn billiard_speeds(g: Game) -> (f32, f32) {
 }
 
 fn billiard_throw(g: Game) -> Throw {
-    let waits = g.phase is .Play && (g.turn >= NOBODY || g.memo[BILLIARD_STRUCK] == 1)
+    let waits = g.phase is .Play && (g.turn >= NOBODY || g.memo[BILLIARD_STRUCK] == 1 || !billiard_aiming(g))
     let (slow, fast) = billiard_speeds(g)
     Throw {
         hands: if waits { 0 } else { 1 },
@@ -192,14 +201,17 @@ fn billiard_row(n: u32) -> (f32, f32) {
 }
 
 /// Where the triangle's tip is: well away from the white marble, but so that the whole triangle is inside.
-fn billiard_tip(g: Game) -> f32 {
+fn billiard_tip(g: Game) -> f32 { billiard_tip_of(g, 4.0, 0.35) }
+
+/// The same for so many rows, and with the tip so far from the middle at best, as a share of the way to the end.
+fn billiard_tip_of(g: Game, rows: f32, share: f32) -> f32 {
     let r = g.radius()
     let free = g.field().inset(r * 1.5)
     let long = g.field().hz
-    let tip = -(long * 0.35)
-    let back = r * BILLIARD_APART * 3.0 * 0.866
+    let tip = -(long * share)
+    let back = r * BILLIARD_APART * (rows - 1.0) * 0.866
     for _ in 0u32..40 {
-        if free.holds(r * BILLIARD_APART * 1.5, tip - back) { break }
+        if free.holds(r * BILLIARD_APART * (rows - 1.0) * 0.5, tip - back) { break }
         tip += long * 0.02
     }
     tip
@@ -416,28 +428,36 @@ fn billiard_over(g: Game, o: sim.Body, sunk: bool) -> Option<sim.Pocket> {
     near
 }
 
+/// Lets marble `k` fall when it is over a hole, and gives that pocket in the step in which it begins to.
+fn billiard_sinks(mut g: Game, k: u64) -> Option<sim.Pocket> {
+    let o = g.bodies[SLOTS + k]
+    if g.loose[k].sunk {
+        // From the hole's rim to where it has room to fall.
+        let .Some(p) = billiard_over(g, o, true) else { return .None }
+        let far = sim.length(p.x - o.x, p.z - o.z)
+        let deep = (p.hole - g.radius()).max(0.0) * 0.8
+        if far > deep {
+            let share = ((far - deep) / far).min(0.35)
+            o.x += (p.x - o.x) * share
+            o.z += (p.z - o.z) * share
+            o.settle()
+            g.bodies[SLOTS + k] = o
+        }
+        return .None
+    }
+    if o.flying { return .None }
+    let .Some(p) = billiard_over(g, o, false) else { return .None }
+    g.loose[k].sunk = true
+    o.vx = 0.0
+    o.vz = 0.0
+    g.bodies[SLOTS + k] = o
+    .Some(p)
+}
+
 fn billiard_count(mut g: Game) {
     for k in 0..g.loose.len() {
+        if billiard_sinks(mut g, k) is .None { continue }
         let o = g.bodies[SLOTS + k]
-        if g.loose[k].sunk {
-            // From the hole's rim to where it has room to fall.
-            let .Some(p) = billiard_over(g, o, true) else { continue }
-            let far = sim.length(p.x - o.x, p.z - o.z)
-            let deep = (p.hole - g.radius()).max(0.0) * 0.8
-            if far > deep {
-                let share = ((far - deep) / far).min(0.35)
-                o.x += (p.x - o.x) * share
-                o.z += (p.z - o.z) * share
-                o.settle()
-                g.bodies[SLOTS + k] = o
-            }
-            continue
-        }
-        if o.flying || billiard_over(g, o, false) is .None { continue }
-        g.loose[k].sunk = true
-        o.vx = 0.0
-        o.vz = 0.0
-        g.bodies[SLOTS + k] = o
         if !(g.phase is .Play) || g.turn >= NOBODY { continue }
         let points = billiard_worth(g.loose[k])
         if points == 0 {
@@ -575,6 +595,9 @@ fn billiard_won(g: Game) -> Option<u32> {
 
 fn billiard_left(g: Game) -> f32 { g.turn_left.to_f32() / 60.0 }
 
+/// May the white marble be struck, as far as the option's own rules go?
+fn billiard_aiming(g: Game) -> bool { g.option == 0 || g.memo[BILLIARD_STAGE] == BILLIARD_AIM }
+
 /// The cue in radii of a marble: half its length, half its thickness, from its tip to the ball, and how far it draws back.
 const BILLIARD_CUE: f32 = 13.0
 const BILLIARD_THICK: f32 = 0.22
@@ -586,7 +609,7 @@ fn billiard_show(g: Game, mut things: Vec<Thing>) {
         things.push(pocket_thing(p))
     }
     // In the lobby whoever is about to strike has the cue.
-    let who = if g.phase is .Play && g.memo[BILLIARD_STRUCK] == 0 { g.turn } else { NOBODY }
+    let who = if g.phase is .Play && g.memo[BILLIARD_STRUCK] == 0 && billiard_aiming(g) { g.turn } else { NOBODY }
     if g.phase is .Lobby {
         for i in 0..SLOTS {
             if g.balls[i].used && g.balls[i].charge > 0 && g.balls[i].charge != SPENT { who = i.to_u32() }
@@ -720,7 +743,13 @@ fn billiard_plan(mut g: Game, i: u64) {
         }
         power = 0.7 + 0.3 * g.random()
     }
-    power *= 1.0 + (g.random() * 2.0 - 1.0) * BILLIARD_DOSE[level]
+    billiard_goes_behind(mut g, i, w, x, z, power)
+}
+
+/// The bot takes its place for a shot from the white marble `w` towards a point, as exactly as it can, and plans the power.
+fn billiard_goes_behind(mut g: Game, i: u64, w: sim.Body, x: f32, z: f32, best_power: f32) {
+    let level = (g.balls[i].level - 1).to_u64()
+    let power = best_power * (1.0 + (g.random() * 2.0 - 1.0) * BILLIARD_DOSE[level])
     let off = (g.random() * 2.0 - 1.0) * BILLIARD_MISS[level]
     let dx = x - w.x - (z - w.z) * off
     let dz = z - w.z + (x - w.x) * off

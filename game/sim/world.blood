@@ -25,6 +25,8 @@ pub struct Report {
     pub x: f32
     pub y: f32
     pub z: f32
+    /// Of a hit: how many seconds after the half step began.
+    pub when: f32 = 0.0
 }
 
 /// More reports than this in one half step are lost.
@@ -210,8 +212,8 @@ fn touch(mut bodies: Vec<Body>, i: u64, j: u64, blocks: Vec<Block>, feel: Feel, 
     bodies[j] = b
     if !loud || reports.len() >= MOST_REPORTS { return }
     if hit.first >= 0.5 {
-        reports.push(Report { what: .Hit, one: i, other: j, speed: hit.speed, share: hit.first, x: a.x, y: a.y, z: a.z })
+        reports.push(Report { what: .Hit, one: i, other: j, speed: hit.speed, share: hit.first, x: a.x, y: a.y, z: a.z, when: HALF_STEP - back })
     } else {
-        reports.push(Report { what: .Hit, one: j, other: i, speed: hit.speed, share: 1.0 - hit.first, x: b.x, y: b.y, z: b.z })
+        reports.push(Report { what: .Hit, one: j, other: i, speed: hit.speed, share: 1.0 - hit.first, x: b.x, y: b.y, z: b.z, when: HALF_STEP - back })
     }
 }

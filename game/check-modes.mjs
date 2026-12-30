@@ -11,7 +11,7 @@ const complain = (text) => { console.error(text); wrong++ }
 if (!keys.length) complain('no list of modes found in core/modes.blood')
 for (const key of keys) {
   const trial = key.startsWith('trial_')
-  const own = trial ? ['core/trials.blood', 'core/trials_tests.blood'] : [`core/${key}.blood`, `core/${key}_tests.blood`]
+  const own = trial ? ['core/trials.blood', 'core/trials_tests.blood'] : [`core/${key}.blood`, `core/${key}_tests.blood`, ...files.filter((f) => f.startsWith(`core/${key}_`))] // and more of its own beside them
   for (const f of own) if (!existsSync(new URL(f, here))) complain(`${key} has no ${f}`)
   // The key as a word or as the beginning of one, but for kinds of things: those are shared words in capitals.
   const word = new RegExp(`\\b${key}(_|\\b)|\\b${key.toUpperCase()}_`)

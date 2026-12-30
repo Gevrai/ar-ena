@@ -1,0 +1,662 @@
+namespace game
+
+// What the real games on the billiards table share: two sides, a shot clock, the white marble in hand, what happened in a
+// shot, the ball and the pocket that are called, choices, and bots. The rules themselves are elsewhere (`billiard_pool.blood`).
+//
+// A marble has a number, 0 the white one; masks have a bit for each.
+
+const BILLIARD_POOL: u32 = 16
+
+/// `memo` of such a game. STRUCK, ROLL, the aim and the bot's plan are where the points game has them.
+/// What whoever has the turn does now.
+const BILLIARD_STAGE: u64 = 0
+const BILLIARD_AIM: u32 = 0
+const BILLIARD_HAND: u32 = 1
+const BILLIARD_ASK: u32 = 2
+/// Where the white marble may be put in this turn: nowhere, everywhere, or behind the head string.
+const BILLIARD_ZONE: u64 = 3
+const BILLIARD_ANYWHERE: u32 = 1
+const BILLIARD_BEHIND: u32 = 2
+/// Of the shot that rolls: the marble that the white one touched first, those that went to a cushion after that, and those potted.
+const BILLIARD_FIRST: u64 = 4
+const BILLIARD_RAILS: u64 = 5
+const BILLIARD_DOWN: u64 = 6
+/// Those that lay at a cushion when the shot began and haven't left it: only coming back counts.
+const BILLIARD_FROZEN: u64 = 7
+/// 0 open, else 1 + the group of the first side.
+const BILLIARD_GROUP: u64 = 8
+/// The side at the table, 1 or 2.
+const BILLIARD_SIDE: u64 = 12
+/// What was called when the shot began, and what the player chose by hand: a marble, 32 times a pocket + 1, and `BILLIARD_SAFE`.
+const BILLIARD_CALL: u64 = 13
+const BILLIARD_WISH: u64 = 14
+const BILLIARD_SAFE: u32 = 256
+const BILLIARD_BREAK: u64 = 15
+/// The side that broke first in this frame.
+const BILLIARD_OPENER: u64 = 16
+/// What is asked, as the game numbers it.
+const BILLIARD_QUESTION: u64 = 17
+/// Why the last shot was a foul or lost the frame, `BILLIARD_NOT_...`; 0: it was neither.
+const BILLIARD_REASON: u64 = 18
+/// Shots since a marble was last potted, stalemates, and all shots.
+const BILLIARD_DRY: u64 = 19
+const BILLIARD_STALE: u64 = 20
+const BILLIARD_STROKES: u64 = 21
+/// The side that has won, 3 nobody; 0 while it is played.
+const BILLIARD_RESULT: u64 = 22
+/// After the white marble was put behind the head string: 1 until it has crossed it, 2 when it touched one behind it before that.
+const BILLIARD_CROSS: u64 = 23
+/// Did the called marble fall into the called pocket?
+const BILLIARD_MADE: u64 = 24
+const BILLIARD_FRAME_MEMO: u64 = 25
+
+/// Event: a foul of this slot, `other` the reason.
+const BILLIARD_FOULED: u32 = 14
+/// Event: this slot's side has got its marbles, `other` the group, 0 or 1.
+const BILLIARD_TAKES: u32 = 15
+/// Event: this slot decides something, `other` the question.
+const BILLIARD_ASKS: u32 = 16
+/// Event: the marbles are set up again; `other` 1 after a stalemate.
+const BILLIARD_RACKED: u32 = 17
+/// Event: it will be a stalemate soon.
+const BILLIARD_STUCK: u32 = 18
+
+/// Reasons. The last three lose the frame.
+const BILLIARD_NOT_WHITE: u32 = 1
+const BILLIARD_NOT_MISSED: u32 = 2
+const BILLIARD_NOT_FULL: u32 = 3
+const BILLIARD_NOT_STRIPED: u32 = 4
+const BILLIARD_NOT_BLACK: u32 = 5
+const BILLIARD_NOT_CUSHION: u32 = 6
+const BILLIARD_NOT_BEHIND: u32 = 7
+const BILLIARD_NOT_IN_TIME: u32 = 8
+const BILLIARD_NOT_OPENED: u32 = 9
+const BILLIARD_NOT_YET: u32 = 10
+const BILLIARD_NOT_THERE: u32 = 11
+const BILLIARD_NOT_CLEAN: u32 = 12
+
+/// Seconds for a shot, putting the white marble down included, and for a choice.
+const BILLIARD_CLOCK: f32 = 60.0
+const BILLIARD_CHOICE: f32 = 20.0
+/// Shots without a pot until it is said that a stalemate is near, and until it is one.
+const BILLIARD_DRY_SOON: u32 = 18
+const BILLIARD_DRY_MOST: u32 = 24
+/// A shot missed by the clock counts as so many of those, or a table that everybody left would go on for long.
+const BILLIARD_DRY_LATE: u32 = 4
+const BILLIARD_MOST_STROKES: u32 = 200
+
+/// What the option changes in the mode, for every game of this kind.
+fn billiard_frame(mut m: Mode) {
+    m.teams = true
+    m.two_sides = true
+    m.controls = USES_THROW | USES_PICK
+    m.memo = BILLIARD_FRAME_MEMO
+    m.trusts = billiard_frame_trusts
+    m.strike = billiard_frame_strike
+    m.won = billiard_frame_won
+    m.told = billiard_told
+}
+
+fn billiard_frame_trusts(memo: [u32]) -> bool {
+    let x = sim.of_word(memo[BILLIARD_AIM_X], BILLIARD_AIM_GRID)
+    let z = sim.of_word(memo[BILLIARD_AIM_Z], BILLIARD_AIM_GRID)
+    let size = sim.length(x, z)
+    memo[BILLIARD_STAGE] <= BILLIARD_ASK && memo[BILLIARD_STRUCK] <= 1 && memo[BILLIARD_ROLL] <= BILLIARD_PATIENCE && memo[BILLIARD_ZONE] <= 2
+        && memo[BILLIARD_FIRST] < 24 && memo[BILLIARD_GROUP] <= 2 && memo[BILLIARD_SIDE] <= 2 && memo[BILLIARD_CALL] < 512 && memo[BILLIARD_WISH] < 512
+        && memo[BILLIARD_BREAK] <= 1 && memo[BILLIARD_OPENER] <= 2 && memo[BILLIARD_QUESTION] <= 3 && memo[BILLIARD_REASON] <= BILLIARD_NOT_CLEAN
+        && memo[BILLIARD_DRY] <= 100 && memo[BILLIARD_STALE] <= 2 && memo[BILLIARD_STROKES] <= 1000 && memo[BILLIARD_RESULT] <= 3
+        && memo[BILLIARD_CROSS] <= 2 && memo[BILLIARD_MADE] <= 1 && (size == 0.0 || size > 0.9 && size < 1.1)
+}
+
+fn billiard_number(l: Loose) -> u32 { if l.state < BILLIARD_POOL { 0 } else { (l.state - BILLIARD_POOL) % 16 } }
+
+fn billiard_bit(l: Loose) -> u32 { 1u32 << billiard_number(l) }
+
+/// The marbles that still lie on the table.
+fn billiard_present(g: Game) -> u32 {
+    let mask: u32 = 0
+    for l in g.loose {
+        if !l.sunk { mask = mask | billiard_bit(l) }
+    }
+    mask
+}
+
+fn billiard_how_many(mask: u32) -> u32 {
+    let n: u32 = 0
+    for k in 0u32..24 {
+        n += (mask >> k) & 1
+    }
+    n
+}
+
+// Sides and turns.
+
+/// Whose turn it is of a side: partners take turns shot by shot, so who has shot least. `NOBODY` when the side is empty.
+fn billiard_shooter(g: Game, side: u32) -> u32 {
+    let next = NOBODY
+    for i in 0..SLOTS {
+        let b = g.balls[i]
+        if !b.used || b.lives == 0 || g.side(i) != side { continue }
+        if next == NOBODY || b.throws < g.balls[next.to_u64()].throws { next = i.to_u32() }
+    }
+    next
+}
+
+/// The next shot, for the side that has it: what still rolls stops, and the white marble is on the table.
+fn billiard_turn(mut g: Game, side: u32, zone: u32) {
+    for k in 0..g.loose.len() {
+        g.bodies[SLOTS + k].vx = 0.0
+        g.bodies[SLOTS + k].vz = 0.0
+    }
+    if g.loose.len() < MOST_LOOSE && billiard_white(g) is .None { billiard_white_back(mut g) }
+    for at in [BILLIARD_STRUCK, BILLIARD_ROLL, BILLIARD_PLAN, BILLIARD_FIRST, BILLIARD_RAILS, BILLIARD_DOWN, BILLIARD_FROZEN, BILLIARD_CALL, BILLIARD_WISH, BILLIARD_QUESTION, BILLIARD_CROSS, BILLIARD_MADE] {
+        g.memo[at] = 0
+    }
+    g.memo[BILLIARD_ZONE] = zone
+    g.memo[BILLIARD_STAGE] = if zone > 0 { BILLIARD_HAND } else { BILLIARD_AIM }
+    g.memo[BILLIARD_SIDE] = side
+    g.give_turn(billiard_shooter(g, side), BILLIARD_CLOCK)
+    billiard_steady(mut g)
+}
+
+/// The side has to choose something; without an answer it is the first one.
+fn billiard_ask(mut g: Game, side: u32, question: u32) {
+    billiard_turn(mut g, side, 0)
+    g.memo[BILLIARD_STAGE] = BILLIARD_ASK
+    g.memo[BILLIARD_QUESTION] = question
+    g.turn_left = sim.ticks(BILLIARD_CHOICE)
+    g.tell(BILLIARD_ASKS, g.turn, question, 1.0)
+}
+
+fn billiard_foul(mut g: Game, reason: u32) {
+    g.memo[BILLIARD_REASON] = reason
+    g.tell(BILLIARD_FOULED, g.turn, reason, 1.0)
+}
+
+fn billiard_frame_ends(mut g: Game, side: u32) {
+    g.memo[BILLIARD_RESULT] = side
+    g.turn = NOBODY
+    g.turn_left = 0
+}
+
+/// Of the side that has won the one with the most points.
+fn billiard_frame_won(g: Game) -> Option<u32> {
+    let side = g.memo[BILLIARD_RESULT]
+    if side == 0 { return .None }
+    let best = NOBODY
+    for i in 0..SLOTS {
+        let b = g.balls[i]
+        if !b.used || b.lives == 0 || g.side(i) != side { continue }
+        if best == NOBODY || b.score > g.balls[best.to_u64()].score { best = i.to_u32() }
+    }
+    .Some(best)
+}
+
+// The white marble in hand.
+
+/// The head string: a quarter of the field from the end where the white marble starts.
+fn billiard_string(g: Game) -> f32 { g.field().hz * 0.5 }
+
+fn billiard_in_zone(g: Game, z: f32) -> bool { g.memo[BILLIARD_ZONE] != BILLIARD_BEHIND || z > billiard_string(g) }
+
+/// The place nearest to this one where the white marble may lie: none may be there but `white` itself.
+fn billiard_free_place(g: Game, white: u64, x: f32, z: f32) -> Option<(f32, f32)> {
+    let r = g.radius()
+    let inside = g.field().inset(r * 1.25)
+    let px = x
+    let pz = z
+    for _ in 0u32..3 {
+        let edge = inside.edge(px, pz)
+        if edge.out > inside.hx {
+            px -= edge.ux * (edge.out - inside.hx + 0.001)
+            pz -= edge.uz * (edge.out - inside.hx + 0.001)
+        }
+        if !billiard_in_zone(g, pz) { pz = billiard_string(g) + 0.002 }
+    }
+    for k in 0u32..720 {
+        let ring = (k + 11) / 12
+        let angle = (k % 12).to_f32() / 12.0 * std.f32.TAU + (ring % 2).to_f32() * 0.2618
+        let away = ring.to_f32() * r * 0.35
+        let tx = px + std.f32.sin(angle) * away
+        let tz = pz + std.f32.cos(angle) * away
+        if !billiard_in_zone(g, tz) || !g.field().inset(r * 1.2).holds(tx, tz) { continue }
+        let free = true
+        for j in 0..g.loose.len() {
+            let o = g.bodies[SLOTS + j]
+            if j != white && !g.loose[j].sunk && sim.length(o.x - tx, o.z - tz) < r * 2.05 { free = false }
+        }
+        if free { return .Some((tx, tz)) }
+    }
+    .None
+}
+
+/// Where on the table the player looks: what the middle of the phone's picture shows there.
+fn billiard_looks_at(g: Game, i: u64) -> Option<(f32, f32)> {
+    let p = g.phones[i]
+    let r = g.radius()
+    if !p.is_known() || p.ay > -0.03 || p.y <= r { return .None }
+    let far = (p.y - r) / -p.ay
+    .Some((p.x + p.ax * far, p.z + p.az * far))
+}
+
+/// The white marble in hand goes where the player looks, as near as it may.
+fn billiard_carry(mut g: Game) {
+    let .Some(k) = billiard_white(g) else { return }
+    let o = g.bodies[SLOTS + k]
+    let (x, z) = billiard_looks_at(g, g.turn.to_u64()) ?? (o.x, o.z)
+    let .Some((tx, tz)) = billiard_free_place(g, k, x, z) else { return }
+    let far = sim.length(tx - o.x, tz - o.z)
+    // A trembling hand moves it little; around another marble it jumps.
+    let share = (0.08 + 0.4 * (far / 0.15)).min(0.5)
+    let near_by = billiard_free_place(g, k, o.x + (tx - o.x) * share, o.z + (tz - o.z) * share)
+    let (nx, nz) = near_by ?? (tx, tz)
+    let slides = sim.length(nx - o.x - (tx - o.x) * share, nz - o.z - (tz - o.z) * share) < 0.004
+    o.x = if slides { nx } else { tx }
+    o.z = if slides { nz } else { tz }
+    o.y = g.radius()
+    o.vx = 0.0
+    o.vz = 0.0
+    o.flying = false
+    o.settle()
+    g.bodies[SLOTS + k] = o
+}
+
+// The buttons: in hand the first puts the white marble down; then they are another pocket, a safety shot, and the white marble
+// in hand again; at a choice the answers.
+
+fn billiard_picks(mut g: Game, i: u64, n: u32, legal: u32) {
+    if g.memo[BILLIARD_STRUCK] == 1 || g.turn != i.to_u32() { return }
+    if g.memo[BILLIARD_STAGE] == BILLIARD_HAND {
+        if n != 1 { return }
+        g.memo[BILLIARD_STAGE] = BILLIARD_AIM
+        g.memo[BILLIARD_PLAN] = 0
+        billiard_steady(mut g)
+        return
+    }
+    if g.memo[BILLIARD_STAGE] != BILLIARD_AIM || g.balls[i].charge > 0 { return }
+    if n == 3 && g.memo[BILLIARD_ZONE] > 0 {
+        g.memo[BILLIARD_STAGE] = BILLIARD_HAND
+        return
+    }
+    if g.memo[BILLIARD_BREAK] == 1 { return }
+    if n == 2 { g.memo[BILLIARD_WISH] = g.memo[BILLIARD_WISH] ^ BILLIARD_SAFE }
+    if n == 1 {
+        let (ball, pocket) = billiard_call(g, legal)
+        let pockets = g.pockets.len().to_u32()
+        if ball == 0 || pockets == 0 { return }
+        g.memo[BILLIARD_WISH] = g.memo[BILLIARD_WISH] & BILLIARD_SAFE | ball | ((pocket % pockets + 1) << 5)
+    }
+}
+
+// Where a shot goes, for the call.
+
+/// What a rolling marble meets first: another one, as its place in `loose`, or a pocket; and where it is then and which way it goes.
+@derive(Copy)
+struct BilliardWay {
+    hit: Option<u64>
+    pocket: Option<u64>
+    x: f32
+    z: f32
+    ux: f32
+    uz: f32
+}
+
+/// Follows marble `k` from a place, over so many cushions at most.
+fn billiard_follow(g: Game, k: u64, x: f32, z: f32, ux: f32, uz: f32, cushions: u32) -> BilliardWay {
+    let r = g.radius()
+    let w = BilliardWay { hit: .None, pocket: .None, x, z, ux, uz }
+    for n in 0..=cushions {
+        let (way, p) = sim.rolls(g.field(), g.pockets, r, w.x, w.z, w.ux, w.uz, 2.0 * (g.wide + g.long))
+        let at = sim.Body { x: w.x, z: w.z }
+        for j in 0..g.loose.len() {
+            if j == k || g.loose[j].sunk || g.loose[j].state == BILLIARD_WHITE { continue }
+            let far = billiard_meets(at, g.bodies[SLOTS + j].x, g.bodies[SLOTS + j].z, w.ux, w.uz, r * 2.0).max(0.0)
+            if far < way {
+                way = far
+                w.hit = .Some(j)
+            }
+        }
+        w.x += w.ux * way
+        w.z += w.uz * way
+        if w.hit is .Some(_) { return w }
+        if p < g.pockets.len() {
+            w.pocket = .Some(p)
+            return w
+        }
+        let .Some(d) = sim.dent(g.field(), g.pockets, r + 0.004, w.x, w.z) else { return w }
+        if n == cushions || d.dead { return w }
+        let out = (w.ux * d.ux + w.uz * d.uz).max(0.0) * (1.0 + g.own(BILLIARD_CUSHION))
+        let vx = w.ux - d.ux * out
+        let vz = w.uz - d.uz * out
+        let size = sim.length(vx, vz).max(0.01)
+        w.ux = vx / size
+        w.uz = vz / size
+    }
+    w
+}
+
+/// The way of marble `j` after the one of `w` has hit it.
+fn billiard_sent(g: Game, w: BilliardWay, j: u64, cushions: u32) -> BilliardWay {
+    let o = g.bodies[SLOTS + j]
+    let size = sim.length(o.x - w.x, o.z - w.z).max(0.001)
+    billiard_follow(g, j, o.x, o.z, (o.x - w.x) / size, (o.z - w.z) / size, cushions)
+}
+
+/// What the shot as it is aimed now calls: the number of a marble and a pocket + 1; both 0 when it hits none of `legal` first. It
+/// is the marble hit first, or one that this sends straight into a pocket, and the pocket nearest to its way, or the one chosen
+/// by hand for this marble.
+fn billiard_call(g: Game, legal: u32) -> (u32, u32) {
+    let .Some(white) = billiard_white(g) else { return (0, 0) }
+    if g.turn >= NOBODY { return (0, 0) }
+    let o = g.bodies[SLOTS + white]
+    let (ux, uz) = billiard_aim(g, g.turn.to_u64())
+    let first = billiard_follow(g, white, o.x, o.z, ux, uz, 2)
+    let .Some(j) = first.hit else { return (0, 0) }
+    if billiard_bit(g.loose[j]) & legal == 0 { return (0, 0) }
+    let ball = billiard_number(g.loose[j])
+    let sent = billiard_sent(g, first, j, 1)
+    let pocket: u32 = 0
+    if sent.pocket is .Some(p) { pocket = p.to_u32() + 1 }
+    if sent.hit is .Some(c) && billiard_bit(g.loose[c]) & legal != 0 {
+        if billiard_sent(g, sent, c, 0).pocket is .Some(p) {
+            ball = billiard_number(g.loose[c])
+            pocket = p.to_u32() + 1
+        }
+    }
+    if pocket == 0 {
+        let b = g.bodies[SLOTS + j]
+        let size = sim.length(b.x - first.x, b.z - first.z).max(0.001)
+        let best: f32 = -2.0
+        for p in 0..g.pockets.len() {
+            let (mx, mz) = g.pockets[p].middle()
+            let far = sim.length(mx - b.x, mz - b.z).max(0.001)
+            let straight = ((mx - b.x) * (b.x - first.x) + (mz - b.z) * (b.z - first.z)) / (far * size)
+            if straight > best {
+                best = straight
+                pocket = p.to_u32() + 1
+            }
+        }
+    }
+    let wish = g.memo[BILLIARD_WISH]
+    if wish & 31 == ball && (wish >> 5) & 7 > 0 && ((wish >> 5) & 7).to_u64() <= g.pockets.len() { pocket = (wish >> 5) & 7 }
+    (ball, pocket)
+}
+
+// The shot.
+
+fn billiard_frame_strike(mut g: Game, i: u64, power: f32) -> bool {
+    if g.phase is .Play && billiard_white(g) is .Some(white) {
+        if g.memo[BILLIARD_BREAK] == 0 {
+            let (ball, pocket) = billiard_call(g, billiard_pool_legal(g))
+            g.memo[BILLIARD_CALL] = ball | (pocket << 5) | (g.memo[BILLIARD_WISH] & BILLIARD_SAFE)
+        }
+        g.memo[BILLIARD_CROSS] = if g.memo[BILLIARD_ZONE] == BILLIARD_BEHIND { 1 } else { 0 }
+        g.memo[BILLIARD_REASON] = 0
+        g.memo[BILLIARD_STROKES] = std.num.min(g.memo[BILLIARD_STROKES] + 1, 1000)
+        g.memo[BILLIARD_FROZEN] = 0
+        for k in 0..g.loose.len() {
+            if k != white && !g.loose[k].sunk && billiard_at_cushion(g, k) { g.memo[BILLIARD_FROZEN] = g.memo[BILLIARD_FROZEN] | billiard_bit(g.loose[k]) }
+        }
+    }
+    let breaks = g.phase is .Play && g.memo[BILLIARD_BREAK] == 1
+    let struck = billiard_strike(mut g, i, power)
+    if breaks && billiard_white(g) is .Some(white) {
+        let o = g.bodies[SLOTS + white]
+        let more = BILLIARD_HARDER.min((sim.LOOSE_FASTEST - 0.5) / sim.length(o.vx, o.vz).max(0.1)).max(1.0)
+        o.vx *= more
+        o.vz *= more
+        o.settle()
+        g.bodies[SLOTS + white] = o
+    }
+    struck
+}
+
+/// The break is so much harder than other shots of the same power: fifteen marbles stop more than nine, and a fair break has to send
+/// four of them to a cushion.
+const BILLIARD_HARDER: f32 = 1.3
+
+fn billiard_at_cushion(g: Game, k: u64) -> bool {
+    let o = g.bodies[SLOTS + k]
+    sim.dent(g.field(), g.pockets, g.radius() + 0.003, o.x, o.z) is .Some(_)
+}
+
+/// Writes down what matters of this step of the shot.
+fn billiard_watch(mut g: Game, legal: u32) {
+    let white = billiard_white(g)
+    if g.memo[BILLIARD_FIRST] == 0 && white is .Some(w) {
+        let best: f32 = 9.0
+        for t in g.touches {
+            if t.one != SLOTS + w && t.other != SLOTS + w { continue }
+            let other = if t.one == SLOTS + w { t.other } else { t.one }
+            // One that only lay beside it wasn't hit.
+            if other < SLOTS || t.speed == 0.0 && g.memo[BILLIARD_ROLL] < 3 { continue }
+            let l = g.loose[other - SLOTS]
+            // At the same moment: for the player.
+            let when = if billiard_bit(l) & legal != 0 { t.when - 0.0001 } else { t.when }
+            if when >= best { continue }
+            best = when
+            g.memo[BILLIARD_FIRST] = billiard_number(l)
+            if g.memo[BILLIARD_CROSS] == 1 && g.bodies[other].z > billiard_string(g) { g.memo[BILLIARD_CROSS] = 2 }
+        }
+    }
+    if g.memo[BILLIARD_CROSS] == 1 && white is .Some(w) && g.bodies[SLOTS + w].z <= billiard_string(g) { g.memo[BILLIARD_CROSS] = 0 }
+    for k in 0..g.loose.len() {
+        let bit = billiard_bit(g.loose[k])
+        if g.bodies[SLOTS + k].railed && g.memo[BILLIARD_FIRST] > 0 && g.memo[BILLIARD_FROZEN] & bit == 0 { g.memo[BILLIARD_RAILS] = g.memo[BILLIARD_RAILS] | bit }
+        if g.memo[BILLIARD_FROZEN] & bit != 0 && !billiard_at_cushion(g, k) { g.memo[BILLIARD_FROZEN] = g.memo[BILLIARD_FROZEN] & ~bit }
+    }
+}
+
+/// Lets marbles fall, and in a shot notes which, and whether it was the called one in the called pocket.
+fn billiard_falls(mut g: Game) {
+    for k in 0..g.loose.len() {
+        let .Some(p) = billiard_sinks(mut g, k) else { continue }
+        if !(g.phase is .Play) || g.turn >= NOBODY || g.memo[BILLIARD_STRUCK] == 0 { continue }
+        let n = billiard_number(g.loose[k])
+        let o = g.bodies[SLOTS + k]
+        g.memo[BILLIARD_DOWN] = g.memo[BILLIARD_DOWN] | (1u32 << n)
+        let called = g.memo[BILLIARD_CALL]
+        let pocket = (called >> 5) & 7
+        if n > 0 && called & 31 == n && pocket > 0 && g.pockets[(pocket - 1).to_u64()].x == p.x && g.pockets[(pocket - 1).to_u64()].z == p.z { g.memo[BILLIARD_MADE] = 1 }
+        g.tell_at(if n == 0 { BILLIARD_WHITE_IN } else { BILLIARD_POTTED }, g.turn, if n == 0 { NOBODY } else { 1 }, 1.0, o.x, 0.0, o.z)
+    }
+}
+
+/// What happens now in a frame.
+@derive(Copy)
+enum BilliardNow {
+    /// Nothing for the rules to decide.
+    Goes
+    /// The shot is over.
+    Rests
+    /// The clock is: without a shot, or without an answer.
+    Late
+}
+
+/// One step of a frame: clocks, the white marble in hand, the aim, and what the shot does.
+fn billiard_frame_step(mut g: Game, legal: u32) -> BilliardNow {
+    if g.memo[BILLIARD_STRUCK] == 1 {
+        billiard_watch(mut g, legal)
+        g.memo[BILLIARD_ROLL] = std.num.min(g.memo[BILLIARD_ROLL] + 1, BILLIARD_PATIENCE)
+        let rolled = g.memo[BILLIARD_ROLL]
+        return if rolled < BILLIARD_PAUSE || !billiard_rests(g) && rolled < BILLIARD_PATIENCE { .Goes } else { .Rests }
+    }
+    if g.turn >= NOBODY {
+        // Whoever had the turn has left: a partner goes on. Without one the round is over.
+        let next = billiard_shooter(g, g.memo[BILLIARD_SIDE])
+        if next == NOBODY { return .Goes }
+        g.memo[BILLIARD_PLAN] = 0
+        g.give_turn(next, if g.memo[BILLIARD_STAGE] == BILLIARD_ASK { BILLIARD_CHOICE } else { BILLIARD_CLOCK })
+    }
+    if g.turn_left == 0 {
+        g.call_off(g.turn.to_u64())
+        return .Late
+    }
+    if g.memo[BILLIARD_STAGE] == BILLIARD_HAND { billiard_carry(mut g) }
+    if g.memo[BILLIARD_STAGE] == BILLIARD_AIM { billiard_steady(mut g) }
+    .Goes
+}
+
+// Bots.
+
+/// What a bot takes for a shot too poor to try, by level: then it plays safe instead.
+const BILLIARD_POOR: [f32; 3] = [0.0, 0.02, 0.05]
+
+/// The easiest pot from a place of the white marble: how easy, where it has to be when they touch, the speed, and the call.
+@derive(Copy)
+struct BilliardPot {
+    easy: f32 = 0.0
+    x: f32 = 0.0
+    z: f32 = 0.0
+    speed: f32 = 0.0
+    call: u32 = 0
+}
+
+fn billiard_best(mut g: Game, wx: f32, wz: f32, legal: u32, sees: f32) -> BilliardPot {
+    let r = g.radius()
+    let rough = g.own(BILLIARD_ROUGH)
+    let best = BilliardPot {}
+    for k in 0..g.loose.len() {
+        if g.loose[k].sunk || billiard_bit(g.loose[k]) & legal == 0 { continue }
+        let b = g.bodies[SLOTS + k]
+        for n in 0..g.pockets.len() {
+            if g.random() >= sees { continue }
+            let .Some((px, pz)) = billiard_opening(g, g.pockets[n], b.x, b.z) else { continue }
+            let far = sim.length(px - b.x, pz - b.z).max(0.001)
+            let ux = (px - b.x) / far
+            let uz = (pz - b.z) / far
+            let gx = b.x - ux * r * 2.0
+            let gz = b.z - uz * r * 2.0
+            let way = sim.length(gx - wx, gz - wz).max(r)
+            let straight = ((gx - wx) * ux + (gz - wz) * uz) / way
+            if straight < 0.25 { continue }
+            let easy = straight * straight / (way * far.max(r * 2.0))
+            if easy <= best.easy || billiard_blocked(g, wx, wz, gx, gz, k) || billiard_blocked(g, b.x, b.z, px, pz, k) { continue }
+            let hit = std.f32.sqrt(2.0 * rough * (far + billiard_reach(g) * 0.4)) / (0.9 * straight)
+            best = BilliardPot { easy, x: gx, z: gz, speed: std.f32.sqrt(hit * hit + 2.0 * rough * way), call: billiard_number(g.loose[k]) | ((n.to_u32() + 1) << 5) }
+        }
+    }
+    best
+}
+
+fn billiard_power(g: Game, speed: f32) -> f32 {
+    let (slow, fast) = billiard_speeds(g)
+    std.f32.sqrt(((speed - slow) / (fast - slow)).max(0.0))
+}
+
+/// The bot looks for a shot at one of `legal`: a pot, or a legal one that reaches a cushion, also over cushions.
+fn billiard_frame_plan(mut g: Game, i: u64, legal: u32) {
+    let .Some(white) = billiard_white(g) else { return }
+    let level = (g.balls[i].level - 1).to_u64()
+    let w = g.bodies[SLOTS + white]
+    let pot = billiard_best(mut g, w.x, w.z, legal, BILLIARD_SEES[level])
+    if pot.easy > BILLIARD_POOR[level] {
+        g.memo[BILLIARD_WISH] = pot.call
+        billiard_goes_behind(mut g, i, w, pot.x, pot.z, billiard_power(g, pot.speed))
+        return
+    }
+    // All around: which direction hits one of its own first? The fewer cushions and the shorter, the better.
+    let best: f32 = 99.0
+    let ux: f32 = 0.0
+    let uz: f32 = -1.0
+    let turn = g.random() * std.f32.TAU
+    for k in 0u32..72 {
+        let angle = turn + k.to_f32() / 72.0 * std.f32.TAU
+        let ax = std.f32.cos(angle)
+        let az = std.f32.sin(angle)
+        for cushions in 0u32..=1 {
+            let to = billiard_follow(g, white, w.x, w.z, ax, az, cushions)
+            let .Some(j) = to.hit else { continue }
+            if billiard_bit(g.loose[j]) & legal != 0 {
+                let o = g.bodies[SLOTS + j]
+                // Fully hit rather than only brushed: an error matters less.
+                let size = sim.length(o.x - to.x, o.z - to.z).max(0.001)
+                let full = ((o.x - to.x) * to.ux + (o.z - to.z) * to.uz) / size
+                let worse = sim.length(to.x - w.x, to.z - w.z) + (1.0 - full) * 1.5 + cushions.to_f32() * 6.0
+                if worse < best {
+                    best = worse
+                    ux = ax
+                    uz = az
+                }
+            }
+            break
+        }
+    }
+    if best == 99.0 {
+        // None: straight at the nearest, and it will be a foul.
+        for k in 0..g.loose.len() {
+            let dx = g.bodies[SLOTS + k].x - w.x
+            let dz = g.bodies[SLOTS + k].z - w.z
+            let far = sim.length(dx, dz).max(0.001)
+            if g.loose[k].sunk || billiard_bit(g.loose[k]) & legal == 0 || far >= best { continue }
+            best = far
+            ux = dx / far
+            uz = dz / far
+        }
+    }
+    let speed = std.f32.sqrt(2.0 * g.own(BILLIARD_ROUGH) * (best.min(4.0) + g.long * 1.3))
+    billiard_goes_behind(mut g, i, w, w.x + ux, w.z + uz, billiard_power(g, speed))
+}
+
+/// Where a bot puts the white marble: straight behind the easiest pot, or anywhere.
+fn billiard_puts(mut g: Game, i: u64, legal: u32) -> (f32, f32) {
+    let .Some(white) = billiard_white(g) else { return (0.0, 0.0) }
+    let r = g.radius()
+    let string = billiard_string(g)
+    if g.memo[BILLIARD_BREAK] == 1 { return ((g.random() - 0.5) * g.field().hx, string + r) }
+    let level = (g.balls[i].level - 1).to_u64()
+    let place = (g.bodies[SLOTS + white].x, g.bodies[SLOTS + white].z)
+    let best: f32 = 0.0
+    for k in 0..g.loose.len() {
+        if g.loose[k].sunk || billiard_bit(g.loose[k]) & legal == 0 { continue }
+        let b = g.bodies[SLOTS + k]
+        for p in g.pockets {
+            if g.random() >= BILLIARD_SEES[level] { continue }
+            let .Some((px, pz)) = billiard_opening(g, p, b.x, b.z) else { continue }
+            let far = sim.length(px - b.x, pz - b.z).max(0.001)
+            let x = b.x - (px - b.x) / far * r * 7.0
+            let z = b.z - (pz - b.z) / far * r * 7.0
+            let easy = 1.0 / far.max(r * 2.0)
+            if easy <= best || !billiard_in_zone(g, z) || !g.field().inset(r * 1.3).holds(x, z) || billiard_blocked(g, x, z, b.x, b.z, k) || billiard_blocked(g, b.x, b.z, px, pz, k) { continue }
+            best = easy
+            place = (x, z)
+        }
+    }
+    place
+}
+
+/// A bot's turn: it takes its time, puts the white marble down where it wants it, and shoots. True when it has to answer.
+fn billiard_frame_wish(mut g: Game, i: u64, legal: u32) -> bool {
+    if g.turn != i.to_u32() || g.memo[BILLIARD_STRUCK] == 1 { return false }
+    let stage = g.memo[BILLIARD_STAGE]
+    let all = sim.ticks(if stage == BILLIARD_ASK { BILLIARD_CHOICE } else { BILLIARD_CLOCK })
+    let plan = g.memo[BILLIARD_PLAN]
+    if plan == 0 {
+        if g.turn_left + BILLIARD_THINKS > all { return false }
+        if stage == BILLIARD_ASK { return true }
+        if stage == BILLIARD_HAND {
+            let (x, z) = billiard_puts(mut g, i, legal)
+            if g.set_phone(i, x, 3.0, z, 0.0, -1.0, 0.0) { g.memo[BILLIARD_PLAN] = 1 | (std.num.max(g.turn_left, 1) << 6) }
+            return false
+        }
+        if g.memo[BILLIARD_BREAK] == 1 {
+            let .Some(white) = billiard_white(g) else { return false }
+            billiard_goes_behind(mut g, i, g.bodies[SLOTS + white], 0.0, billiard_pool_tip(g), 1.0)
+        } else {
+            billiard_frame_plan(mut g, i, legal)
+        }
+        return false
+    }
+    let p = g.phones[i]
+    let _ = g.set_phone(i, p.x, p.y, p.z, p.ax, p.ay, p.az)
+    let waited = (plan >> 6).saturating_sub(g.turn_left)
+    if waited < BILLIARD_STANDS { return false }
+    if stage == BILLIARD_HAND {
+        billiard_picks(mut g, i, 1, legal)
+        return false
+    }
+    if !g.may_throw(i) { return false }
+    g.input(i.to_u32(), 0.0, 0.0, 4)
+    g.plan(i, std.num.max(plan & 63, 1), 0.0, 0.0, 0)
+    false
+}
