@@ -58,7 +58,7 @@ const things = t => {
   if (what === 'boules') { list.push([KINDS.wall, 1, 0, 0.003, 0.4 * long, wide, 0.003, 0.012, -1, 0, 0]); boards(); list.push([KINDS.loose, 0, 0.1, r * 0.6, -0.5 * long, r * 0.6, r * 0.6, r * 0.6, -1, 0, r * 0.6, 0]); for (let i = 0; i < 9; i++) { const u = Math.min(1, t / 3 + i * 0.1); ball(i + 1, Math.sin(i * 2.4) * 0.6, r, long * (0.8 - u * (0.7 + 0.09 * i)), i % 3); } }
   // A table as the minigame has it: pockets at the corners and halfway, the set of balls, one of them on its way down (deep), a cue.
   if (what === 'billiard') {
-    const R = r * 1.5, PAINT = [16, 7, 2, 6, 4, 1, 0, 8, 5, 11, 17].map(v => 1 + v + 32 * (v > 15 ? 7 : 3)), set = (n, x, y, z) => list.push([KINDS.loose, 0, x, y, z, r, r, r, -1, PAINT[n], r, 20 + n]), aim = +(args.get('cue') || 100) * Math.PI / 180, c = g[9] * 0.29, white = [0.1, -0.55 * long], back = r * 1.5 + 0.1 * (1 + Math.sin(t * 3));
+    const R = r * 1.5, PAINT = [16, ...(args.has('players') ? [7, 2, 6, 4, 1, 0, 8, 5, 11] : [18, 19, 20, 21, 22, 23, 24, 25, 26]), 17].map(v => 1 + v + 32 * (v === 16 || v === 17 ? 7 : 3)), set = (n, x, y, z) => list.push([KINDS.loose, 0, x, y, z, r, r, r, -1, PAINT[n], r, 20 + n]), aim = +(args.get('cue') || 100) * Math.PI / 180, c = g[9] * 0.29, white = [0.1, -0.55 * long], back = r * 1.5 + 0.1 * (1 + Math.sin(t * 3));
     for (const s of [-1, 1]) { for (const e of [-1, 0, 1]) { const x = s * (wide - (e ? c : 0)), z = e * (long - c); list.push([KINDS.pocket, 0, x, 0, z, R, 0, R, -1, 0, R, Math.atan2(-z, -x)]); } }
     boards(); set(0, white[0], r, white[1]);
     for (let n = 1; n <= 10; n++) { const a = n * 2.4, k = 0.2 + 0.055 * n; set(n, Math.sin(a) * k * wide, r, (0.2 + Math.cos(a) * k * 0.75) * long); }

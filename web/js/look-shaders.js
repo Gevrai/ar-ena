@@ -215,8 +215,8 @@ export const sceneFs = (own, material) => `${material === 27 ? '#define POCKET\n
   uniform vec4 holes[8];
   #endif
   void main() {
-    #ifdef CUT // the gaps in the boards at the pockets
-    for (int i = 0; i < 8; i++) { vec2 d = p.xz - holes[i].xy; if (dot(d, d) < holes[i].w) discard; }
+    #ifdef CUT // the gaps at the pockets, in the boards and in what stands on the arena's edge
+    if (p.y > -.055) for (int i = 0; i < 8; i++) { vec2 d = p.xz - holes[i].xy; if (dot(d, d) < holes[i].w) discard; }
     #endif
     c = tint.rgb; e = tint.a; vec3 N = normalize(n);
     #if LEVEL == 0

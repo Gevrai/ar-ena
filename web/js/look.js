@@ -15,8 +15,10 @@ import * as glsl from './look-shaders.js';
 // Kinds of things and looks of a mark, as the core numbers them ("Things, settled" in docs/plan.md).
 export const KINDS = { hill: 1, loose: 2, ring: 3, mark: 4, line: 5, boards: 6, dome: 7, wall: 8, goal: 9, paddle: 10, piece: 11, post: 12, pocket: 13, cue: 14 };
 export const LOOKS = { plain: 0, bomb: 1, crown: 2, it: 3, zombie: 4 };
-// The paint of a loose ball, its value 9: 0 for none, else 1 + colour + 32 * kind of marble. Colours as COLORS, then white and black.
-const PAINTS = [...COLORS, [0.98, 0.97, 0.93], [0.05, 0.05, 0.06]];
+// The paint of a loose ball, its value 9: 0 for none, else 1 + colour + 32 * kind of marble. Colours as COLORS, then white and
+// black, then nine that can be told apart on green cloth, by their lightness too: yellow, blue, red, purple, orange, green, brown, light blue, pink.
+const PAINTS = [...COLORS, [0.98, 0.97, 0.93], [0.05, 0.05, 0.06],
+  [1, 0.8, 0.08], [0.08, 0.25, 0.85], [0.85, 0.08, 0.08], [0.42, 0.13, 0.62], [1, 0.45, 0.05], [0.02, 0.36, 0.16], [0.4, 0.14, 0.08], [0.3, 0.75, 0.95], [1, 0.5, 0.68]];
 export const THING = 12; // numbers of one, as gm_things gives them; the last one of a goal, wall, paddle, pocket or cue is its turn about the upright axis
 const USUAL = 'neon'; // the theme for a minigame that names none, or one that isn't there
 // Meshes that have a number of their own in look/themes/plain.blood.
@@ -295,7 +297,7 @@ export class Look {
     if (level) need.push(['shade'], ['shadeBall']);
     if (level && o.theme.about.numbers[BARE]) need.push(['live', level]);
     if (level === 2 && o.theme.about.numbers[1] > 0) need.push(['mirror', 2], ['mirrorBlade', 2]);
-    if (this.holes.length) { need.push(['sink', level], ['sinkBlade', level]); need.push(...this.gaps(o, o.things[KINDS.boards], level)); if (o.theme.about.numbers[BARE]) need.push(...this.gaps(o, o.arena, level)); }
+    if (this.holes.length) { need.push(['sink', level], ['sinkBlade', level]); need.push(...this.gaps(o, o.things[KINDS.boards], level), ...this.gaps(o, o.arena, level)); }
     return this.allReady([...need.map(a => this.program(...a)), ...this.madeFor(o, [o.arena, ...Object.values(o.things)], level)]);
   }
 
@@ -626,7 +628,7 @@ export class Look {
     for (const t of list) if (t.kind === KINDS.pocket) { t.hz = t.corner = t.hx; t.y = t.hy = rail ? rail.hy : 0; } else if (t.kind === KINDS.cue) this.raise(t, rail ? 2 * rail.hy : 0);
     list.forEach(t => { const m = this.now && this.thing(this.now, t.form || t.kind); t.mesh = m && m.solid.concat(m.clear).every(([k]) => this.made(this.now, k).ready(this.parallel)) ? m : null; });
     if (rail) rail.cut = fits(rail.mesh);
-    this.parted = this.bare && fits(this.now && this.now.arena); // the line around an arena without a platform
+    this.parted = fits(this.now && this.now.arena); // what stands on its edge: a tube, a rope, the line in Real world
   }
 
   // A cue as it comes: the tip, half its length and its radius, and the direction (cos, sin) of its turn, in which it strikes.

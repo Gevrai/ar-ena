@@ -37,6 +37,10 @@ Real world, a theme without an arena, with the slate for the score (Opus): 2026-
 included (the base tests alone took 4 of them), tokens not known to the worker. 399 lines in `look/themes/real.blood`, 110 in `web/js/slate.js`, about 60 shared in the
 drawing. 6.5 kB more to download in look.wasm.
 
+Billiard table, a theme, with pockets and a cue for all themes and the paint of loose balls (Opus): 2026-12-30, 03:47 to 04:26 UTC, waiting
+for the computer included and not measured apart; tokens not known to the worker. 246 lines in `look/themes/billiard.blood`, 67 in `plain.blood`, about 85 shared in the
+drawing. 4.7 kB more to download in look.wasm, 2.4 in the page.
+
 The page, afterwards: Petanque and Goals together (turn board, line, steering by phone or thumb, tests of whole rounds) took
 111 min including waiting and 280,000 tokens; 195 lines in their two files, and hooks in the page's shared files. Both need a
 control or a board of their own; Tag and Zombies needed only a word file of 13 and 15 lines. So a minigame that uses the stick

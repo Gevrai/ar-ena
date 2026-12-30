@@ -210,10 +210,11 @@ look.draw(proj, view, strength, metres, g, me, now, aim, { things, n, walls, dar
   A mark's look is its state: 0 a coin, 1 bomb, 2 crown, 3 "it", 4 zombie; on its owner's nearest ball, or lying at its place.
   Unknown kinds get a plain block, unknown looks a coin. In Blood a mark's number is 64 + its state, the hill's next place is 80.
 - **Paint** of a loose ball (2) is its value 9: 0 for none (its owner's skin, or ivory), else **1 + colour + 32 * kind of marble**, whoever owns
-  it. Colours 0 to 15 are the players' (`COLORS` in `skins.js`), 16 white, 17 black; the kinds are the 16 of `marbles/`. Marks lying
+  it. Colours 0 to 15 are the players' (`COLORS` in `skins.js`), 16 white, 17 black, and 18 to 26 nine that can be told apart on green cloth:
+  yellow, blue, red, purple, orange, green, brown, light blue, pink. An unknown colour is no paint. The kinds are the 16 of `marbles/`. Marks lying
   on the ground (a bomb) are kind 4 and have no paint.
 - **A pocket** (13), all twelve values: 13, 0, x, 0, z, r, 0, r, -1, 0, r, turn. `r` is the radius of the opening; the turn isn't needed for
-  the drawing. At most 8 are used. It lies on the edge or near it: the boards (6) and, in Real world, the line on the table get a gap
+  the drawing. At most 8 are used. It lies on the edge or near it: the boards (6) and what stands on the arena's edge get a gap
   there, and beyond the arena's edge a cup as high as the boards closes it. A loose ball whose middle is lower than 0.9 of its radius, within `r` + 0.3 of
   its radius from the pocket's middle, is drawn as falling in: its y goes below 0, it is seen through the opening and gets darker, at -0.6
   hardly to be seen. The drawing keeps it inside the shaft. Not on a curved floor.
