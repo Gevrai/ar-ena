@@ -54,6 +54,10 @@ pub struct Throw {
     pub drag: f32 = 1.2
     /// After so many seconds a thrown ball is taken away; 0: it stays until the next round.
     pub stay: f32 = 0.0
+    /// Share of the speed that comes back from the boards; 0: as from the lobby's walls.
+    pub cushion: f32 = 0.0
+    /// Loose balls hit each other at the exact moment (`sim.Feel`), for a mode that lives from their angles.
+    pub exact: bool = false
 }
 
 /// A loose ball; `bodies[SLOTS + k]` is the body of `loose[k]`. The place in the list changes when others go, `id` stays.
@@ -68,6 +72,8 @@ pub struct Loose {
     pub age: u32 = 0
     /// Has been on the platform; from then on a mode's boards keep it in.
     pub landed: bool = false
+    /// Falls through the floor where it is: nothing holds it, no ball meets it, and soon it is gone. For a hole.
+    pub sunk: bool = false
 }
 
 pub const MOST_LOOSE: u64 = 24
@@ -236,6 +242,12 @@ fn Game.fling(mut g: Game, i: u64) {
     let t = g.throwing()
     let p = g.phones[i]
     let power = t.power(g.balls[i].charge)
+    let strike = g.rules().strike
+    if strike(mut g, i, power) {
+        g.balls[i].charge = 0
+        if g.phase is .Play { g.balls[i].throws = std.num.min(g.balls[i].throws + 1, 255) }
+        return
+    }
     let (x, y, z) = g.hand(p)
     let (vx, vy, vz) = t.leaves(p, power)
     g.balls[i].charge = 0
@@ -269,8 +281,25 @@ const DOTS: u64 = 12
 /// Numbers of a ball in hand before its dots.
 const HAND_SIZE: u64 = 6
 
+/// The same for a mode in which nothing is in the hand; 0 in all others.
+fn Game.aimed(g: Game, i: u64, power: f32, how: f32, mut out: [f32]) -> u32 {
+    let shown: Vec<f32> = []
+    let aims = g.rules().aims
+    aims(g, i, mut shown)
+    let n = shown.len()
+    if n < 3 || n > (DOTS + 1) * 3 { return 0 }
+    for k in 0..n {
+        out[if k < 3 { k } else { k + HAND_SIZE - 3 }] = shown[k]
+    }
+    out[3] = 0.0
+    out[4] = power
+    out[5] = how
+    (n + HAND_SIZE - 3).to_u32()
+}
+
 /// The ball in hand and the beginning of its flight if it left now, for a phone held in this very moment: `spot` has the
-/// numbers of `Game.phone` and `Game.hold`. Nothing in the game changes. Writes the ball's place (3), its radius, the
+/// numbers of `Game.phone` and `Game.hold`. Nothing in the game changes. Writes the ball's place (3), its radius (0 where
+/// nothing is in the hand and a ball on the arena is struck instead, `Mode.aims`), the
 /// power, 0 while the power rises, 1 while it falls and 2 when it is gone and the button still down, then the places of
 /// the dots. Returns how many numbers, 0 for what can't be true.
 pub fn Game.hand_of(g: Game, slot: u32, spot: [f32], mut out: [f32]) -> u32 {
@@ -280,6 +309,8 @@ pub fn Game.hand_of(g: Game, slot: u32, spot: [f32], mut out: [f32]) -> u32 {
     let t = g.throwing()
     let steps = g.balls[slot.to_u64()].charge
     let power = t.power(steps)
+    let shown = g.aimed(slot.to_u64(), power, if steps == SPENT { 2.0 } else if steps > t.full() { 1.0 } else { 0.0 }, mut out)
+    if shown > 0 { return shown }
     let (x, y, z) = g.hand(p)
     let loose_size = g.rules().loose_size
     let size = loose_size(Loose { id: 1, owner: slot })
@@ -359,6 +390,10 @@ pub fn Game.is_still(g: Game) -> bool {
 fn Game.settle_loose(mut g: Game) {
     for k in 0..g.loose.len() {
         let o = g.bodies[SLOTS + k]
+        if g.loose[k].sunk {
+            o.vy -= g.feel[GRAVITY] / 60.0
+            o.y += o.vy / 60.0
+        }
         o.settle()
         // Nobody sees how it turns, so that isn't kept.
         o.qx = 0.0
@@ -380,7 +415,7 @@ fn Game.clear_loose(mut g: Game) {
     for k in 0..g.loose.len() {
         let l = g.loose[k]
         // Only thrown ones run out of time, not the mode's own.
-        if g.bodies[SLOTS + k].y < GONE || l.age >= most && l.owner < NOBODY { continue }
+        if g.bodies[SLOTS + k].y < (if l.sunk { -(g.radius() * 4.0) } else { GONE }) || l.age >= most && l.owner < NOBODY { continue }
         g.loose[kept] = l
         g.bodies[SLOTS + kept] = g.bodies[SLOTS + k]
         kept += 1
@@ -439,7 +474,7 @@ fn Phone.load(data: [u8], mut at: u64) -> Option<Phone> {
 
 fn Loose.save(l: Loose, o: sim.Body, mut out: [u8], mut at: u64) {
     sim.put(mut out, mut at, 1, l.id)
-    sim.put(mut out, mut at, 1, l.owner | (if l.landed { 32u32 } else { 0 }) | (if o.flying { 64u32 } else { 0 }))
+    sim.put(mut out, mut at, 1, l.owner | (if l.landed { 32u32 } else { 0 }) | (if o.flying { 64u32 } else { 0 }) | (if l.sunk { 128u32 } else { 0 }))
     sim.put(mut out, mut at, 1, l.state)
     sim.put(mut out, mut at, 2, l.age)
     for v in [o.x, o.y, o.z] {
@@ -453,7 +488,7 @@ fn Loose.save(l: Loose, o: sim.Body, mut out: [u8], mut at: u64) {
 fn Loose.load(data: [u8], mut at: u64, mut o: sim.Body) -> Option<Loose> {
     let id = sim.get(data, mut at, 1)
     let marks = sim.get(data, mut at, 1)
-    let l = Loose { id, owner: marks & 31, landed: marks & 32 != 0 }
+    let l = Loose { id, owner: marks & 31, landed: marks & 32 != 0, sunk: marks & 128 != 0 }
     l.state = sim.get(data, mut at, 1)
     l.age = sim.get(data, mut at, 2)
     o = sim.Body { being: .Solid, loose: true, flying: marks & 64 != 0 }
@@ -464,7 +499,7 @@ fn Loose.load(data: [u8], mut at: u64, mut o: sim.Body) -> Option<Loose> {
     o.vy = sim.get_far(data, mut at, sim.SPEED_GRID)
     o.vz = sim.get_far(data, mut at, sim.SPEED_GRID)
     let far = sim.LOOSE_FAR + 0.001
-    let good = id > 0 && marks < 128 && l.owner <= NOBODY && o.x.abs() <= far && o.y.abs() <= far && o.z.abs() <= far && o.vy.abs() <= sim.LOOSE_FASTEST + 0.01
+    let good = id > 0 && l.owner <= NOBODY && o.x.abs() <= far && o.y.abs() <= far && o.z.abs() <= far && o.vy.abs() <= sim.LOOSE_FASTEST + 0.01
         && sim.length(o.vx, o.vz) <= sim.LOOSE_FASTEST + 0.01
     if good { .Some(l) } else { .None }
 }

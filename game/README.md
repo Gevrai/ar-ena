@@ -5,7 +5,7 @@ what is needed to add a minigame ("mode" in the code).
 
 ## Add a minigame
 1. **Number and key**: the next free number up to 25, never one that was used before; 26 to 31 are for trials. Given so
-   far: 0 sumo, 1 hill, 2 bomb, 3 crown, 4 tag, 5 zombies, 6 hoops, 7 petanque, 8 goals, 9 ringer. Add yours here. The key is a
+   far: 0 sumo, 1 hill, 2 bomb, 3 crown, 4 tag, 5 zombies, 6 hoops, 7 petanque, 8 goals, 9 ringer, 10 billiard. Add yours here. The key is a
    short word and names the files.
 2. **`core/<key>.blood`** with `fn <key>() -> Mode`: begin with `plain(number)` and replace what differs. `Mode` in
    `core/modes.blood` explains every place. All names in the file begin with the key: there is one namespace.
@@ -173,6 +173,9 @@ What happens in several phases at once, or a round that never ends, is the usual
 | Turns | `g.give_turn(slot, seconds)`, `g.turn`, `g.turn_left`; with a turn given only that one can throw |
 | Teams | `m.teams = true`; `g.side(i) == g.side(j)` |
 | Several rounds | `m.rounds = 3`, or 0: as many as players, and `g.turn` is somebody else at the start of each. Points stay, the most win in the end. `m.enough` ends a series early, `m.extra` adds rounds while the lead is shared |
+| Loose balls that are played off each other | `Throw.exact`: they hit at the exact moment, so cuts are true at every speed; `Throw.cushion`: what comes back from the boards of `m.walled` |
+| A hole in the floor | `g.loose[k].sunk = true`: the ball falls through, meets nobody, and is gone after 0.3 s. Draw it as a `POCKET`. Example: `billiard_count` |
+| Colours for loose balls without an owner | `m.paint`, a `fn(Loose) -> u32`: 0, or 1 + colour (0 to 15 the players', 16 white, 17 black) + 32 * kind of marble |
 | Loose balls of another size | `m.loose_size`: a ball's radius as a share of the others', from what the ball itself holds |
 | Where one throws from | `m.may_stand(g, i)`: false counts as too near, for a line of your own; show it yourself as a thing |
 | Chance | `g.random()`, `g.any_place(margin)`; nothing else, or phones disagree |
@@ -224,6 +227,10 @@ The same for every minigame that throws; a mode gives only the numbers of `Throw
   of 25 to 60 cm and looking at the middle and at the near edge (`bench/ringer.mjs` does). With so little lift
   `g.throw_at` finds no speed that fits: set the phone with `g.set_phone`, press with `g.input(i, 0.0, 0.0, 4)`, and let go with
   `g.intend(i, steps, 0.0, 0.0, 0)`.
+- **Nothing in the hand** (`billiard`): `m.strike` gets the power of a throw and does with it what the mode likes, and tells `THROW`;
+  `m.aims` gives the place of the ball that would be struck and the dots of its way. `gm_hand` then tells the radius 0, and the page draws
+  no ball in hand but gives the mode's module all of it (`scene.hand`). `clear` -1.0 lets one stand anywhere. `aims`, `button` and
+  `walks` of a module: `web/js/modes/list.js`.
 - **`throws` above 0** also tells the page to hide the button from who has no throw now: with turns give a number, 255 if any.
 - **`clear` above 0** gives the line, the red wall and the warning on the page. With 0.0 or `may_stand` the core refuses and the
   page doesn't know: its module needs `stands`.
@@ -285,7 +292,7 @@ What `docs/plan.md` leaves to the core:
   the `gm_input` that lets go: the ball leaves from the last known hand. Without a known phone nothing charges.
 - **`gm_hold(h, slot, ux, uy, uz, low) -> u32`**, after `gm_phone`: the direction of the picture's upper edge, and the tangent of
   the angle from the phone's direction to the lower edge (0 to 4). Without it the phone counts as upright with 0.6.
-- **`gm_hand(h, slot, spot: [f32], out: [f32]) -> u32`** changes nothing: for a phone with these ten numbers (`gm_phone`'s six,
+- **`gm_hand(h, slot, spot: [f32], out: [f32]) -> u32`** changes nothing (radius 0: nothing is in the hand, the ball at that place is struck): for a phone with these ten numbers (`gm_phone`'s six,
   `gm_hold`'s four) it writes the ball in hand: 0 to 2 its place, 3 its radius, 4 the power 0 to 1, 5 how: 0 rising or at
   rest, 1 falling, 2 missed and still held; then up to 12 dots, 3 numbers each. `out` needs 42 numbers. Returns how many
   were written, 0 for what can't be true. Whether there is a ball in hand says `gm_view`.
@@ -300,7 +307,8 @@ What `docs/plan.md` leaves to the core:
   (half sizes: its outer edge, and half its thickness), 4 mark (bomb, crown, "it", a coin; floats over its owner), 5 the line
   around the platform behind which one throws, 6 boards around the platform, 7 dome (y half size: half its height; the
   floor is `height * (1 - (out / half width)^2)`; state 1: a roof, `roof` in web/js/game.js), 8 wall, 9 goal (state 1:
-  closed; progress: lives left; half sizes: half the goal's width, and its depth), 10 paddle, 11 clutter, 12 a slim post. The twelfth value of a
+  closed; progress: lives left; half sizes: half the goal's width, and its depth), 10 paddle, 11 clutter, 12 a slim post, 13 a pocket (x half size: its radius; flat), 14 a cue (its place is the
+  tip, x half size half its length; it belongs to who strikes next and is absent while balls roll). A loose ball's tenth value is its paint (`m.paint`). The twelfth value of a
   thing, but a loose ball, is its turn around the upright axis: its x half size lies along (cos, 0, sin).
 - **Events**: 10 to 29 the mode's, 30 throw (strength), 31 turn of a slot, 32 a round of a series is over (slot: who won it),
   33 a press of the hit button that met something (slot: whose, strength: how well), 34 held too long, nothing thrown.
@@ -413,6 +421,14 @@ only. Mode `m` has its own from `100 * m` on.
 | 904 | RINGER_ROUGH | 6.0 | 0.2 to 20.0 | speed a rolling marble loses in a second |
 | 905 | RINGER_TURNS | 36.0 | 6.0 to 200.0 | turns in all, shared out evenly |
 | 906 | RINGER_ROW | 3.0 | 1.0 to 99.0 | shots in a row at most |
+| 1000 | BILLIARD_TURN | 30.0 | 5.0 to 90.0 | time for a shot |
+| 1001 | BILLIARD_SLOW | 0.6 | 0.2 to 4.0 | speed of the white marble at no power |
+| 1002 | BILLIARD_FAST | 9.0 | 3.0 to 11.5 | at full power; in between it grows with the square of the power |
+| 1003 | BILLIARD_ROUGH | 1.6 | 0.5 to 10.0 | speed a rolling marble loses in a second |
+| 1004 | BILLIARD_CUSHION | 0.75 | 0.1 to 0.95 | share of the speed that comes back from a cushion |
+| 1005 | BILLIARD_POCKET | 1.5 | 1.2 to 3.0 | a pocket's radius in marble radii; up to 1.6 times larger on large tables |
+| 1006 | BILLIARD_TURNS | 36 | 6 to 200 | turns in all |
+| 1007 | BILLIARD_ROW | 3 | 1 to 99 | shots in a row at most |
 
 ## King of the hill
 - Who is over the hill is on it, also while jumping up there. Alone there scores, two or more don't.

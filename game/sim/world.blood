@@ -148,6 +148,27 @@ pub fn floor_at(blocks: Vec<Block>, x: f32, z: f32) -> f32 {
     top
 }
 
+/// How long ago, within the half step, two level balls that close in touched for the first time; 0 when they didn't in it.
+fn since_touch(a: Body, b: Body, both: f32) -> f32 {
+    let dx = b.x - a.x
+    let dz = b.z - a.z
+    let wx = b.vx - a.vx
+    let wz = b.vz - a.vz
+    let fast = wx * wx + wz * wz
+    let along = dx * wx + dz * wz
+    // A little inside, so that they still count as touching there.
+    let reach = both - 0.0003
+    let deep = reach * reach - (dx * dx + dz * dz)
+    if along >= 0.0 || deep <= 0.0 || fast < SOFT * SOFT { return 0.0 }
+    let time = (along + std.f32.sqrt(along * along + fast * deep)) / fast
+    if time > HALF_STEP * 1.01 { 0.0 } else { time }
+}
+
+fn Body.go(mut b: Body, time: f32) {
+    b.x += b.vx * time
+    b.z += b.vz * time
+}
+
 fn touch(mut bodies: Vec<Body>, i: u64, j: u64, blocks: Vec<Block>, feel: Feel, mut reports: Vec<Report>) {
     let dx = bodies[i].x - bodies[j].x
     let dz = bodies[i].z - bodies[j].z
@@ -160,7 +181,12 @@ fn touch(mut bodies: Vec<Body>, i: u64, j: u64, blocks: Vec<Block>, feel: Feel, 
         let top = floor_at(blocks, upper.x, upper.z)
         top == 0.0 || upper.y > top + feel.radius * upper.size + TOUCH
     }
+    let back = if feel.exact && a.loose && b.loose { since_touch(a, b, both) } else { 0.0 }
+    a.go(-back)
+    b.go(-back)
     let hit = meet(mut a, mut b, feel, slides)
+    a.go(back)
+    b.go(back)
     let loud = hit.speed > HIT_LEAST
     if hit.touch {
         a.met = a.met | (1u64 << j.to_u32())
