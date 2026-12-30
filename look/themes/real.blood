@@ -210,6 +210,9 @@ fn real_thing(kind: u32, mut m: shape.Mesh) -> bool {
     match kind {
         // Dominoes on their long edge, ivory towards the game and ebony behind.
         BOARDS => {
+            // A station in the middle of the long sides: a floor that is a roof (Goals) has its top there, and the dominoes
+            // have to rise with it, or it stands over them.
+            let edge = shape.stations(m.pick(10, 14, 20), 2, 1)
             let ivory = shape.color(0xeee6d2)
             let ebony = shape.color(0x2c2522)
             real_face(mut m, edge, (0.066, -1.0, 0.0), (0.066, 1.0, 1.0), ebony, shape.flat(1.0, 0.0))

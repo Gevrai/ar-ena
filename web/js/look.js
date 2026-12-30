@@ -276,16 +276,20 @@ export class Look {
   }
   // For one material of a mesh.
   made(o, material, level = o.level) { return this.program(material === FLOOR ? 'floor' : 'scene', level, o.theme, material); }
-  // All of a level. True when all are there: all are begun at once; without the browser's help they are looked at one
-  // in each frame.
+  // For all materials of some meshes.
+  madeFor(o, meshes, level) { return meshes.flatMap(m => (m ? [...m.solid, ...m.clear] : [])).map(([material]) => this.made(o, material, level)); }
+  // True when all are there: all are begun at once; without the browser's help they are looked at one in each frame.
+  allReady(list) {
+    for (const p of list.filter(p => !p.u)) if (!p.ready(this.parallel) || !this.parallel) return false;
+    return true;
+  }
+  // All of a level.
   programsOf(o, level) {
     const need = [['paint', level, o.theme], ['tablePaint', level, o.theme], ['stain', level, o.theme], ['table'], ['ball', level], ['blade', level]];
     if (level) need.push(['shade'], ['shadeBall']);
     if (level && o.theme.about.numbers[BARE]) need.push(['live', level]);
     if (level === 2 && o.theme.about.numbers[1] > 0) need.push(['mirror', 2], ['mirrorBlade', 2]);
-    const all = [o.arena, ...Object.values(o.things)].flatMap(m => (m ? [...m.solid, ...m.clear] : [])).map(([material]) => this.made(o, material, level));
-    for (const p of [...need.map(a => this.program(...a)), ...all].filter(p => !p.u)) if (!p.ready(this.parallel) || !this.parallel) return false;
-    return true;
+    return this.allReady([...need.map(a => this.program(...a)), ...this.madeFor(o, [o.arena, ...Object.values(o.things)], level)]);
   }
 
   // ---- Getting a theme ready, a little in each frame
@@ -322,16 +326,23 @@ export class Look {
   }
 
   // The arena's mesh for the shape of now. One at a time; the old one is drawn meanwhile, and its edge is right already.
+  // Another shape may bring other materials: the mesh that is seen is replaced only when their programs are there, and
+  // until then the new one is kept aside (asked stays set). A theme that isn't seen yet is watched by programsOf.
   build(o, s) {
+    if (o.aside && this.allReady(this.madeFor(o, [o.aside], o.level))) { this.take(o, o.aside, o.asked); o.aside = null; }
     const same = m => m && m.wide === s.wide && m.long === s.long && m.corner === s.corner && m.room === s.room;
     if (o.asked || same(o.made)) return;
     const want = o.asked = { ...s };
     this.ask('arena', o.theme.number, s.wide, s.long, s.corner, o.detail, s.room).then(m => {
-      o.asked = null; o.made = want;
-      if (!m || o.gone || this.lost) return;
-      if (o.arena) this.dropMesh(o.arena);
-      o.arena = this.mesh(m);
+      if (!m || o.gone || this.lost) { o.asked = null; o.made = want; return; }
+      const mesh = this.mesh(m);
+      if (o === this.now && o.arena) o.aside = mesh; else this.take(o, mesh, want);
     }, () => { o.asked = null; o.made = want; });
+  }
+  take(o, mesh, shape) {
+    if (o.arena) this.dropMesh(o.arena);
+    o.arena = mesh; o.made = shape; o.asked = null;
+    o.steps = null; // what rehearse has still to draw was of the old mesh
   }
 
   thing(o, kind) {
@@ -342,6 +353,7 @@ export class Look {
   release(o) {
     o.gone = true;
     if (o.arena) this.dropMesh(o.arena);
+    if (o.aside) this.dropMesh(o.aside);
     Object.values(o.things).forEach(m => m && this.dropMesh(m));
     o.floor.drop(); o.table.drop();
     const { gl } = this, stay = this.now === o ? this.next : this.now;
