@@ -141,6 +141,15 @@ if (!process.argv.includes('--models')) {
       for (const j of jobs) { const r = await run(`theme=${t.key}&strength=1&${j}`); errors += r.error ? 1 : 0; seen.push(r.seen); }
       check(`${t.key}: drawn at every level without errors`, !errors && seen.slice(0, 4).every(s => s > 0.05), JSON.stringify({ errors, seen }));
     }
+    // Another size or corners may bring materials that the mesh before didn't have: their programs have to be there first.
+    {
+      const q = await b.page(`http://localhost:${port}/a/look.html#still=1&level=0&theme=garden&width=120`, { width: 200, height: 260 });
+      const drawn = () => until('the garden', () => q.errors.length || q.eval('window.done === true'), 40000);
+      await drawn();
+      await q.eval(`(() => { const f = document.getElementById('f').elements; f.width.value = 30; f.corner.value = 0.1; window.again(); })()`);
+      await drawn();
+      check('another shape with other materials is drawn', !q.errors.length, q.errors.join('\n').slice(0, 400));
+    }
     // Boards of the core are the wall: with `walls` and in the lobby they still stand once, where the core has them.
     await run('theme=garden&level=1&long=3&corner=0.1&size=0.06&things=boules&walls=1&shrink=0&strength=1&dark=0');
     const once = await p.eval('[look.standing.map(s => [s.kind, s.hy]), look.loose.length, look.balls.n + look.bladed.n]');
